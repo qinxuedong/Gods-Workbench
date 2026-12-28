@@ -600,7 +600,58 @@ html[data-theme="light"] #libtvSpecialPanel .libtv-info-box a { color:var(--acce
 @media (max-width:760px) {
   #libtvSpecialPanel .libtv-profile-list,
   #libtvSpecialPanel .libtv-models-list,
-  #libtvSpecialPanel .libtv-meta-grid { grid-template-columns:minmax(0, 1fr); }
-  #libtvSpecialPanel .jimeng-actions .hw-btn { max-width:100%; white-space:normal; height:auto; }
+  #libtvSpecialPanel .libtv-meta-grid,
+  #klingSpecialPanel .kling-profile-list,
+  #klingSpecialPanel .kling-models-list,
+  #klingSpecialPanel .kling-meta-grid { grid-template-columns:minmax(0, 1fr); }
+  #libtvSpecialPanel .jimeng-actions .hw-btn,
+  #klingSpecialPanel .jimeng-actions .hw-btn { max-width:100%; white-space:normal; height:auto; }
 }
+
+/* QIN-826 可灵 CLI 配置与多账户面板（全 var() token，零裸 hex） */
+#klingSpecialPanel [hidden] { display:none !important; }
+#klingSpecialPanel .kling-form { display:flex; flex-direction:column; gap:12px; max-width:none; }
+#klingSpecialPanel .kling-block { min-width:0; }
+#klingSpecialPanel .hw-btn { min-height:28px; min-width:28px; }
+#klingSpecialPanel .kling-banner { padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--text); font-size:var(--gw-type-body-sm); line-height:1.5; }
+#klingSpecialPanel .kling-banner-warn { border-color:var(--line-strong); background:var(--gold-dim); color:var(--text); }
+#klingSpecialPanel .kling-badge { display:inline-flex; align-items:center; justify-content:center; min-height:24px; padding:0 10px; border-radius:999px; border:1px solid var(--line-strong); background:var(--panel); color:var(--muted); font-size:var(--gw-type-label-md); font-weight:700; white-space:nowrap; flex-shrink:0; }
+#klingSpecialPanel .kling-badge[data-state="ok"],
+#klingSpecialPanel .kling-badge[data-state="done"],
+#klingSpecialPanel .kling-badge[data-state="logged_in"],
+#klingSpecialPanel .kling-badge[data-state="ready_logged_in"] { border-color:var(--gold-primary); background:var(--gold-dim); color:var(--text); }
+#klingSpecialPanel .kling-badge[data-state="warn"],
+#klingSpecialPanel .kling-badge[data-state="upgrade_available"],
+#klingSpecialPanel .kling-badge[data-state="awaiting_auth"],
+#klingSpecialPanel .kling-badge[data-state="deleting"],
+#klingSpecialPanel .kling-badge[data-state="failed"] { border-color:var(--line-strong); background:var(--soft); color:var(--text); }
+#klingSpecialPanel .kling-meta-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; }
+#klingSpecialPanel .kling-meta-item { padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--soft); min-width:0; }
+#klingSpecialPanel .kling-meta-label { font-size:var(--gw-type-body-sm); color:var(--muted); }
+#klingSpecialPanel .kling-meta-value { font-size:var(--gw-type-body-sm); color:var(--text); font-weight:700; overflow-wrap:anywhere; }
+#klingSpecialPanel .kling-info-box { padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--text); font-size:var(--gw-type-body-sm); line-height:1.55; overflow-wrap:anywhere; }
+#klingSpecialPanel .kling-info-box a { color:var(--gold-primary); text-decoration:underline; }
+#klingSpecialPanel .kling-inline-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#klingSpecialPanel .kling-grow { flex:1 1 200px; min-width:0; }
+#klingSpecialPanel .kling-profile-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:8px; }
+#klingSpecialPanel .kling-profile-card { display:flex; flex-direction:column; align-items:flex-start; gap:6px; min-height:48px; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--text); text-align:left; cursor:pointer; }
+#klingSpecialPanel .kling-profile-card[aria-pressed="true"] { border-color:var(--gold-primary); background:var(--gold-dim); box-shadow:0 0 0 1px var(--gold-primary); }
+#klingSpecialPanel .kling-profile-card:disabled { opacity:0.6; cursor:not-allowed; }
+#klingSpecialPanel .kling-profile-card-head { display:flex; align-items:center; justify-content:space-between; gap:6px; width:100%; min-width:0; }
+#klingSpecialPanel .kling-profile-name { font-weight:700; color:var(--text); overflow-wrap:anywhere; min-width:0; }
+#klingSpecialPanel .kling-profile-badges { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+#klingSpecialPanel .kling-profile-meta { font-size:var(--gw-type-body-sm); color:var(--muted); overflow-wrap:anywhere; }
+#klingSpecialPanel .kling-auth-controls { display:flex; flex-direction:column; gap:10px; }
+#klingSpecialPanel .kling-region-btn[aria-pressed="true"] { border-color:var(--gold-primary); background:var(--gold-dim); color:var(--text); font-weight:700; }
+#klingSpecialPanel .kling-models-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:8px; }
+#klingSpecialPanel .kling-model-item { padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--soft); min-width:0; display:flex; flex-direction:column; gap:4px; }
+#klingSpecialPanel .kling-model-name { font-weight:700; color:var(--text); overflow-wrap:anywhere; }
+#klingSpecialPanel .kling-model-key { font-family:var(--gw-font-mono); font-size:var(--gw-type-body-sm); color:var(--muted); overflow-wrap:anywhere; }
+#klingSpecialPanel .kling-slow-hint { color:var(--muted); font-weight:700; }
+#klingSpecialPanel :is(button, a, input):focus-visible { outline:2px solid var(--gold-primary); outline-offset:2px; }
+html[data-theme="light"] #klingSpecialPanel .kling-profile-card { background:var(--panel-raised); color:var(--text); border-color:var(--line); }
+html[data-theme="light"] #klingSpecialPanel .kling-profile-card[aria-pressed="true"] { background:var(--gold-dim); border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+html[data-theme="light"] #klingSpecialPanel .kling-badge { background:var(--panel-raised); color:var(--text); border-color:var(--line-strong); }
+html[data-theme="light"] #klingSpecialPanel .kling-region-btn[aria-pressed="true"] { border-color:var(--accent); background:var(--gold-dim); color:var(--text); }
+html[data-theme="light"] #klingSpecialPanel .kling-info-box a { color:var(--accent); }
 /* QIN-772 GW-UI-THM-01 end */

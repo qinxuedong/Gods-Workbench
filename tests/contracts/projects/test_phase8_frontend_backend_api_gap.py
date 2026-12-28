@@ -83,6 +83,18 @@ KNOWN_IMPLEMENTED = frozenset(
         "/api/cli/libtv/logout",
         "/api/cli/libtv/profiles",
         "/api/cli/libtv/profiles/{p}",
+        # 2026-12-28 QIN-826 / GitHub #1198：可灵 CLI 受控分区配置、OAuth 登录与多账户档案（11 个唯一路径 / 14 个方法对）。
+        "/api/cli/kling/status",
+        "/api/cli/kling/install",
+        "/api/cli/kling/install/cancel",
+        "/api/cli/kling/models",
+        "/api/cli/kling/account",
+        "/api/cli/kling/login/start",
+        "/api/cli/kling/login/status",
+        "/api/cli/kling/login/cancel",
+        "/api/cli/kling/logout",
+        "/api/cli/kling/profiles",
+        "/api/cli/kling/profiles/{p}",
         # 统一路由以领域包承载，前端基线扫描只识别到前缀根路径。
         "/api/god_workflow",
         "/api/god_workflow/settings",

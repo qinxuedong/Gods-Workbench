@@ -15,7 +15,7 @@ from gw.core.cli_login import run_limited_process
 from gw.core.errors import CleanroomException
 
 _NAMESPACE = "cli_setup"
-_COMMANDS = {"jimeng": "dreamina", "codex": "codex", "gemini": "gemini", "agy": "agy", "libtv": "libtv"}
+_COMMANDS = {"jimeng": "dreamina", "codex": "codex", "gemini": "gemini", "agy": "agy", "libtv": "libtv", "kling": "kling"}
 
 
 def parse_codex_material(output: bytes) -> tuple[str | None, str | None]:
@@ -73,6 +73,10 @@ def discovery(provider: str) -> dict[str, Any]:
         from gw.core import cli_libtv
 
         installed = bool(cli_libtv.managed_installed_path())
+    elif not installed and provider == "kling":
+        from gw.core import cli_kling
+
+        installed = bool(cli_kling.has_any_managed_install())
     return {
         "provider": provider,
         "command": command,
@@ -85,6 +89,10 @@ def discovery(provider: str) -> dict[str, Any]:
 
 def probe_version(provider: str) -> dict[str, Any]:
     """固定版本探测；仅返回语义版本，不暴露进程输出。"""
+    if provider == "kling":
+        from gw.core import cli_kling
+
+        return cli_kling.probe_version()
     command = _COMMANDS[provider]
     executable = shutil.which(command)
     argv = [executable, "--version"] if executable else []

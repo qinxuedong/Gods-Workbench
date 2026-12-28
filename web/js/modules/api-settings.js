@@ -26,6 +26,7 @@ const providerList = document.getElementById('providerList');
 const cliProviderList = document.getElementById('cliProviderList');
 const specialProviderList = document.getElementById('specialProviderList');
 const libtvSpecialPanel = document.getElementById('libtvSpecialPanel');
+const klingSpecialPanel = document.getElementById('klingSpecialPanel');
 const liblibSpecialPanel = document.getElementById('liblibSpecialPanel');
 const editorTitle = document.getElementById('editorTitle');
 const editorSub = document.getElementById('editorSub');
@@ -717,7 +718,24 @@ function renderCliSidebar(){
             </span>
         </button>
     `;
-    cliProviderList.innerHTML = itemsHtml + libtvHtml;
+    const klingActive = activeSpecialPanel === 'kling';
+    const klingRuntime = providerRuntimeStatus.kling;
+    const klingStateClass = klingRuntime?.state === 'ok' ? 'is-probe-ok' : klingRuntime?.state === 'error' ? 'is-probe-error' : klingRuntime?.state === 'warn' ? 'is-probe-warn' : '';
+    const klingMeta = klingRuntime?.label ? `服务器本机工具 · ${klingRuntime.label}` : '服务器本机工具';
+    const klingTitle = klingRuntime?.label || '未检测';
+    const klingHtml = `
+        <button class="btn-segmented-item provider-card cli-side-card ${klingActive ? 'active' : ''} ${klingStateClass}" aria-pressed="${klingActive}" type="button" data-special-panel="kling" onclick="selectSpecialPanel('kling')">
+            <span class="provider-mark"><i data-lucide="film" class="w-4 h-4"></i></span>
+            <span class="provider-info">
+                <div class="provider-name">可灵 CLI</div>
+                <div class="provider-meta">${escapeHtml(klingMeta)}</div>
+            </span>
+            <span class="provider-side-meta">
+                <span class="provider-status-dot" title="${escapeAttr(klingTitle)}" aria-label="${escapeAttr(klingTitle)}"></span>
+            </span>
+        </button>
+    `;
+    cliProviderList.innerHTML = itemsHtml + libtvHtml + klingHtml;
 }
 function renderSpecialSidebar(){
     if(!specialProviderList) return;
@@ -746,10 +764,14 @@ function selectSpecialPanel(panel){
     if(activeSpecialPanel === 'libtv' && panel !== 'libtv' && typeof libtvInvalidateInFlightOnLeave === 'function'){
         libtvInvalidateInFlightOnLeave();
     }
+    if(activeSpecialPanel === 'kling' && panel !== 'kling' && typeof klingInvalidateInFlightOnLeave === 'function'){
+        klingInvalidateInFlightOnLeave();
+    }
     activeSpecialPanel = panel;
     renderEditor();
     updateDirtyState();
     if(panel === 'libtv' && typeof initLibtvPanel === 'function') initLibtvPanel();
+    if(panel === 'kling' && typeof initKlingPanel === 'function') initKlingPanel();
 }
 function renderProviderList(){
     const httpProviders = sortedProviders().filter(item => !CLI_PROTOCOLS.has(String(item.protocol || 'openai').toLowerCase()));
@@ -909,6 +931,7 @@ function selectModelTab(kind){
 }
 function renderEditor(){
     if(libtvSpecialPanel) libtvSpecialPanel.hidden = activeSpecialPanel !== 'libtv';
+    if(klingSpecialPanel) klingSpecialPanel.hidden = activeSpecialPanel !== 'kling';
     if(liblibSpecialPanel) liblibSpecialPanel.hidden = activeSpecialPanel !== 'liblib';
     if(activeSpecialPanel){
         document.getElementById('providerEmptyState').hidden = true;
@@ -2542,6 +2565,9 @@ function selectProvider(id){
     if(!activeSpecialPanel) syncEditor();
     if(activeSpecialPanel === 'libtv' && typeof libtvInvalidateInFlightOnLeave === 'function'){
         libtvInvalidateInFlightOnLeave();
+    }
+    if(activeSpecialPanel === 'kling' && typeof klingInvalidateInFlightOnLeave === 'function'){
+        klingInvalidateInFlightOnLeave();
     }
     activeSpecialPanel = '';
     clearAllModelRowErrors();
@@ -4180,3 +4206,1060 @@ function stopLibtvLoginOnPageLeave(){
     }
 }
 window.addEventListener('pagehide', stopLibtvLoginOnPageLeave);
+
+/* ── QIN-826 可灵 CLI 配置与多账户管理 ─────────────────────────────────── */
+const KLING_SHORT_TIMEOUT_MS = 30000;
+const KLING_SLOW_HINT_MS = 3000;
+const KLING_LONG_HINT_MS = 20000;
+const KLING_POLL_INTERVAL_MS = 1500;
+const klingState = {
+    initialized: false,
+    readonly: false,
+    managedProfilesSupported: true,
+    profileId: 'default',
+    defaultProfileId: 'default',
+    version: 0,
+    profiles: [],
+    warnings: [],
+    selectedInstallRegion: null,
+    newProfileRegion: null,
+    lastInstallPlan: null,
+    activeInstallRegion: null,
+    activeInstallJobId: null,
+    installRunning: false,
+    installSubmitting: false,
+    envGen: 0,
+    envAbort: null,
+    profilesGen: 0,
+    profilesAbort: null,
+    modelsGen: 0,
+    modelsAbort: null,
+    accountGen: 0,
+    accountAbort: null,
+    installGen: 0,
+    installTimer: null,
+    loginGen: 0,
+    loginTimer: null,
+    loginAbort: null,
+    loginStartSubmitting: false,
+    logoutSubmitting: false,
+    activeLoginJobId: null,
+    activeLoginProfileId: null,
+    activeOauthUrl: null,
+    lastStatus: null,
+};
+
+function klingEl(id){ return document.getElementById(id); }
+
+function klingSetBadge(id, text, state){
+    const el = klingEl(id);
+    if(!el) return;
+    el.textContent = String(text || '');
+    el.dataset.state = String(state || 'idle');
+}
+
+function klingSetButtonsDisabled(ids, disabled){
+    ids.forEach(id => {
+        const btn = klingEl(id);
+        if(btn) btn.disabled = Boolean(disabled) || klingState.readonly;
+    });
+}
+
+function klingStopInstallPoll(){
+    if(klingState.installTimer){
+        clearTimeout(klingState.installTimer);
+        klingState.installTimer = null;
+    }
+}
+
+function klingStopLoginPoll(){
+    if(klingState.loginTimer){
+        clearTimeout(klingState.loginTimer);
+        klingState.loginTimer = null;
+    }
+    if(klingState.loginAbort){
+        klingState.loginAbort.abort();
+        klingState.loginAbort = null;
+    }
+}
+
+function klingInvalidateInFlightOnLeave(){
+    ++klingState.envGen;
+    if(klingState.envAbort){ klingState.envAbort.abort(); klingState.envAbort = null; }
+    ++klingState.profilesGen;
+    if(klingState.profilesAbort){ klingState.profilesAbort.abort(); klingState.profilesAbort = null; }
+    ++klingState.modelsGen;
+    if(klingState.modelsAbort){ klingState.modelsAbort.abort(); klingState.modelsAbort = null; }
+    ++klingState.accountGen;
+    if(klingState.accountAbort){ klingState.accountAbort.abort(); klingState.accountAbort = null; }
+    ++klingState.installGen;
+    klingStopInstallPoll();
+    ++klingState.loginGen;
+    klingStopLoginPoll();
+}
+
+function klingSelectedProfile(){
+    return klingState.profiles.find(item => item.profile_id === klingState.profileId) || {
+        profile_id: 'default',
+        label: '默认账户',
+        kind: 'default',
+        region: null,
+        region_mode: 'inherit_installed',
+        status: 'active',
+        is_default: klingState.defaultProfileId === 'default',
+    };
+}
+
+function klingCreateTimedController(timeoutMs, externalAbort){
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+    if(externalAbort){
+        if(externalAbort.aborted) controller.abort();
+        else externalAbort.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+    return {
+        signal: controller.signal,
+        abort: () => controller.abort(),
+        isTimedOut: () => timedOut,
+        cleanup: () => clearTimeout(timer),
+    };
+}
+
+function klingWithSlowHints(hintEl, fn){
+    const slowTimer = setTimeout(() => {
+        if(hintEl){ hintEl.textContent = '请求响应较慢，请稍候…（请勿重复点击）'; hintEl.hidden = false; }
+    }, KLING_SLOW_HINT_MS);
+    const longTimer = setTimeout(() => {
+        if(hintEl){ hintEl.textContent = '操作仍在服务端执行，未提前判定成功；如需停止请点击取消。'; hintEl.hidden = false; }
+    }, KLING_LONG_HINT_MS);
+    return Promise.resolve().then(fn).finally(() => {
+        clearTimeout(slowTimer);
+        clearTimeout(longTimer);
+        if(hintEl) hintEl.hidden = true;
+    });
+}
+
+async function klingFetchJson(url, options = {}, fallbackMessage = '请求失败', { allowStatuses = [], signal } = {}){
+    const opts = { ...options };
+    if(signal) opts.signal = signal;
+    const result = await requestJson(url, opts, fallbackMessage, { allowStatuses });
+    if(result.response?.status === 403) klingSetReadonly(true);
+    return result;
+}
+
+function klingRenderRegionPickers(){
+    const installCn = klingEl('klingInstallRegionCnBtn');
+    const installGlobal = klingEl('klingInstallRegionGlobalBtn');
+    if(installCn) installCn.setAttribute('aria-pressed', String(klingState.selectedInstallRegion === 'cn'));
+    if(installGlobal) installGlobal.setAttribute('aria-pressed', String(klingState.selectedInstallRegion === 'global'));
+    const profileCn = klingEl('klingProfileRegionCnBtn');
+    const profileGlobal = klingEl('klingProfileRegionGlobalBtn');
+    if(profileCn) profileCn.setAttribute('aria-pressed', String(klingState.newProfileRegion === 'cn'));
+    if(profileGlobal) profileGlobal.setAttribute('aria-pressed', String(klingState.newProfileRegion === 'global'));
+}
+
+function selectKlingInstallRegion(region){
+    if(region !== 'cn' && region !== 'global') return;
+    klingState.selectedInstallRegion = region;
+    klingRenderRegionPickers();
+    if(klingState.lastInstallPlan){
+        klingRenderInstallPlan(klingState.lastInstallPlan);
+    } else {
+        const progressEl = klingEl('klingInstallProgress');
+        if(progressEl){
+            progressEl.textContent = `已选择目标区域：${region === 'cn' ? '中国大陆版 (cn)' : '国际版 (global)'}。请点击“查看安装计划”。`;
+        }
+    }
+    klingSyncButtonStates();
+}
+
+function selectKlingProfileRegion(region){
+    if(region !== 'cn' && region !== 'global') return;
+    klingState.newProfileRegion = region;
+    klingRenderRegionPickers();
+    klingSyncButtonStates();
+}
+
+function klingRenderAuthScope(){
+    const current = klingSelectedProfile();
+    const isDefault = current.profile_id === 'default' || current.kind === 'default';
+    const isDeleting = current.status === 'deleting';
+    const readonlyHint = klingEl('klingDefaultReadonlyHint');
+    const controls = klingEl('klingManagedAuthControls');
+    if(readonlyHint) readonlyHint.hidden = !isDefault;
+    if(controls) controls.hidden = isDefault;
+
+    const renameInput = klingEl('klingRenameProfileLabel');
+    const renameBtn = klingEl('klingRenameProfileBtn');
+    const deleteBtn = klingEl('klingDeleteProfileBtn');
+    const setDefaultBtn = klingEl('klingSetDefaultProfileBtn');
+    if(renameInput){
+        renameInput.disabled = klingState.readonly || isDefault || isDeleting;
+        if(!renameInput.value || renameInput.dataset.profileId !== current.profile_id){
+            renameInput.value = isDefault ? '' : (current.label || '');
+            renameInput.dataset.profileId = current.profile_id;
+        }
+    }
+    if(renameBtn) renameBtn.disabled = klingState.readonly || isDefault || isDeleting;
+    if(deleteBtn) deleteBtn.disabled = klingState.readonly || isDefault || isDeleting;
+    if(setDefaultBtn) setDefaultBtn.disabled = klingState.readonly || isDeleting || Boolean(current.is_default);
+}
+
+function klingSyncButtonStates(){
+    const ro = klingState.readonly;
+    const unsupported = !klingState.managedProfilesSupported;
+    const regionChosen = klingState.selectedInstallRegion === 'cn' || klingState.selectedInstallRegion === 'global';
+    const set = (id, disabled) => {
+        const btn = klingEl(id);
+        if(btn) btn.disabled = ro || Boolean(disabled);
+    };
+    set('klingInstallPlanBtn', false);
+    set('klingInstallConfirmBtn', !regionChosen || klingState.installSubmitting || klingState.installRunning);
+    set('klingUpgradeConfirmBtn', !regionChosen || klingState.installSubmitting || klingState.installRunning);
+    set('klingInstallCancelBtn', false);
+    set('klingCreateProfileBtn', unsupported);
+    set('klingLoginStartBtn', klingState.loginStartSubmitting);
+    set('klingLoginCancelBtn', false);
+    set('klingLogoutBtn', klingState.logoutSubmitting);
+    set('klingFetchAccountBtn', Boolean(klingState.accountAbort));
+    set('klingFetchModelsBtn', Boolean(klingState.modelsAbort));
+    set('klingRefreshStatusBtn', false);
+    set('klingProfilesRefreshBtn', false);
+    const unsupNotice = klingEl('klingProfilesUnsupportedNotice');
+    if(unsupNotice) unsupNotice.hidden = !unsupported;
+    klingRenderRegionPickers();
+    klingRenderAuthScope();
+}
+
+function klingSetReadonly(isReadonly){
+    klingState.readonly = Boolean(isReadonly);
+    const notice = klingEl('klingReadonlyNotice');
+    if(notice) notice.hidden = !klingState.readonly;
+    klingSyncButtonStates();
+}
+
+function klingRenderEnvMeta(data){
+    const box = klingEl('klingEnvMeta');
+    if(!box) return;
+    if(!data){ box.innerHTML = ''; return; }
+    const sourceMap = { path: '宿主 PATH 复用', managed: '受控安装目录', none: '未安装' };
+    const regionMap = { cn: '中国大陆版 (cn)', global: '国际版 (global)' };
+    const loginText = data.logged_in === true ? '已登录' : (data.logged_in === false ? '未登录' : '未知');
+    const nodeInfo = data.node || {};
+    const nodeText = nodeInfo.available
+        ? `${nodeInfo.version || '已就绪'}（${nodeInfo.source === 'managed_node' ? '托管 Node' : (nodeInfo.source === 'managed_gemini' ? '复用 Gemini Node' : '宿主 Node')}）`
+        : (nodeInfo.version ? `版本不兼容（${nodeInfo.version}）` : '未检测到兼容 Node');
+    const regionText = data.region_ambiguous
+        ? '双区并存（需指定档案）'
+        : (regionMap[data.region] || (data.region_mode === 'inherit_installed' ? '沿用已安装区域' : '未选区'));
+    const items = [
+        ['命令来源', sourceMap[data.cli_source] || '未知'],
+        ['当前区域', regionText],
+        ['CLI 版本', data.version || '未知'],
+        ['Node 运行时', nodeText],
+        ['登录状态', loginText],
+        ['当前档案', data.profile_id || klingState.profileId],
+    ];
+    if(data.masked_account) items.push(['脱敏账号', data.masked_account]);
+    box.innerHTML = items.map(([label, value]) => (
+        `<div class="kling-meta-item"><div class="kling-meta-label">${escapeHtml(label)}</div><div class="kling-meta-value">${escapeHtml(value)}</div></div>`
+    )).join('');
+}
+
+function klingUpdateSidebarStatus(state, label){
+    providerRuntimeStatus.kling = { state, label };
+    renderCliSidebar();
+    refreshIcons();
+}
+
+function initKlingPanel(){
+    klingRenderRegionPickers();
+    klingSyncButtonStates();
+    if(!klingState.initialized){
+        klingState.initialized = true;
+    }
+    loadKlingProfiles();
+    loadKlingStatus();
+    loadKlingInstallPlan({ silent: true });
+}
+
+async function discoverKling(){
+    const statusEl = klingEl('klingDiscoveryStatus');
+    if(statusEl) statusEl.textContent = '正在检测服务器路径…';
+    try{
+        const { data } = await discoverCli('kling', '检测可灵 CLI 路径失败');
+        const installed = Boolean(data?.installed);
+        if(statusEl){
+            statusEl.textContent = installed
+                ? '已检测到服务器存在可灵 CLI 路径（路径存在不代表已登录或可生成）。'
+                : '服务器未检测到可灵 CLI；请选择区域后执行受控安装。';
+        }
+        klingUpdateSidebarStatus(installed ? 'warn' : '', installed ? '已发现路径' : '未安装');
+    }catch(error){
+        if(statusEl) statusEl.textContent = error?.message || '检测路径失败';
+    }
+}
+
+async function loadKlingStatus(profileIdOverride){
+    const gen = ++klingState.envGen;
+    if(klingState.envAbort){ klingState.envAbort.abort(); klingState.envAbort = null; }
+    const timed = klingCreateTimedController(KLING_SHORT_TIMEOUT_MS);
+    klingState.envAbort = timed;
+    const pid = profileIdOverride || klingState.profileId || 'default';
+    const statusEl = klingEl('klingDiscoveryStatus');
+    klingSetButtonsDisabled(['klingRefreshStatusBtn'], true);
+    if(statusEl) statusEl.textContent = '正在探测服务器环境、Node 与登录状态…';
+    return klingWithSlowHints(klingEl('klingSlowHint'), async () => {
+        try{
+            const { data } = await klingFetchJson(
+                `/api/cli/kling/status?profile_id=${encodeURIComponent(pid)}`,
+                undefined,
+                '探测可灵 CLI 状态失败',
+                { signal: timed.signal },
+            );
+            if(gen !== klingState.envGen) return;
+            klingState.lastStatus = data;
+            if(typeof data?.managed_profiles_supported === 'boolean'){
+                klingState.managedProfilesSupported = data.managed_profiles_supported;
+            }
+            klingRenderEnvMeta(data);
+            const isInstalled = data?.cli_source === 'managed' || data?.cli_source === 'path';
+            if(data?.region_ambiguous){
+                klingSetBadge('klingEnvStateBadge', '双区需选档案', 'warn');
+                if(statusEl) statusEl.textContent = '检测到双区受控包并存，请新建或切换至指定区域托管档案。';
+                klingUpdateSidebarStatus('warn', '双区需选档案');
+            } else if(!isInstalled){
+                klingSetBadge('klingEnvStateBadge', '未安装', 'idle');
+                if(statusEl) statusEl.textContent = '尚未安装可灵 CLI；请先手动选择中国大陆版或国际版后再安装。';
+                klingUpdateSidebarStatus('', '未安装');
+            } else if(data?.logged_in === true){
+                klingSetBadge('klingEnvStateBadge', '已登录', 'ready_logged_in');
+                if(statusEl) statusEl.textContent = `可灵 CLI ${data.version || ''} 已就绪并登录${data.masked_account ? `（${data.masked_account}）` : ''}。`;
+                klingUpdateSidebarStatus('ok', '已登录');
+            } else if(data?.logged_in === false){
+                klingSetBadge('klingEnvStateBadge', '未登录', 'warn');
+                if(statusEl) statusEl.textContent = `可灵 CLI ${data.version || ''} 已安装但当前档案未登录。`;
+                klingUpdateSidebarStatus('warn', '未登录');
+            } else {
+                klingSetBadge('klingEnvStateBadge', '状态未知', 'unknown');
+                if(statusEl) statusEl.textContent = `已检测到可灵 CLI，登录态待确认（${data?.login_reason || 'unknown'}）。`;
+                klingUpdateSidebarStatus('warn', '状态未知');
+            }
+            klingSyncButtonStates();
+        }catch(error){
+            if(gen !== klingState.envGen || (error?.name === 'AbortError' && !timed.isTimedOut())) return;
+            klingSetBadge('klingEnvStateBadge', '探测失败', 'failed');
+            if(statusEl) statusEl.textContent = error?.message || '探测可灵 CLI 状态失败';
+            klingUpdateSidebarStatus('error', '探测失败');
+        }finally{
+            timed.cleanup();
+            if(gen === klingState.envGen){
+                klingState.envAbort = null;
+                klingSetButtonsDisabled(['klingRefreshStatusBtn'], false);
+            }
+        }
+    });
+}
+
+function klingRenderInstallPlan(data){
+    klingState.lastInstallPlan = data;
+    const box = klingEl('klingInstallPlanBox');
+    const progressEl = klingEl('klingInstallProgress');
+    const installBtn = klingEl('klingInstallConfirmBtn');
+    const upgradeBtn = klingEl('klingUpgradeConfirmBtn');
+    const cancelBtn = klingEl('klingInstallCancelBtn');
+    const regions = data?.regions || {};
+    const selected = klingState.selectedInstallRegion;
+    const nodeInfo = data?.node || {};
+
+    let anyRunningRegion = null;
+    for(const r of ['cn', 'global']){
+        if(regions[r]?.running){
+            anyRunningRegion = r;
+            break;
+        }
+    }
+    klingState.installRunning = Boolean(anyRunningRegion);
+    klingState.activeInstallRegion = anyRunningRegion;
+    klingState.activeInstallJobId = anyRunningRegion ? (regions[anyRunningRegion]?.task?.job_id || null) : null;
+
+    if(box){
+        if(!selected){
+            box.hidden = false;
+            box.textContent = `目标版本：${regions.cn?.version || '0.5.13'}；Node 运行时：${nodeInfo.available ? (nodeInfo.version || '兼容') : (nodeInfo.can_auto_install_node ? '缺失（win-x64 将自动托管安装 Node）' : '缺失且当前平台不支持自动安装 Node')}。请先手动选择“中国大陆版 (cn)”或“国际版 (global)”。`;
+        } else {
+            const info = regions[selected] || {};
+            const regionLabel = selected === 'cn' ? '中国大陆版 (cn)' : '国际版 (global)';
+            const pkgLabel = info.package || (selected === 'cn' ? '@klingai/cli-cn' : '@klingai/cli-global');
+            const installedVer = info.installed_version || '未安装';
+            box.hidden = false;
+            box.textContent = `所选区域：${regionLabel} · 包名：${pkgLabel} · 目标版本：${info.version || '0.5.13'} · 当前版本：${installedVer} · Node：${nodeInfo.available ? (nodeInfo.version || '已就绪') : (nodeInfo.can_auto_install_node ? '将托管安装 Node 22' : '缺少兼容 Node')}`;
+        }
+    }
+
+    const activeRegionInfo = selected ? regions[selected] : null;
+    const job = activeRegionInfo?.task || (anyRunningRegion ? regions[anyRunningRegion]?.task : null);
+    if(anyRunningRegion){
+        klingSetBadge('klingInstallStateBadge', `安装中 (${anyRunningRegion})`, 'warn');
+        if(progressEl) progressEl.textContent = job?.message || `正在执行 ${anyRunningRegion} 区域安装任务…`;
+        if(installBtn) installBtn.hidden = true;
+        if(upgradeBtn) upgradeBtn.hidden = true;
+        if(cancelBtn) cancelBtn.hidden = false;
+    } else if(selected && activeRegionInfo){
+        if(cancelBtn) cancelBtn.hidden = true;
+        if(activeRegionInfo.installed && !activeRegionInfo.upgrade_available){
+            klingSetBadge('klingInstallStateBadge', '已是最新', 'done');
+            if(installBtn) installBtn.hidden = true;
+            if(upgradeBtn) upgradeBtn.hidden = true;
+            if(progressEl) progressEl.textContent = `${selected} 区域受控包已是目标版本 ${activeRegionInfo.installed_version}。`;
+        } else if(activeRegionInfo.installed && activeRegionInfo.upgrade_available){
+            klingSetBadge('klingInstallStateBadge', '可升级', 'upgrade_available');
+            if(installBtn) installBtn.hidden = true;
+            if(upgradeBtn) upgradeBtn.hidden = false;
+            if(progressEl) progressEl.textContent = `${selected} 区域可从 ${activeRegionInfo.installed_version} 升级至 ${activeRegionInfo.version}。`;
+        } else {
+            const st = job?.state || 'idle';
+            klingSetBadge('klingInstallStateBadge', st === 'failed' ? '上次失败' : (st === 'canceled' ? '已取消' : '待安装'), st === 'failed' ? 'failed' : 'idle');
+            if(installBtn) installBtn.hidden = false;
+            if(upgradeBtn) upgradeBtn.hidden = true;
+            if(progressEl) progressEl.textContent = job?.message || `已就绪，点击“确认安装 ${activeRegionInfo.version || '0.5.13'}”开始受控安装。`;
+        }
+    } else {
+        if(installBtn) installBtn.hidden = true;
+        if(upgradeBtn) upgradeBtn.hidden = true;
+        if(cancelBtn) cancelBtn.hidden = true;
+        klingSetBadge('klingInstallStateBadge', '待选区', 'idle');
+        if(progressEl) progressEl.textContent = '请先手动选择中国大陆版 (cn) 或国际版 (global)。';
+    }
+    klingSyncButtonStates();
+}
+
+async function loadKlingInstallPlan({ silent = false } = {}){
+    const gen = ++klingState.installGen;
+    const progressEl = klingEl('klingInstallProgress');
+    if(!silent && progressEl) progressEl.textContent = '正在获取安装计划…';
+    try{
+        const { data } = await klingFetchJson('/api/cli/kling/install', undefined, '读取可灵 CLI 安装计划失败');
+        if(gen !== klingState.installGen) return;
+        klingRenderInstallPlan(data);
+        if(klingState.installRunning){
+            klingScheduleInstallPoll(gen);
+        }
+    }catch(error){
+        if(gen !== klingState.installGen) return;
+        if(!silent && progressEl) progressEl.textContent = error?.message || '读取安装计划失败';
+    }
+}
+
+function klingScheduleInstallPoll(gen){
+    klingStopInstallPoll();
+    klingState.installTimer = setTimeout(async () => {
+        if(gen !== klingState.installGen) return;
+        try{
+            const { data } = await klingFetchJson('/api/cli/kling/install', undefined, '轮询安装进度失败');
+            if(gen !== klingState.installGen) return;
+            const wasRunning = klingState.installRunning;
+            klingRenderInstallPlan(data);
+            if(klingState.installRunning){
+                klingScheduleInstallPoll(gen);
+            } else if(wasRunning){
+                loadKlingStatus();
+            }
+        }catch(_error){
+            if(gen === klingState.installGen) klingScheduleInstallPoll(gen);
+        }
+    }, KLING_POLL_INTERVAL_MS);
+}
+
+async function startKlingInstall(action){
+    const region = klingState.selectedInstallRegion;
+    const progressEl = klingEl('klingInstallProgress');
+    if(region !== 'cn' && region !== 'global'){
+        if(progressEl) progressEl.textContent = '请先手动选择安装区域（中国大陆版 cn 或国际版 global），系统不会自动猜区。';
+        return;
+    }
+    const gen = ++klingState.installGen;
+    klingState.installSubmitting = true;
+    klingSyncButtonStates();
+    if(progressEl) progressEl.textContent = `正在提交 ${region} 区域${action === 'upgrade' ? '升级' : '安装'}任务…`;
+    try{
+        const { data } = await klingFetchJson(
+            '/api/cli/kling/install',
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, region, confirmed: true }),
+            },
+            '启动可灵 CLI 安装失败',
+        );
+        if(gen !== klingState.installGen) return;
+        klingState.activeInstallRegion = region;
+        klingState.activeInstallJobId = data?.job_id || null;
+        if(data?.state === 'skipped' || data?.state === 'already_latest'){
+            if(progressEl) progressEl.textContent = data?.message || '已是目标版本。';
+            loadKlingInstallPlan({ silent: true });
+            loadKlingStatus();
+            return;
+        }
+        klingState.installRunning = true;
+        klingSetBadge('klingInstallStateBadge', `安装中 (${region})`, 'warn');
+        if(progressEl) progressEl.textContent = data?.message || '任务已启动，正在下载并校验官方包…';
+        const cancelBtn = klingEl('klingInstallCancelBtn');
+        if(cancelBtn) cancelBtn.hidden = false;
+        klingScheduleInstallPoll(gen);
+    }catch(error){
+        if(gen !== klingState.installGen) return;
+        if(progressEl) progressEl.textContent = error?.message || '启动安装失败';
+    }finally{
+        klingState.installSubmitting = false;
+        klingSyncButtonStates();
+    }
+}
+
+async function cancelKlingInstall(){
+    const region = klingState.activeInstallRegion || klingState.selectedInstallRegion;
+    const progressEl = klingEl('klingInstallProgress');
+    if(region !== 'cn' && region !== 'global'){
+        if(progressEl) progressEl.textContent = '请先选择要取消的区域。';
+        return;
+    }
+    const payload = { region };
+    if(klingState.activeInstallJobId) payload.job_id = klingState.activeInstallJobId;
+    try{
+        const { data } = await klingFetchJson(
+            '/api/cli/kling/install/cancel',
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            },
+            '取消安装失败',
+        );
+        klingStopInstallPoll();
+        klingState.installRunning = false;
+        if(progressEl) progressEl.textContent = data?.canceled ? '已取消进行中的安装任务。' : '当前无进行中的安装任务。';
+        loadKlingInstallPlan({ silent: true });
+    }catch(error){
+        if(progressEl) progressEl.textContent = error?.message || '取消安装失败';
+    }
+}
+
+function klingRenderProfiles(){
+    const listEl = klingEl('klingProfileList');
+    const warnEl = klingEl('klingProfileWarnings');
+    if(warnEl){
+        if(Array.isArray(klingState.warnings) && klingState.warnings.length){
+            warnEl.textContent = klingState.warnings.join('；');
+            warnEl.hidden = false;
+        } else {
+            warnEl.hidden = true;
+        }
+    }
+    if(!listEl) return;
+    const profiles = Array.isArray(klingState.profiles) ? klingState.profiles : [];
+    listEl.innerHTML = profiles.map(item => {
+        const active = item.profile_id === klingState.profileId;
+        const isDefaultKind = item.profile_id === 'default' || item.kind === 'default';
+        const regionBadge = item.region ? item.region : '只读复用';
+        const statusText = item.last_status === 'logged_in' ? '已登录' : (item.last_status === 'logged_out' ? '未登录' : '未检测');
+        return `
+            <button class="kling-profile-card" type="button" aria-pressed="${active}" data-profile-id="${escapeAttr(item.profile_id)}" onclick="selectKlingProfile('${escapeAttr(item.profile_id)}')">
+                <span class="kling-profile-card-head">
+                    <span class="kling-profile-name">${escapeHtml(item.label || item.profile_id)}</span>
+                    <span class="kling-profile-badges">
+                        <span class="kling-badge" data-state="${isDefaultKind ? 'idle' : 'ok'}">${escapeHtml(regionBadge)}</span>
+                        ${item.is_default ? '<span class="kling-badge" data-state="ok">默认</span>' : ''}
+                    </span>
+                </span>
+                <span class="kling-profile-meta">${escapeHtml(statusText)}${item.masked_account ? ` · ${escapeHtml(item.masked_account)}` : ''}</span>
+            </button>
+        `;
+    }).join('');
+    klingSyncButtonStates();
+}
+
+function selectKlingProfile(profileId){
+    if(!profileId || profileId === klingState.profileId) return;
+    klingState.profileId = profileId;
+    klingStopLoginPoll();
+    klingState.activeOauthUrl = null;
+    const oauthBox = klingEl('klingOauthLinkBox');
+    if(oauthBox){ oauthBox.hidden = true; oauthBox.innerHTML = ''; }
+    const modelsList = klingEl('klingModelsList');
+    if(modelsList) modelsList.innerHTML = '';
+    const accMeta = klingEl('klingAccountMeta');
+    if(accMeta) accMeta.innerHTML = '';
+    klingRenderProfiles();
+    loadKlingStatus(profileId);
+}
+
+async function loadKlingProfiles(){
+    const gen = ++klingState.profilesGen;
+    if(klingState.profilesAbort){ klingState.profilesAbort.abort(); klingState.profilesAbort = null; }
+    const timed = klingCreateTimedController(KLING_SHORT_TIMEOUT_MS);
+    klingState.profilesAbort = timed;
+    try{
+        const { data } = await klingFetchJson('/api/cli/kling/profiles', undefined, '读取可灵档案失败', { signal: timed.signal });
+        if(gen !== klingState.profilesGen) return;
+        klingState.version = Number(data?.version || 0);
+        klingState.defaultProfileId = data?.default_profile_id || 'default';
+        klingState.profiles = Array.isArray(data?.profiles) ? data.profiles : [];
+        klingState.warnings = Array.isArray(data?.warnings) ? data.warnings : [];
+        if(typeof data?.managed_profiles_supported === 'boolean'){
+            klingState.managedProfilesSupported = data.managed_profiles_supported;
+        }
+        if(!klingState.profiles.some(p => p.profile_id === klingState.profileId)){
+            klingState.profileId = klingState.defaultProfileId || 'default';
+        }
+        klingRenderProfiles();
+    }catch(error){
+        if(gen !== klingState.profilesGen || (error?.name === 'AbortError' && !timed.isTimedOut())) return;
+        const st = klingEl('klingProfileStatus');
+        if(st) st.textContent = error?.message || '读取档案失败';
+    }finally{
+        timed.cleanup();
+        if(gen === klingState.profilesGen) klingState.profilesAbort = null;
+    }
+}
+
+async function createKlingProfile(){
+    const input = klingEl('klingNewProfileLabel');
+    const st = klingEl('klingProfileStatus');
+    const label = String(input?.value || '').trim();
+    const region = klingState.newProfileRegion;
+    if(!label){
+        if(st) st.textContent = '请输入 1-48 字的档案名称。';
+        return;
+    }
+    if(region !== 'cn' && region !== 'global'){
+        if(st) st.textContent = '请先手动选择新档案区域（cn 或 global），创建后不可改区。';
+        return;
+    }
+    klingSetButtonsDisabled(['klingCreateProfileBtn'], true);
+    try{
+        const { data } = await klingFetchJson(
+            '/api/cli/kling/profiles',
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    expected_version: klingState.version,
+                    label,
+                    region,
+                }),
+            },
+            '创建可灵档案失败',
+        );
+        if(input) input.value = '';
+        klingState.version = Number(data?.version || klingState.version);
+        klingState.profiles = Array.isArray(data?.profiles) ? data.profiles : [];
+        klingState.defaultProfileId = data?.default_profile_id || klingState.defaultProfileId;
+        const created = klingState.profiles[klingState.profiles.length - 1];
+        if(created?.profile_id) klingState.profileId = created.profile_id;
+        klingRenderProfiles();
+        if(st) st.textContent = `已创建 ${region} 区域托管档案“${label}”。`;
+        loadKlingStatus(klingState.profileId);
+    }catch(error){
+        if(st) st.textContent = error?.message || '创建档案失败';
+    }finally{
+        klingSetButtonsDisabled(['klingCreateProfileBtn'], false);
+    }
+}
+
+async function renameActiveKlingProfile(){
+    const current = klingSelectedProfile();
+    const input = klingEl('klingRenameProfileLabel');
+    const st = klingEl('klingProfileStatus');
+    const label = String(input?.value || '').trim();
+    if(current.profile_id === 'default' || !label) return;
+    try{
+        const { data } = await klingFetchJson(
+            `/api/cli/kling/profiles/${encodeURIComponent(current.profile_id)}`,
+            {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ expected_version: klingState.version, label }),
+            },
+            '重命名档案失败',
+        );
+        klingState.version = Number(data?.version || klingState.version);
+        klingState.profiles = Array.isArray(data?.profiles) ? data.profiles : [];
+        klingRenderProfiles();
+        if(st) st.textContent = `已重命名为“${label}”。`;
+    }catch(error){
+        if(st) st.textContent = error?.message || '重命名失败';
+    }
+}
+
+async function setDefaultKlingProfile(){
+    const current = klingSelectedProfile();
+    const st = klingEl('klingProfileStatus');
+    try{
+        const { data } = await klingFetchJson(
+            `/api/cli/kling/profiles/${encodeURIComponent(current.profile_id)}`,
+            {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ expected_version: klingState.version, set_default: true }),
+            },
+            '设置默认档案失败',
+        );
+        klingState.version = Number(data?.version || klingState.version);
+        klingState.defaultProfileId = data?.default_profile_id || current.profile_id;
+        klingState.profiles = Array.isArray(data?.profiles) ? data.profiles : [];
+        klingRenderProfiles();
+        if(st) st.textContent = `已将“${current.label || current.profile_id}”设为默认档案。`;
+    }catch(error){
+        if(st) st.textContent = error?.message || '设置默认档案失败';
+    }
+}
+
+async function deleteActiveKlingProfile(){
+    const current = klingSelectedProfile();
+    const st = klingEl('klingProfileStatus');
+    if(current.profile_id === 'default') return;
+    if(typeof window.confirm === 'function' && !window.confirm(`确认删除托管档案“${current.label || current.profile_id}”及其本地凭据目录吗？`)){
+        return;
+    }
+    try{
+        const { data } = await klingFetchJson(
+            `/api/cli/kling/profiles/${encodeURIComponent(current.profile_id)}`,
+            {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ expected_version: klingState.version, confirmed: true }),
+            },
+            '删除档案失败',
+        );
+        klingState.version = Number(data?.version || klingState.version);
+        klingState.defaultProfileId = data?.default_profile_id || 'default';
+        klingState.profiles = Array.isArray(data?.profiles) ? data.profiles : [];
+        klingState.profileId = klingState.defaultProfileId;
+        klingRenderProfiles();
+        if(st) st.textContent = '已删除托管档案。';
+        loadKlingStatus(klingState.profileId);
+    }catch(error){
+        if(st) st.textContent = error?.message || '删除档案失败';
+    }
+}
+
+function klingRenderOauthBox(url, remoteHint){
+    const box = klingEl('klingOauthLinkBox');
+    if(!box) return;
+    if(!url){
+        box.hidden = true;
+        box.innerHTML = '';
+        return;
+    }
+    box.hidden = false;
+    box.innerHTML = `
+        <div>请打开以下官方 OAuth 链接完成授权（一次性内存交付，不落盘）：</div>
+        <div><a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a></div>
+        <div class="hint">${escapeHtml(remoteHint || '远程部署时，OAuth 回调位于服务端 127.0.0.1:8787。')}</div>
+    `;
+}
+
+async function startKlingLogin(){
+    const current = klingSelectedProfile();
+    const statusEl = klingEl('klingLoginStatus');
+    if(current.profile_id === 'default'){
+        if(statusEl) statusEl.textContent = 'default 档案为只读模式，请先切换至托管档案再登录。';
+        return;
+    }
+    const gen = ++klingState.loginGen;
+    klingStopLoginPoll();
+    klingState.loginStartSubmitting = true;
+    klingState.activeOauthUrl = null;
+    klingRenderOauthBox(null);
+    klingSyncButtonStates();
+    if(statusEl) statusEl.textContent = '正在启动浏览器 OAuth 登录…';
+    try{
+        const { data } = await klingFetchJson(
+            '/api/cli/kling/login/start',
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ profile_id: current.profile_id }),
+            },
+            '启动可灵 OAuth 登录失败',
+        );
+        if(gen !== klingState.loginGen) return;
+        klingState.activeLoginJobId = data?.job_id || null;
+        klingState.activeLoginProfileId = current.profile_id;
+        klingSetBadge('klingLoginStateBadge', '等待授权', 'awaiting_auth');
+        const cancelBtn = klingEl('klingLoginCancelBtn');
+        if(cancelBtn) cancelBtn.hidden = false;
+        if(statusEl) statusEl.textContent = '登录进程已启动，正在等待官方 OAuth 链接与浏览器授权…';
+        klingPollLoginStatus(gen, current.profile_id);
+    }catch(error){
+        if(gen !== klingState.loginGen) return;
+        klingSetBadge('klingLoginStateBadge', '启动失败', 'failed');
+        if(statusEl) statusEl.textContent = error?.message || '启动登录失败';
+    }finally{
+        klingState.loginStartSubmitting = false;
+        klingSyncButtonStates();
+    }
+}
+
+function klingPollLoginStatus(gen, profileId){
+    klingStopLoginPoll();
+    klingState.loginTimer = setTimeout(async () => {
+        if(gen !== klingState.loginGen || profileId !== klingState.profileId) return;
+        const timed = klingCreateTimedController(KLING_SHORT_TIMEOUT_MS);
+        klingState.loginAbort = timed;
+        const statusEl = klingEl('klingLoginStatus');
+        try{
+            const { data } = await klingFetchJson(
+                `/api/cli/kling/login/status?profile_id=${encodeURIComponent(profileId)}`,
+                undefined,
+                '查询可灵登录状态失败',
+                { signal: timed.signal },
+            );
+            if(gen !== klingState.loginGen || profileId !== klingState.profileId) return;
+            if(data?.oauth_url){
+                klingState.activeOauthUrl = data.oauth_url;
+                klingRenderOauthBox(data.oauth_url, data.remote_hint);
+            }
+            const st = String(data?.state || 'idle');
+            const terminal = new Set(['logged_in', 'failed', 'canceled', 'timeout', 'unknown', 'interrupted']);
+            if(terminal.has(st) || !data?.running){
+                klingState.activeLoginJobId = null;
+                klingState.activeLoginProfileId = null;
+                klingState.activeOauthUrl = null;
+                klingRenderOauthBox(null);
+                const cancelBtn = klingEl('klingLoginCancelBtn');
+                if(cancelBtn) cancelBtn.hidden = true;
+                if(st === 'logged_in'){
+                    klingSetBadge('klingLoginStateBadge', '已登录', 'logged_in');
+                    if(statusEl) statusEl.textContent = `OAuth 登录成功${data?.masked_account ? `（${data.masked_account}）` : ''}。`;
+                    loadKlingProfiles();
+                    loadKlingStatus(profileId);
+                } else if(st === 'canceled'){
+                    klingSetBadge('klingLoginStateBadge', '已取消', 'idle');
+                    if(statusEl) statusEl.textContent = '已取消登录。';
+                } else if(st === 'timeout'){
+                    klingSetBadge('klingLoginStateBadge', '已超时', 'failed');
+                    if(statusEl) statusEl.textContent = '登录超时未完成，请重试。';
+                } else {
+                    klingSetBadge('klingLoginStateBadge', st === 'unknown' ? '状态未知' : '登录失败', 'failed');
+                    if(statusEl) statusEl.textContent = `登录未完成（${data?.login_reason || st}）。`;
+                }
+                return;
+            }
+            klingSetBadge('klingLoginStateBadge', st === 'awaiting_auth' ? '等待浏览器授权' : '启动中', 'awaiting_auth');
+            if(statusEl){
+                statusEl.textContent = klingState.activeOauthUrl
+                    ? '请在浏览器打开上方 OAuth 链接并完成授权…'
+                    : '等待服务端返回 OAuth 授权链接…';
+            }
+            klingPollLoginStatus(gen, profileId);
+        }catch(error){
+            if(gen !== klingState.loginGen || (error?.name === 'AbortError' && !timed.isTimedOut())) return;
+            klingSetBadge('klingLoginStateBadge', '轮询异常', 'failed');
+            if(statusEl) statusEl.textContent = error?.message || '查询登录状态失败';
+        }finally{
+            timed.cleanup();
+            if(klingState.loginAbort === timed) klingState.loginAbort = null;
+        }
+    }, KLING_POLL_INTERVAL_MS);
+}
+
+async function cancelKlingLogin(){
+    const profileId = klingState.activeLoginProfileId || klingState.profileId;
+    const jobId = klingState.activeLoginJobId;
+    const statusEl = klingEl('klingLoginStatus');
+    const payload = { profile_id: profileId };
+    if(jobId) payload.job_id = jobId;
+    try{
+        await klingFetchJson(
+            '/api/cli/kling/login/cancel',
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            },
+            '取消登录失败',
+        );
+        ++klingState.loginGen;
+        klingStopLoginPoll();
+        klingState.activeLoginJobId = null;
+        klingState.activeLoginProfileId = null;
+        klingState.activeOauthUrl = null;
+        klingRenderOauthBox(null);
+        const cancelBtn = klingEl('klingLoginCancelBtn');
+        if(cancelBtn) cancelBtn.hidden = true;
+        klingSetBadge('klingLoginStateBadge', '已取消', 'idle');
+        if(statusEl) statusEl.textContent = '已取消当前 OAuth 登录任务。';
+    }catch(error){
+        if(statusEl) statusEl.textContent = error?.message || '取消登录失败';
+    }
+}
+
+async function logoutKlingProfile(){
+    const current = klingSelectedProfile();
+    const statusEl = klingEl('klingLoginStatus');
+    if(current.profile_id === 'default') return;
+    if(typeof window.confirm === 'function' && !window.confirm(`确认退出托管档案“${current.label || current.profile_id}”的可灵登录态吗？`)){
+        return;
+    }
+    klingState.logoutSubmitting = true;
+    klingSyncButtonStates();
+    if(statusEl) statusEl.textContent = '正在退出登录并复检凭据…';
+    let preserveLoginState = false;
+    try{
+        const { data } = await klingFetchJson(
+            '/api/cli/kling/logout',
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ profile_id: current.profile_id, confirmed: true }),
+            },
+            '退出可灵登录失败',
+        );
+        if(data?.verified && data?.logged_in === false){
+            klingSetBadge('klingLoginStateBadge', '已退出', 'idle');
+            if(statusEl) statusEl.textContent = '已退出登录并通过复检。';
+            loadKlingProfiles();
+            loadKlingStatus(current.profile_id);
+        } else {
+            preserveLoginState = true;
+            if(statusEl) statusEl.textContent = '退出复检结果未确认，保留当前登录态显示，请重新检测。';
+        }
+    }catch(error){
+        // 503 或网络失败时绝不把 UI 伪装成“已退出/未登录”
+        preserveLoginState = true;
+        if(statusEl) statusEl.textContent = `${error?.message || '退出登录失败'}（保留当前登录态，请稍后复检）`;
+    }finally{
+        klingState.logoutSubmitting = false;
+        if(preserveLoginState){
+            klingState.lastLogoutPreserved = true;
+        }
+        klingSyncButtonStates();
+    }
+}
+
+async function loadKlingAccount(){
+    const gen = ++klingState.accountGen;
+    if(klingState.accountAbort){ klingState.accountAbort.abort(); klingState.accountAbort = null; }
+    const capturedProfileId = klingState.profileId || 'default';
+    const timed = klingCreateTimedController(KLING_SHORT_TIMEOUT_MS);
+    klingState.accountAbort = timed;
+    const statusEl = klingEl('klingAccountStatus');
+    const metaEl = klingEl('klingAccountMeta');
+    klingSetButtonsDisabled(['klingFetchAccountBtn'], true);
+    if(statusEl) statusEl.textContent = '正在查询会员与灵感值…';
+    if(metaEl) metaEl.innerHTML = '';
+    return klingWithSlowHints(klingEl('klingSlowHint'), async () => {
+        try{
+            const { data } = await klingFetchJson(
+                `/api/cli/kling/account?profile_id=${encodeURIComponent(capturedProfileId)}`,
+                undefined,
+                '查询可灵账户余额失败',
+                { signal: timed.signal },
+            );
+            if(gen !== klingState.accountGen || capturedProfileId !== (klingState.profileId || 'default')) return;
+            const acc = data?.account || {};
+            const labels = [
+                ['membership_type', '会员类型'],
+                ['plan_name', '套餐名称'],
+                ['credits_balance', '积分余额'],
+                ['inspiration_balance', '灵感值余额'],
+                ['currency', '币种'],
+                ['expires_at', '到期时间'],
+            ];
+            const rows = labels.filter(([k]) => acc[k] !== undefined && acc[k] !== null && acc[k] !== '');
+            if(statusEl) statusEl.textContent = rows.length ? '已获取实时账户信息。' : '账户返回无可用字段。';
+            if(metaEl){
+                metaEl.innerHTML = rows.map(([, label], idx) => {
+                    const key = rows[idx][0];
+                    return `<div class="kling-meta-item"><div class="kling-meta-label">${escapeHtml(label)}</div><div class="kling-meta-value">${escapeHtml(String(acc[key]))}</div></div>`;
+                }).join('');
+            }
+        }catch(error){
+            if(gen !== klingState.accountGen || capturedProfileId !== (klingState.profileId || 'default') || (error?.name === 'AbortError' && !timed.isTimedOut())) return;
+            if(metaEl) metaEl.innerHTML = '';
+            if(statusEl) statusEl.textContent = error?.message || '查询账户余额失败';
+        }finally{
+            timed.cleanup();
+            if(gen === klingState.accountGen){
+                klingState.accountAbort = null;
+                klingSetButtonsDisabled(['klingFetchAccountBtn'], false);
+            }
+        }
+    });
+}
+
+async function loadKlingModels(){
+    const gen = ++klingState.modelsGen;
+    if(klingState.modelsAbort){ klingState.modelsAbort.abort(); klingState.modelsAbort = null; }
+    const capturedProfileId = klingState.profileId || 'default';
+    const timed = klingCreateTimedController(KLING_SHORT_TIMEOUT_MS);
+    klingState.modelsAbort = timed;
+    const statusEl = klingEl('klingModelsStatus');
+    const listEl = klingEl('klingModelsList');
+    klingSetButtonsDisabled(['klingFetchModelsBtn'], true);
+    if(statusEl) statusEl.textContent = '正在拉取模型目录…';
+    if(listEl) listEl.innerHTML = '';
+    return klingWithSlowHints(klingEl('klingSlowHint'), async () => {
+        try{
+            const { data } = await klingFetchJson(
+                `/api/cli/kling/models?profile_id=${encodeURIComponent(capturedProfileId)}`,
+                undefined,
+                '拉取可灵模型目录失败',
+                { signal: timed.signal },
+            );
+            if(gen !== klingState.modelsGen || capturedProfileId !== (klingState.profileId || 'default')) return;
+            const commands = data?.commands && typeof data.commands === 'object' ? data.commands : {};
+            const entries = Object.entries(commands);
+            if(statusEl) statusEl.textContent = entries.length ? `已获取 ${entries.length} 个生成命令的模型规格。` : '当前目录无可用模型。';
+            if(listEl){
+                listEl.innerHTML = entries.map(([cmd, spec]) => {
+                    const models = Array.isArray(spec?.models) ? spec.models : [];
+                    const modes = Array.isArray(spec?.modes) ? spec.modes : [];
+                    const aspects = Array.isArray(spec?.aspect_ratios) ? spec.aspect_ratios : [];
+                    const summaryParts = [];
+                    if(modes.length) summaryParts.push(`模式: ${modes.join(', ')}`);
+                    if(aspects.length) summaryParts.push(`比例: ${aspects.join(', ')}`);
+                    return `
+                        <div class="kling-model-item">
+                            <div class="kling-model-name">${escapeHtml(cmd)}</div>
+                            <div class="kling-model-key">${escapeHtml(models.length ? models.join(', ') : '未列出模型')}</div>
+                            ${summaryParts.length ? `<div class="kling-meta-label">${escapeHtml(summaryParts.join(' · '))}</div>` : ''}
+                        </div>
+                    `;
+                }).join('');
+            }
+        }catch(error){
+            if(gen !== klingState.modelsGen || capturedProfileId !== (klingState.profileId || 'default') || (error?.name === 'AbortError' && !timed.isTimedOut())) return;
+            if(listEl) listEl.innerHTML = '';
+            if(statusEl) statusEl.textContent = error?.message || '拉取模型目录失败';
+        }finally{
+            timed.cleanup();
+            if(gen === klingState.modelsGen){
+                klingState.modelsAbort = null;
+                klingSetButtonsDisabled(['klingFetchModelsBtn'], false);
+            }
+        }
+    });
+}
+
+function stopKlingLoginOnPageLeave(){
+    klingStopInstallPoll();
+    klingStopLoginPoll();
+    if(klingState.activeLoginProfileId && klingState.activeLoginJobId){
+        const payload = JSON.stringify({
+            profile_id: klingState.activeLoginProfileId,
+            job_id: klingState.activeLoginJobId,
+        });
+        try{
+            fetch('/api/cli/kling/login/cancel', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: payload,
+                keepalive: true,
+            }).catch(() => {});
+        }catch(_e){}
+    }
+}
+window.addEventListener('pagehide', stopKlingLoginOnPageLeave);

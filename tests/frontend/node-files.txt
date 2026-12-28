@@ -236,6 +236,7 @@ tests/frontend/qin-811-episode-asset-generate-jimeng.test.mjs
 tests/frontend/qin-812-episode-asset-generate-api-proxy.test.mjs
 tests/frontend/qin-820-topbar-unified-center-deck.test.mjs
 tests/frontend/qin-825-libtv-cli-config.test.mjs
+tests/frontend/qin-826-kling-cli-config.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs

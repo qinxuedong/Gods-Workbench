@@ -27,7 +27,7 @@
     <script src="/static/js/core/i18n.js?v=ui-b3-20261012"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
     <link rel="stylesheet" href="/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026">
-    <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261222-qin745"><link rel="stylesheet" href="/static/css/components/gw-native-select.css">
+    <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261228-qin826"><link rel="stylesheet" href="/static/css/components/gw-native-select.css">
 </head>
 <body class="api-settings-page gw-page--api-settings studio-theme-dark theme-dark gw-type-body-md" data-theme="dark">
     <div class="page">
@@ -203,6 +203,142 @@
                                 </div>
                                 <p id="libtvModelsStatus" class="hint" role="status" aria-live="polite">选择类型后点击拉取。</p>
                                 <div id="libtvModelsList" class="libtv-models-list" aria-live="polite"></div>
+                            </div>
+                        </section>
+                    </div>
+
+                    <!-- 可灵 CLI 专属主区面板 -->
+                    <div id="klingSpecialPanel" class="provider-editor" hidden>
+                        <div class="content-head gw-settings-panel-head">
+                            <div>
+                                <div class="editor-title">可灵 CLI</div>
+                                <div class="editor-sub">管理服务器可灵 CLI 分区安装、升级、多账户 OAuth 登录、余额与模型目录</div>
+                            </div>
+                        </div>
+                        <div id="klingReadonlyNotice" class="kling-banner kling-banner-warn" role="status" aria-live="polite" hidden>
+                            当前账号为非治理权限（只读提示）：仅 admin / governor 可管理可灵 CLI 安装、账户与登录。
+                        </div>
+                        <section class="block kling-block">
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title">本机 CLI 环境</div>
+                                    <div class="block-desc">优先复用宿主已安装的 kling CLI（default 只读），托管档案严格按所选区域使用受控包；路径存在不代表已登录。</div>
+                                </div>
+                                <span id="klingEnvStateBadge" class="kling-badge" data-state="unknown">未检测</span>
+                            </div>
+                            <div class="form kling-form">
+                                <div class="jimeng-actions">
+                                    <button class="hw-btn hw-btn-gold" type="button" onclick="discoverKling()"><i data-lucide="radar" class="w-3.5 h-3.5"></i><span>检测服务器路径</span></button>
+                                    <button id="klingRefreshStatusBtn" class="hw-btn" type="button" onclick="loadKlingStatus()"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>检测环境与登录态</span></button>
+                                    <a class="hw-btn" href="https://github.com/KlingAI-Official/kling-cli" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>打开可灵官方 CLI 说明</span></a>
+                                </div>
+                                <p id="klingDiscoveryStatus" class="hint" role="status" aria-live="polite">路径未检测；版本、区域和登录状态未知。</p>
+                                <div id="klingEnvMeta" class="kling-meta-grid" aria-live="polite"></div>
+                                <p id="klingSlowHint" class="hint kling-slow-hint" role="status" aria-live="polite" hidden></p>
+                                <details class="cli-note-fold">
+                                    <summary>部署与使用说明</summary>
+                                    <p>中国大陆版（cn）与国际版（global）账户及凭据互不互通，安装与新建托管档案均需手动选区。远程部署时，浏览器 OAuth 回调地址 127.0.0.1:8787 位于服务端本机，需在服务端浏览器完成授权或通过 SSH 端口转发。</p>
+                                </details>
+                            </div>
+                        </section>
+
+                        <section id="klingInstallCard" class="block kling-block">
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title">受控安装与升级</div>
+                                    <div class="block-desc">仅允许内置受控清单固定的官方 npm 包（0.5.13），强校验主机白名单、字节数与 SHA-512；请先手动选择区域。</div>
+                                </div>
+                                <span id="klingInstallStateBadge" class="kling-badge" data-state="idle">未开始</span>
+                            </div>
+                            <div class="form kling-form">
+                                <div class="kling-inline-row" role="group" aria-label="选择可灵 CLI 安装区域">
+                                    <span class="kling-meta-label">目标区域（必选）：</span>
+                                    <button id="klingInstallRegionCnBtn" class="hw-btn hw-btn-sm kling-region-btn" type="button" aria-pressed="false" onclick="selectKlingInstallRegion('cn')"><span>中国大陆版 (cn)</span></button>
+                                    <button id="klingInstallRegionGlobalBtn" class="hw-btn hw-btn-sm kling-region-btn" type="button" aria-pressed="false" onclick="selectKlingInstallRegion('global')"><span>国际版 (global)</span></button>
+                                </div>
+                                <div class="jimeng-actions">
+                                    <button id="klingInstallPlanBtn" class="hw-btn" type="button" onclick="loadKlingInstallPlan()"><i data-lucide="download" class="w-3.5 h-3.5"></i><span>查看安装计划</span></button>
+                                    <button id="klingInstallConfirmBtn" class="hw-btn hw-btn-gold" type="button" onclick="startKlingInstall('install')" hidden><i data-lucide="check" class="w-3.5 h-3.5"></i><span>确认安装 0.5.13</span></button>
+                                    <button id="klingUpgradeConfirmBtn" class="hw-btn hw-btn-gold" type="button" onclick="startKlingInstall('upgrade')" hidden><i data-lucide="arrow-up-circle" class="w-3.5 h-3.5"></i><span>确认升级至 0.5.13</span></button>
+                                    <button id="klingInstallCancelBtn" class="hw-btn hw-btn-danger" type="button" onclick="cancelKlingInstall()" hidden><i data-lucide="x" class="w-3.5 h-3.5"></i><span>取消安装</span></button>
+                                </div>
+                                <div id="klingInstallPlanBox" class="kling-info-box" role="status" aria-live="polite" hidden></div>
+                                <p id="klingInstallProgress" class="hint" role="status" aria-live="polite">尚未查询安装计划；安装前请先手动选择中国大陆版或国际版。</p>
+                            </div>
+                        </section>
+
+                        <section id="klingProfilesCard" class="block kling-block">
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title">多账户档案</div>
+                                    <div class="block-desc">每个托管档案绑定固定区域（创建后不可改区）并拥有独立主目录；default 档案始终内建且只读。</div>
+                                </div>
+                                <button id="klingProfilesRefreshBtn" class="hw-btn hw-btn-sm" type="button" onclick="loadKlingProfiles()"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i><span>刷新档案</span></button>
+                            </div>
+                            <div class="form kling-form">
+                                <div id="klingProfileList" class="kling-profile-list" role="group" aria-label="选择可灵 CLI 档案"></div>
+                                <div id="klingProfileWarnings" class="kling-banner kling-banner-warn" role="status" aria-live="polite" hidden></div>
+                                <div id="klingProfilesUnsupportedNotice" class="kling-banner kling-banner-warn" role="status" aria-live="polite" hidden>
+                                    当前平台 Node os.homedir() 不支持主目录隔离，托管多账户档案已禁用，仅可使用只读 default 档案。
+                                </div>
+                                <div class="kling-inline-row">
+                                    <div class="field-frame kling-grow"><input id="klingNewProfileLabel" type="text" maxlength="48" autocomplete="off" placeholder="新建托管档案名称（1-48 字）" aria-label="新建可灵托管档案名称"></div>
+                                    <div class="kling-inline-row" role="group" aria-label="选择新建档案区域">
+                                        <button id="klingProfileRegionCnBtn" class="hw-btn hw-btn-sm kling-region-btn" type="button" aria-pressed="false" onclick="selectKlingProfileRegion('cn')"><span>cn</span></button>
+                                        <button id="klingProfileRegionGlobalBtn" class="hw-btn hw-btn-sm kling-region-btn" type="button" aria-pressed="false" onclick="selectKlingProfileRegion('global')"><span>global</span></button>
+                                    </div>
+                                    <button id="klingCreateProfileBtn" class="hw-btn hw-btn-gold" type="button" onclick="createKlingProfile()"><i data-lucide="plus" class="w-3.5 h-3.5"></i><span>新建档案</span></button>
+                                </div>
+                                <div id="klingProfileActions" class="jimeng-actions">
+                                    <div class="field-frame kling-grow"><input id="klingRenameProfileLabel" type="text" maxlength="48" autocomplete="off" placeholder="重命名当前托管档案" aria-label="重命名当前可灵托管档案"></div>
+                                    <button id="klingRenameProfileBtn" class="hw-btn" type="button" onclick="renameActiveKlingProfile()"><span>重命名</span></button>
+                                    <button id="klingSetDefaultProfileBtn" class="hw-btn" type="button" onclick="setDefaultKlingProfile()"><span>设为默认</span></button>
+                                    <button id="klingDeleteProfileBtn" class="hw-btn hw-btn-danger" type="button" onclick="deleteActiveKlingProfile()"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>删除档案</span></button>
+                                </div>
+                                <p id="klingProfileStatus" class="hint" role="status" aria-live="polite"></p>
+                            </div>
+                        </section>
+
+                        <section id="klingAuthCard" class="block kling-block">
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title">浏览器 OAuth 登录与退出</div>
+                                    <div class="block-desc">仅托管档案支持网页触发 OAuth 登录与退出；授权链接仅在内存一次性交付，绝不落盘。</div>
+                                </div>
+                                <span id="klingLoginStateBadge" class="kling-badge" data-state="idle">空闲</span>
+                            </div>
+                            <div class="form kling-form">
+                                <div id="klingDefaultReadonlyHint" class="kling-banner" role="note">
+                                    default 档案为只读复用模式：禁止在此页面执行登录或退出操作，以避免改写或删除服务器主目录凭据。请新建并选中托管档案后登录。
+                                </div>
+                                <div id="klingManagedAuthControls" class="kling-auth-controls" hidden>
+                                    <div class="jimeng-actions">
+                                        <button id="klingLoginStartBtn" class="hw-btn hw-btn-gold" type="button" onclick="startKlingLogin()"><i data-lucide="globe" class="w-3.5 h-3.5"></i><span>浏览器 OAuth 登录</span></button>
+                                        <button id="klingLoginCancelBtn" class="hw-btn" type="button" onclick="cancelKlingLogin()" hidden><i data-lucide="x-circle" class="w-3.5 h-3.5"></i><span>取消登录</span></button>
+                                        <button id="klingLogoutBtn" class="hw-btn hw-btn-danger" type="button" onclick="logoutKlingProfile()"><i data-lucide="log-out" class="w-3.5 h-3.5"></i><span>退出登录</span></button>
+                                    </div>
+                                    <div id="klingOauthLinkBox" class="kling-info-box" role="status" aria-live="polite" hidden></div>
+                                </div>
+                                <p id="klingLoginStatus" class="hint" role="status" aria-live="polite">尚未发起登录操作。</p>
+                            </div>
+                        </section>
+
+                        <section id="klingCatalogCard" class="block kling-block">
+                            <div class="block-head">
+                                <div>
+                                    <div class="block-title">账户余额与模型目录</div>
+                                    <div class="block-desc">按当前选中档案实时读取会员类型、灵感值余额及各生成命令的模型与参数规格；失败不缓存旧结果。</div>
+                                </div>
+                            </div>
+                            <div class="form kling-form">
+                                <div class="jimeng-actions">
+                                    <button id="klingFetchAccountBtn" class="hw-btn" type="button" onclick="loadKlingAccount()"><i data-lucide="wallet" class="w-3.5 h-3.5"></i><span>查询会员与灵感值</span></button>
+                                    <button id="klingFetchModelsBtn" class="hw-btn hw-btn-gold" type="button" onclick="loadKlingModels()"><i data-lucide="list" class="w-3.5 h-3.5"></i><span>拉取模型目录</span></button>
+                                </div>
+                                <p id="klingAccountStatus" class="hint" role="status" aria-live="polite">点击查询实时账户余额与会员类型。</p>
+                                <div id="klingAccountMeta" class="kling-meta-grid" aria-live="polite"></div>
+                                <p id="klingModelsStatus" class="hint" role="status" aria-live="polite">点击拉取实时模型目录。</p>
+                                <div id="klingModelsList" class="kling-models-list" aria-live="polite"></div>
                             </div>
                         </section>
                     </div>
@@ -774,7 +910,7 @@
     </div>
 
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=20261222-qin745"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261228-qin826"></script>
 <script src="/static/js/core/gw-native-select.js"></script>
 </body>
 </html>

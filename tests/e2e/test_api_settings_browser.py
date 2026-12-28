@@ -183,7 +183,7 @@ def qin706_cli_fixture(monkeypatch, tmp_path):
             return PackageResponse(package)
 
     def find_command(command, *args, **kwargs):
-        if command in {"codex", "gemini", "gemini-cli", "antigravity", "agy", "libtv", "dreamina"}:
+        if command in {"codex", "gemini", "gemini-cli", "antigravity", "agy", "libtv", "kling", "dreamina"}:
             return None
         return original_which(command, *args, **kwargs)
 
@@ -3080,4 +3080,297 @@ def test_qin825_libtv_async_guards_slow_cancel_out_of_order_and_failure_preserve
         assert "退出登录未生效" in login_msg
         assert "尚未发起登录" not in login_msg
         assert "已退出" not in login_msg
+        assert errors == []
+
+
+def test_qin_826_kling_cli_panel_layout_contrast_and_interactions(
+    monkeypatch, tmp_path
+):
+    """QIN-826：可灵 CLI 面板 4 宽 × 2 主题布局、WCAG AA 对比度、手动选区、OAuth 与退登 503 保留态。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        counters = {"install_post": 0, "login_start": 0, "login_cancel": 0, "logout_post": 0}
+        profiles_state = [
+            {
+                "profile_id": "default",
+                "label": "默认账户",
+                "kind": "default",
+                "region": None,
+                "region_mode": "inherit_installed",
+                "status": "active",
+                "is_default": True,
+                "last_status": "logged_out",
+                "masked_account": None,
+            },
+            {
+                "profile_id": "p_kling01",
+                "label": "中国区测试号",
+                "kind": "managed",
+                "region": "cn",
+                "region_mode": "explicit",
+                "status": "active",
+                "is_default": False,
+                "last_status": "logged_in",
+                "masked_account": "u***9",
+            },
+        ]
+
+        def fulfill_json(route, payload, status_code=200):
+            route.fulfill(
+                status=status_code,
+                content_type="application/json",
+                body=json.dumps(payload, ensure_ascii=False),
+            )
+
+        page.route(
+            "**/api/cli/kling/profiles",
+            lambda route: fulfill_json(
+                route,
+                {
+                    "version": 1,
+                    "default_profile_id": "default",
+                    "profiles": profiles_state,
+                    "warnings": [],
+                    "managed_profiles_supported": True,
+                },
+            ),
+        )
+        page.route(
+            "**/api/cli/kling/status*",
+            lambda route: fulfill_json(
+                route,
+                {
+                    "provider": "kling",
+                    "profile_id": "p_kling01" if "p_kling01" in route.request.url else "default",
+                    "env_state": "ready_managed",
+                    "cli_source": "managed",
+                    "region": "cn",
+                    "region_mode": "explicit",
+                    "region_ambiguous": False,
+                    "version": "0.5.13",
+                    "logged_in": "p_kling01" in route.request.url,
+                    "login_reason": "ok" if "p_kling01" in route.request.url else "not_logged_in",
+                    "masked_account": "u***9" if "p_kling01" in route.request.url else None,
+                    "node": {"available": True, "version": "22.24.0", "source": "system", "required": "^18.17.0 || >=20.3.0"},
+                    "managed_profiles_supported": True,
+                },
+            ),
+        )
+
+        def handle_install(route):
+            if route.request.method == "POST":
+                counters["install_post"] += 1
+                return fulfill_json(
+                    route,
+                    {
+                        "job_id": "kling_inst_e2e",
+                        "region": "cn",
+                        "action": "install",
+                        "state": "running",
+                        "running": True,
+                        "message": "正在下载 @klingai/cli-cn@0.5.13",
+                    },
+                )
+            return fulfill_json(
+                route,
+                {
+                    "provider": "kling",
+                    "installability": "available",
+                    "node": {"available": True, "version": "22.24.0", "source": "system", "required": "^18.17.0 || >=20.3.0", "can_auto_install_node": True},
+                    "installed_regions": [],
+                    "regions": {
+                        "cn": {
+                            "region": "cn",
+                            "package": "@klingai/cli-cn",
+                            "version": "0.5.13",
+                            "installed": False,
+                            "installed_version": None,
+                            "upgrade_available": False,
+                            "running": False,
+                            "task": {"state": "idle"},
+                        },
+                        "global": {
+                            "region": "global",
+                            "package": "@klingai/cli-global",
+                            "version": "0.5.13",
+                            "installed": False,
+                            "installed_version": None,
+                            "upgrade_available": False,
+                            "running": False,
+                            "task": {"state": "idle"},
+                        },
+                    },
+                },
+            )
+
+        page.route("**/api/cli/kling/install", handle_install)
+        page.route(
+            "**/api/cli/kling/login/start",
+            lambda route: (
+                counters.__setitem__("login_start", counters["login_start"] + 1),
+                fulfill_json(
+                    route,
+                    {
+                        "job_id": "kling_login_e2e",
+                        "profile_id": "p_kling01",
+                        "region": "cn",
+                        "state": "starting",
+                        "running": True,
+                        "oauth_url": None,
+                    },
+                ),
+            )[1],
+        )
+        page.route(
+            "**/api/cli/kling/login/status*",
+            lambda route: fulfill_json(
+                route,
+                {
+                    "job_id": "kling_login_e2e",
+                    "profile_id": "p_kling01",
+                    "region": "cn",
+                    "state": "awaiting_auth",
+                    "running": True,
+                    "oauth_url": "https://klingai.com/auth/authorize?state=e2e",
+                    "remote_hint": "远程部署时请通过 SSH 端口转发 127.0.0.1:8787 完成回调。",
+                },
+            ),
+        )
+        page.route(
+            "**/api/cli/kling/login/cancel",
+            lambda route: (
+                counters.__setitem__("login_cancel", counters["login_cancel"] + 1),
+                fulfill_json(
+                    route,
+                    {
+                        "profile_id": "p_kling01",
+                        "job_id": "kling_login_e2e",
+                        "canceled": True,
+                        "state": "canceled",
+                    },
+                ),
+            )[1],
+        )
+        page.route(
+            "**/api/cli/kling/logout",
+            lambda route: (
+                counters.__setitem__("logout_post", counters["logout_post"] + 1),
+                fulfill_json(
+                    route,
+                    {"detail": {"code": "CLI_LOGOUT_INCOMPLETE", "message": "退出后复检仍显示已登录"}},
+                    status_code=503,
+                ),
+            )[1],
+        )
+        page.route(
+            "**/api/cli/kling/account*",
+            lambda route: fulfill_json(
+                route,
+                {
+                    "provider": "kling",
+                    "profile_id": "p_kling01",
+                    "region": "cn",
+                    "account": {"membership_type": "Pro", "inspiration_balance": 880},
+                },
+            ),
+        )
+        page.route(
+            "**/api/cli/kling/models*",
+            lambda route: fulfill_json(
+                route,
+                {
+                    "provider": "kling",
+                    "profile_id": "p_kling01",
+                    "region": "cn",
+                    "commands": {
+                        "text2video": {
+                            "models": ["kling-v2-master"],
+                            "modes": ["std", "pro"],
+                            "aspect_ratios": ["16:9", "9:16"],
+                        }
+                    },
+                },
+            ),
+        )
+
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        page.locator("#cliProviderList [data-special-panel='kling']").click()
+        page.locator("#klingSpecialPanel").wait_for(state="visible")
+
+        # 1. 手动选区默认不选中
+        assert page.locator("#klingInstallRegionCnBtn").get_attribute("aria-pressed") == "false"
+        assert page.locator("#klingInstallRegionGlobalBtn").get_attribute("aria-pressed") == "false"
+        assert page.locator("#klingDefaultReadonlyHint").is_visible()
+        assert not page.locator("#klingManagedAuthControls").is_visible()
+
+        # 2. 选中 cn 区域后解锁确认安装按钮
+        page.locator("#klingInstallRegionCnBtn").click()
+        assert page.locator("#klingInstallRegionCnBtn").get_attribute("aria-pressed") == "true"
+        page.locator("#klingInstallConfirmBtn").wait_for(state="visible")
+        assert not page.locator("#klingInstallConfirmBtn").is_disabled()
+
+        # 3. 切换至托管档案 p_kling01：查询余额与模型、发起 OAuth 登录并取消、退登 503 保留状态
+        page.locator("#klingProfileList [data-profile-id='p_kling01']").click()
+        page.locator("#klingManagedAuthControls").wait_for(state="visible")
+        page.locator("#klingFetchAccountBtn").click()
+        page.locator("#klingAccountMeta").filter(has_text="880").wait_for()
+        page.locator("#klingFetchModelsBtn").click()
+        page.locator("#klingModelsList").filter(has_text="kling-v2-master").wait_for()
+
+        page.locator("#klingLoginStartBtn").click()
+        page.locator("#klingOauthLinkBox").wait_for(state="visible")
+        assert "klingai.com/auth/authorize" in (page.locator("#klingOauthLinkBox").text_content() or "")
+        page.locator("#klingLoginCancelBtn").click()
+        page.wait_for_function("() => document.getElementById('klingLoginStateBadge')?.textContent === '已取消'")
+        assert counters["login_start"] == 1
+        assert counters["login_cancel"] == 1
+
+        page.evaluate("() => { window.confirm = () => true; }")
+        page.locator("#klingLogoutBtn").click()
+        page.wait_for_function("() => (document.getElementById('klingLoginStatus')?.textContent || '').includes('保留当前登录态')")
+        assert counters["logout_post"] == 1
+        assert page.locator("#klingEnvStateBadge").text_content() == "已登录"
+
+        # 4. 4 宽度 × 2 主题无横向溢出、按钮 >= 28px、WCAG AA 对比度 >= 4.5:1
+        for theme in ("dark", "light"):
+            page.evaluate(f"() => {{ document.documentElement.dataset.theme = '{theme}'; }}")
+            for width in (724, 900, 1440, 1920):
+                page.set_viewport_size({"width": width, "height": 900})
+                metrics = page.evaluate(
+                    r"""() => {
+                        const panel = document.getElementById('klingSpecialPanel');
+                        const overflow = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+                        const btns = [...panel.querySelectorAll('button')].filter(b => b.offsetParent !== null);
+                        const minBtnH = btns.length ? Math.min(...btns.map(b => b.getBoundingClientRect().height)) : 0;
+                        const parseRgba = (s) => {
+                            const m = (s || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+                            return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]] : null;
+                        };
+                        const lum = ([r, g, b]) => {
+                            const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+                            return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+                        };
+                        const ratio = (c1, c2) => {
+                            const l1 = lum(c1), l2 = lum(c2);
+                            return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+                        };
+                        const titleEl = panel.querySelector('.kling-block .block-title') || panel.querySelector('.editor-title');
+                        const fg = titleEl ? parseRgba(getComputedStyle(titleEl).color) : null;
+                        let bg = null;
+                        let cur = titleEl;
+                        while (cur && !bg) {
+                            const parsed = parseRgba(getComputedStyle(cur).backgroundColor);
+                            if (parsed && parsed[3] > 0.01) bg = parsed;
+                            cur = cur.parentElement;
+                        }
+                        if (!bg) {
+                            const isLight = document.documentElement.dataset.theme === 'light';
+                            bg = isLight ? [255, 255, 255, 1] : [15, 17, 23, 1];
+                        }
+                        const contrast = (fg && bg) ? ratio(fg, bg) : 0;
+                        return { overflow, minBtnH, contrast };
+                    }"""
+                )
+                assert metrics["overflow"] <= 2, f"{theme}@{width} horizontal overflow: {metrics}"
+                assert metrics["minBtnH"] >= 28, f"{theme}@{width} button height < 28px: {metrics}"
+                assert metrics["contrast"] >= 4.5, f"{theme}@{width} contrast < 4.5: {metrics}"
         assert errors == []

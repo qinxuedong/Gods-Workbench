@@ -143,6 +143,24 @@ LibTV CLI 受控安装、登录/退出、模型目录与多账户档案底座落
 | GET / POST | `/api/cli/libtv/profiles` | 读取档案列表（含恢复）或同 L3 创建托管档案 |
 | PATCH / DELETE | `/api/cli/libtv/profiles/{p}` | CAS 更新名称/默认指向，或外部 L2 保护下删除托管档案 |
 
+### 2026-12-28 增量登记（QIN-826 / GitHub #1198）
+
+为可灵（Kling）CLI 受控分区部署、浏览器 OAuth 登录、账户余额、模型目录与多账户档案管理新增 11 个唯一路径（14 个方法对），均归属治理权限并纳入 `KNOWN_IMPLEMENTED`：
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/cli/kling/status` | 三条确定性规则探测环境、区域、Node、版本与登录态（L1 安装中降级只读） |
+| GET / POST | `/api/cli/kling/install` | 查询 cn/global 双区安装计划或发起受控 0.5.13 安装/升级（必须手动选区） |
+| POST | `/api/cli/kling/install/cancel` | 取消指定区域安装/升级并传播至 L1_node 下载 |
+| GET | `/api/cli/kling/models` | 实时拉取 who_am_i 模型与参数规格（供 QIN-827 复用，失败不缓存） |
+| GET | `/api/cli/kling/account` | 实时读取会员类型与灵感值余额（严格白名单脱敏） |
+| POST | `/api/cli/kling/login/start` | 发起托管档案浏览器 OAuth 登录（拒绝 default，链接仅存内存） |
+| GET | `/api/cli/kling/login/status` | 只读查询登录状态并向原发起者一次性交付 oauth_url（不抢 L2、不跑 who_am_i） |
+| POST | `/api/cli/kling/login/cancel` | 双分支取消活跃或残留登录任务 |
+| POST | `/api/cli/kling/logout` | 退出托管档案登录并执行 who_am_i + .credentials 双复检（拒绝 default） |
+| GET / POST | `/api/cli/kling/profiles` | 读取档案列表或创建区域不可变的托管档案 |
+| PATCH / DELETE | `/api/cli/kling/profiles/{p}` | CAS 更新名称/默认指向（禁止改区），或外部 L2 保护下删除托管档案 |
+
 `KNOWN_UNIMPLEMENTED` 与 `KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL` 保持不变。
 
 验证命令为 `python -m pytest -q tests/contracts/projects/test_phase8_frontend_backend_api_gap.py`。
