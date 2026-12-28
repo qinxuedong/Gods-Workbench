@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -37,6 +38,7 @@ PROFILE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{1,47}$")
 _PROVIDER_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 _LOCK_SCOPE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 _KLING_VALID_REGIONS = frozenset({"cn", "global"})
+_PROJECT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _LABEL_MAX_LENGTH = 48
 _HEARTBEAT_TTL_SEC = 30
 _DEFAULT_HARD_TIMEOUT_SEC = 900
@@ -211,6 +213,56 @@ def ensure_default_workspace(provider: str) -> Path:
         raise CleanroomException(
             409, "CLI_PROFILE_PATH_UNSAFE", "CLI 档案目录不安全，已拒绝操作"
         ) from exc
+
+
+def _validate_project_id(project_id: str) -> str:
+    value = str(project_id or "").strip()
+    if (
+        not value
+        or ".." in value
+        or "/" in value
+        or "\\" in value
+        or not _PROJECT_ID_PATTERN.fullmatch(value)
+    ):
+        raise CleanroomException(400, "CLI_PROJECT_ID_INVALID", "项目标识不合法")
+    return value
+
+
+def ensure_project_workspace(provider: str, profile_id: str, project_id: str) -> Path:
+    """为「档案 × 项目」创建隔离工作目录，嵌套在既有单数 workspace/ 下。"""
+    provider_name = _validate_provider(provider)
+    pid = validate_profile_id(profile_id)
+    proj = _validate_project_id(project_id)
+    root = storage.data_root()
+    try:
+        return _ensure_within_root(
+            root, ("cli_profiles", provider_name, pid, "workspace", "projects", proj)
+        )
+    except OSError as exc:
+        raise CleanroomException(
+            409, "CLI_PROFILE_PATH_UNSAFE", "CLI 项目工作目录不安全，已拒绝操作"
+        ) from exc
+
+
+def canvas_map_path(provider: str, profile_id: str) -> Path:
+    """返回档案级画布映射文件路径（落于单数 workspace/ 内，避免孤儿目录误报）。"""
+    provider_name = _validate_provider(provider)
+    pid = validate_profile_id(profile_id)
+    root = storage.data_root()
+    try:
+        workspace = _ensure_within_root(
+            root, ("cli_profiles", provider_name, pid, "workspace")
+        )
+    except OSError as exc:
+        raise CleanroomException(
+            409, "CLI_PROFILE_PATH_UNSAFE", "CLI 档案目录不安全，已拒绝操作"
+        ) from exc
+    target = workspace / "canvas_map.json"
+    if _is_link(target):
+        raise CleanroomException(
+            409, "CLI_PROFILE_PATH_UNSAFE", "CLI 画布映射路径不安全，已拒绝操作"
+        )
+    return target
 
 
 # ---------------------------------------------------------------------------
@@ -1194,6 +1246,18 @@ def profile_lock_paths(provider: str, profile_id: str) -> tuple[Path, Path]:
     pid = validate_profile_id(profile_id)
     directory = _ensure_lock_dir(provider, provider_level=False)
     return directory / f"{pid}.lock", directory / f"{pid}.gate"
+
+
+def canvas_lock_paths(
+    provider: str, profile_id: str, project_id: str
+) -> tuple[Path, Path]:
+    """短时画布映射锁路径：按「档案 × 项目」粒度隔离。"""
+    pid = validate_profile_id(profile_id)
+    proj = _validate_project_id(project_id)
+    digest = hashlib.sha256(proj.encode("utf-8")).hexdigest()[:8]
+    directory = _ensure_lock_dir(provider, provider_level=False)
+    stem = f"canvas_{pid}_{digest}"
+    return directory / f"{stem}.lock", directory / f"{stem}.gate"
 
 
 class LockLease:

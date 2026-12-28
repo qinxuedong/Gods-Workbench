@@ -27,7 +27,7 @@
     <script src="/static/js/core/i18n.js?v=ui-b3-20261012"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
     <link rel="stylesheet" href="/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026">
-    <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261228-qin827"><link rel="stylesheet" href="/static/css/components/gw-native-select.css">
+    <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261229-qin828"><link rel="stylesheet" href="/static/css/components/gw-native-select.css">
 </head>
 <body class="api-settings-page gw-page--api-settings studio-theme-dark theme-dark gw-type-body-md" data-theme="dark">
     <div class="page">
@@ -499,6 +499,16 @@
                                     </div>
                                 </div>
 
+                                <div id="libtvCliProfileField" class="field full libtv-cli-profile-field" hidden>
+                                    <label class="label" for="cliProfileInput">LibTV 账户档案</label>
+                                    <div class="field-frame">
+                                        <select id="cliProfileInput" class="gw-native-select-input" data-gw-select="true" aria-label="LibTV 账户档案" onchange="updateCliProfileFromInput()">
+                                            <option value="default">default（默认账户）</option>
+                                        </select>
+                                    </div>
+                                    <span id="cliProfileHint" class="hint">绑定已登录的 LibTV CLI 账户档案，多个平台项可分别绑定不同账户。</span>
+                                </div>
+
                                 <!-- 即梦 CLI 专属账户面板 -->
                                 <div id="jimengCliPanel" class="jimeng-cli-panel" hidden>
                                     <div class="jimeng-cli-head">
@@ -748,6 +758,7 @@
                                                 <option value="newapi_video">New API / OpenAI 视频兼容接口</option>
                                                 <option value="jimeng_cli">即梦 CLI (Dreamina)</option>
                                                 <option value="kling_cli">可灵 CLI (Kling)</option>
+                                                <option value="libtv_cli">LibTV CLI</option>
                                             </select>
                                         </div>
                                     </div>
@@ -924,7 +935,7 @@
     </div>
 
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=20261228-qin827"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261229-qin828"></script>
 <script src="/static/js/core/gw-native-select.js"></script>
 </body>
 </html>

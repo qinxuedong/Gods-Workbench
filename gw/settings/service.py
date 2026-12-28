@@ -2128,7 +2128,8 @@ class ProviderService:
         for item in public:
             provider_id = item["provider_id"]
             item["source"] = "settings"
-            item.setdefault("cli_profile_id", "default")
+            if not item.get("cli_profile_id"):
+                item["cli_profile_id"] = "default"
             for field, (_, flag) in self._secrets.items():
                 encrypted = state["credentials"].get(provider_id, {}).get(field)
                 item[flag] = bool(encrypted and credentials.reveal(provider_id, field, encrypted))

@@ -21,6 +21,7 @@ import platform
 import re
 import secrets
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -161,7 +162,7 @@ def _is_link(path: Path) -> bool:
 
 
 def _terminate_owned(process: subprocess.Popen) -> None:
-    """只终止本模块持有的 Popen 进程（Windows 连同自有子进程树）并回收。"""
+    """只终止本模块持有的 Popen 进程（Windows/POSIX 连同自有子进程树）并回收。"""
     if os.name == "nt" and process.poll() is None and process.pid:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             subprocess.run(
@@ -174,6 +175,14 @@ def _terminate_owned(process: subprocess.Popen) -> None:
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 check=False,
             )
+    elif os.name != "nt" and process.poll() is None and process.pid:
+        killpg = getattr(os, "killpg", None)
+        getpgid = getattr(os, "getpgid", None)
+        if callable(killpg) and callable(getpgid):
+            with contextlib.suppress(OSError, ProcessLookupError):
+                pgid = getpgid(process.pid)
+                if pgid == process.pid:
+                    killpg(pgid, signal.SIGTERM)
     try:
         if process.poll() is None:
             process.terminate()
@@ -184,6 +193,15 @@ def _terminate_owned(process: subprocess.Popen) -> None:
         return
     except (subprocess.TimeoutExpired, OSError):
         pass
+    if os.name != "nt" and process.poll() is None and process.pid:
+        killpg = getattr(os, "killpg", None)
+        getpgid = getattr(os, "getpgid", None)
+        sigkill = getattr(signal, "SIGKILL", None)
+        if callable(killpg) and callable(getpgid) and sigkill is not None:
+            with contextlib.suppress(OSError, ProcessLookupError):
+                pgid = getpgid(process.pid)
+                if pgid == process.pid:
+                    killpg(pgid, sigkill)
     try:
         if process.poll() is None:
             process.kill()
@@ -627,9 +645,16 @@ def build_libtv_env(profile: str | dict[str, Any]) -> dict[str, str]:
     return env
 
 
-def build_libtv_cwd(profile: str | dict[str, Any]) -> Path:
-    """返回目标档案隔离的 cwd。"""
-    return Path(_resolve_profile(profile)["workspace"])
+def build_libtv_cwd(
+    profile: str | dict[str, Any], *, project_id: str | None = None
+) -> Path:
+    """返回目标档案（或「档案 × 项目」）隔离的 cwd。"""
+    resolved = _resolve_profile(profile)
+    if project_id is not None:
+        return cli_profiles.ensure_project_workspace(
+            PROVIDER, resolved["profile_id"], project_id
+        )
+    return Path(resolved["workspace"])
 
 
 # ---------------------------------------------------------------------------
@@ -637,11 +662,17 @@ def build_libtv_cwd(profile: str | dict[str, Any]) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def _popen_options(env: dict[str, str], cwd: Path) -> dict[str, Any]:
+def _popen_options(
+    env: dict[str, str],
+    cwd: Path,
+    *,
+    separate_stderr: bool = False,
+    posix_process_group: bool = False,
+) -> dict[str, Any]:
     options: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.PIPE,
-        "stderr": subprocess.STDOUT,
+        "stderr": subprocess.PIPE if separate_stderr else subprocess.STDOUT,
         "shell": False,
         "bufsize": 0,
         "close_fds": True,
@@ -650,6 +681,8 @@ def _popen_options(env: dict[str, str], cwd: Path) -> dict[str, Any]:
     }
     if os.name == "nt":
         options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    elif posix_process_group:
+        options["start_new_session"] = True
     return options
 
 
@@ -768,6 +801,140 @@ def _run_limited_process(
     return returncode, safe_output, reason
 
 
+def _run_limited_process_split(
+    process: subprocess.Popen,
+    *,
+    timeout_seconds: float,
+    max_bytes: int,
+    max_stderr_bytes: int = 64 * 1024,
+    cancel_event: threading.Event | None = None,
+    shutdown_event: threading.Event | None = None,
+    lease: cli_profiles.LockLease | None = None,
+) -> tuple[int | None, bytes, bytes, str | None]:
+    """双管分流有界读取：stderr 超限仅截断不丢弃有效 stdout JSON。"""
+    stdout_buf = bytearray()
+    stderr_buf = bytearray()
+    stdout_lock = threading.Lock()
+    stderr_lock = threading.Lock()
+    stopped = threading.Event()
+    stdout_overflow = threading.Event()
+    read_failed = threading.Event()
+
+    def drain_stdout() -> None:
+        try:
+            stream = process.stdout
+            if stream is None:
+                read_failed.set()
+                return
+            while not stopped.is_set():
+                with stdout_lock:
+                    remaining = max_bytes - len(stdout_buf)
+                chunk = stream.read(min(4096, max(1, remaining + 1)))
+                if not chunk:
+                    break
+                with stdout_lock:
+                    if len(stdout_buf) + len(chunk) > max_bytes:
+                        stdout_overflow.set()
+                        break
+                    stdout_buf.extend(chunk)
+        except (OSError, ValueError):
+            if not stopped.is_set():
+                read_failed.set()
+
+    def drain_stderr() -> None:
+        try:
+            stream = process.stderr
+            if stream is None:
+                return
+            while not stopped.is_set():
+                chunk = stream.read(4096)
+                if not chunk:
+                    break
+                with stderr_lock:
+                    room = max_stderr_bytes - len(stderr_buf)
+                    if room > 0:
+                        stderr_buf.extend(chunk[:room])
+        except (OSError, ValueError):
+            pass
+
+    t_out = threading.Thread(target=drain_stdout, name="gw-libtv-stdout-reader", daemon=True)
+    t_err = threading.Thread(target=drain_stderr, name="gw-libtv-stderr-reader", daemon=True)
+    t_out.start()
+    t_err.start()
+    deadline = time.monotonic() + max(0.0, float(timeout_seconds))
+    last_beat = time.monotonic()
+    reason: str | None = None
+    returncode: int | None = None
+    while True:
+        if stdout_overflow.is_set():
+            reason = "output_limit"
+            break
+        if read_failed.is_set():
+            reason = "read_failed"
+            break
+        if cancel_event is not None and cancel_event.is_set():
+            reason = "cancelled"
+            break
+        if shutdown_event is not None and shutdown_event.is_set():
+            reason = "shutdown"
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            reason = "timeout"
+            break
+        if lease is not None and time.monotonic() - last_beat >= 5.0:
+            last_beat = time.monotonic()
+            with contextlib.suppress(Exception):
+                lease.heartbeat()
+        try:
+            returncode = process.wait(timeout=min(0.05, remaining))
+            break
+        except subprocess.TimeoutExpired:
+            continue
+        except OSError:
+            reason = "wait_failed"
+            break
+
+    if reason is not None:
+        _terminate_owned(process)
+        stopped.set()
+        for t in (t_out, t_err):
+            t.join(timeout=0.3)
+        for stream in (process.stdout, process.stderr):
+            if stream is not None:
+                with contextlib.suppress(OSError, ValueError):
+                    stream.close()
+        for t in (t_out, t_err):
+            t.join(timeout=0.2)
+    else:
+        for t in (t_out, t_err):
+            t.join(timeout=1.0)
+        if t_out.is_alive() or t_err.is_alive():
+            stopped.set()
+            for stream in (process.stdout, process.stderr):
+                if stream is not None:
+                    with contextlib.suppress(OSError, ValueError):
+                        stream.close()
+        for t in (t_out, t_err):
+            t.join(timeout=0.2)
+        try:
+            returncode = process.wait(timeout=0)
+        except (subprocess.TimeoutExpired, OSError):
+            _terminate_owned(process)
+            reason = "wait_failed"
+    if reason is None and stdout_overflow.is_set():
+        reason = "output_limit"
+    if reason is None and read_failed.is_set():
+        reason = "read_failed"
+    with stdout_lock:
+        safe_stdout = bytes(stdout_buf) if reason is None else b""
+        stdout_buf.clear()
+    with stderr_lock:
+        safe_stderr = bytes(stderr_buf)
+        stderr_buf.clear()
+    return returncode, safe_stdout, safe_stderr, reason
+
+
 def _run_profile_command(
     profile_id: str,
     argv: tuple[str, ...],
@@ -779,16 +946,48 @@ def _run_profile_command(
     cancel_event: threading.Event | None = None,
     shutdown_event: threading.Event | None = None,
     on_output: Any = None,
+    cwd_override: Path | None = None,
+    separate_stderr: bool = False,
+    posix_process_group: bool = False,
+    max_stderr_bytes: int = 64 * 1024,
+    on_process_start: Any = None,
 ) -> dict[str, Any]:
     exe = executable or _require_executable()
     env = build_libtv_env(profile_id)
-    cwd = build_libtv_cwd(profile_id)
+    cwd = cwd_override if cwd_override is not None else build_libtv_cwd(profile_id)
     try:
-        process = subprocess.Popen([exe, *argv], **_popen_options(env, cwd))
+        process = subprocess.Popen(
+            [exe, *argv],
+            **_popen_options(
+                env,
+                cwd,
+                separate_stderr=separate_stderr,
+                posix_process_group=posix_process_group,
+            ),
+        )
     except OSError as exc:
         raise CleanroomException(
             503, "CLI_START_FAILED", "libtv 进程无法启动，未回显本机输出"
         ) from exc
+    if on_process_start is not None:
+        with contextlib.suppress(Exception):
+            on_process_start(process)
+    if separate_stderr:
+        returncode, output, stderr_bytes, reason = _run_limited_process_split(
+            process,
+            timeout_seconds=timeout_seconds,
+            max_bytes=max_bytes,
+            max_stderr_bytes=max_stderr_bytes,
+            cancel_event=cancel_event,
+            shutdown_event=shutdown_event,
+            lease=lease,
+        )
+        return {
+            "returncode": returncode,
+            "output": output,
+            "stderr": stderr_bytes,
+            "reason": reason,
+        }
     returncode, output, reason = _run_limited_process(
         process,
         timeout_seconds=timeout_seconds,
@@ -1476,9 +1675,40 @@ _owned_leases_lock = threading.Lock()
 _login_control = threading.RLock()
 _active_logins: dict[str, _ActiveLogin] = {}
 _oauth_links: dict[str, tuple[str, str, str]] = {}
+_video_jobs_lock = threading.RLock()
+_active_video_jobs: dict[str, _ActiveVideoJob] = {}
 _shutdown_event = threading.Event()
 _shutdown_lock = threading.Lock()
 _shutdown_completed = False
+
+
+class _ActiveVideoJob:
+    """运行中 LibTV 视频任务句柄：用于取消/关停回收进程树及与删档 L3 原子互斥。"""
+
+    def __init__(self, job_id: str, profile_id: str) -> None:
+        self.job_id = job_id
+        self.profile_id = profile_id
+        self.cancel_event = threading.Event()
+        self.done_event = threading.Event()
+        self._proc_lock = threading.Lock()
+        self._process: subprocess.Popen | None = None
+
+    def attach(self, process: subprocess.Popen) -> None:
+        with self._proc_lock:
+            self._process = process
+            if self.cancel_event.is_set() or _shutdown_event.is_set():
+                _terminate_owned(process)
+
+    def detach(self) -> None:
+        with self._proc_lock:
+            self._process = None
+
+    def request_cancel(self) -> None:
+        self.cancel_event.set()
+        with self._proc_lock:
+            proc = self._process
+        if proc is not None:
+            _terminate_owned(proc)
 
 
 class _CancelledError(Exception):
@@ -2762,6 +2992,7 @@ def _parse_model_list(text: str, model_type: str) -> list[dict[str, str]]:
         clean_name = (name or clean_key)[:200]
         if (
             not clean_key
+            or any(char.isspace() for char in clean_key)
             or any(ord(char) < 0x20 or ord(char) == 0x7F for char in clean_key + clean_name)
             or clean_key in seen
         ):
@@ -2871,6 +3102,11 @@ def delete_profile_payload(profile_id: str, expected_version: int) -> dict[str, 
                 )
         namespace = cli_profiles.namespace_for(PROVIDER)
         with storage.namespace_lock(namespace):
+            with _video_jobs_lock:
+                if any(job.profile_id == pid for job in _active_video_jobs.values()):
+                    raise CleanroomException(
+                        409, "CLI_PROFILE_BUSY", "该档案正有视频生成任务运行中，无法删除"
+                    )
             metadata = cli_profiles._load_metadata(PROVIDER)
             cli_profiles._check_expected_version(metadata, expected_version)
             record = cli_profiles._find_profile(metadata, pid)
@@ -3230,6 +3466,13 @@ def shutdown() -> None:
     deadline = time.monotonic() + 3.0
     for entry in entries:
         entry.done_event.wait(timeout=max(0.0, deadline - time.monotonic()))
+    with _video_jobs_lock:
+        video_entries = list(_active_video_jobs.values())
+    for ventry in video_entries:
+        ventry.request_cancel()
+    video_deadline = time.monotonic() + 3.0
+    for ventry in video_entries:
+        ventry.done_event.wait(timeout=max(0.0, video_deadline - time.monotonic()))
     with _install_control_lock:
         install_thread = _install_thread
         install_cancel = _install_cancel_event
@@ -3253,3 +3496,838 @@ def shutdown() -> None:
         with contextlib.suppress(Exception):
             lease.release()
         _unregister_lease(lease)
+
+
+# ---------------------------------------------------------------------------
+# QIN-828: LibTV CLI 视频生成（档案 L3 活跃互斥、Schema 校验、画布四象限、--run 执行）
+# ---------------------------------------------------------------------------
+
+MAX_BYTES_VIDEO_STDOUT = 512 * 1024
+MAX_BYTES_VIDEO_STDERR = 64 * 1024
+MAX_BYTES_PROJECT_LIST = 256 * 1024
+TIMEOUT_MODEL_SCHEMA_SECONDS = 12.0
+TIMEOUT_PROJECT_CMD_SECONDS = 25.0
+MAX_PROJECT_LIST_PAGES = 50
+PROJECT_LIST_PAGE_SIZE = 20
+_CANVAS_SAFE_RE = re.compile(r"[^A-Za-z0-9_-]+")
+_SENSITIVE_TOKEN_RE = re.compile(
+    r"(?i)(bearer\s+[A-Za-z0-9._\-]+|token[\"'\s:=]+[A-Za-z0-9._\-]{8,}|1[3-9]\d{9})"
+)
+
+
+def _sanitize_cli_error(text: str, *, max_len: int = 240) -> str:
+    cleaned = _strip_ansi(str(text or "")).strip()
+    cleaned = _SENSITIVE_TOKEN_RE.sub("[REDACTED]", cleaned)
+    cleaned = re.sub(r"[A-Za-z]:\\[^\s\"']+|/(?:Users|home|root|var|tmp)/[^\s\"']+", "<path>", cleaned)
+    cleaned = " ".join(cleaned.split())
+    return cleaned[:max_len]
+
+
+def _ensure_profile_readable(profile_id: str) -> str:
+    """只读预检档案存在且未进入删除态（不占档案写锁，防并发预检自锁）。"""
+    pid = cli_profiles.validate_profile_id(profile_id)
+    if pid == cli_profiles.DEFAULT_PROFILE_ID:
+        return pid
+    metadata = cli_profiles.read_metadata(PROVIDER)
+    record = cli_profiles._find_profile(metadata, pid)
+    if record is None or record.get("status") == _STATE_DELETING:
+        raise CleanroomException(
+            400,
+            "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+            f"LibTV CLI 档案 {pid} 不存在或已删除，请在设置页重新选择档案",
+        )
+    return pid
+
+
+def register_active_video_job(job_id: str, profile_id: str) -> _ActiveVideoJob:
+    """在同一把 L3 namespace_lock 内校验非 deleting 并登记活跃视频任务（消除 TOCTOU）。"""
+    _ensure_not_shutdown()
+    pid = cli_profiles.validate_profile_id(profile_id)
+    namespace = cli_profiles.namespace_for(PROVIDER)
+    with storage.namespace_lock(namespace):
+        if pid != cli_profiles.DEFAULT_PROFILE_ID:
+            metadata = cli_profiles._load_metadata(PROVIDER)
+            record = cli_profiles._find_profile(metadata, pid)
+            if record is None or record.get("status") == _STATE_DELETING:
+                raise CleanroomException(
+                    400,
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    f"LibTV CLI 档案 {pid} 不存在或正在删除",
+                )
+        with _video_jobs_lock:
+            existing = _active_video_jobs.get(job_id)
+            if existing is not None:
+                return existing
+            entry = _ActiveVideoJob(job_id, pid)
+            _active_video_jobs[job_id] = entry
+            return entry
+
+
+def unregister_active_video_job(job_id: str) -> None:
+    """移除活跃视频任务句柄并通知等待方回收完成。"""
+    with _video_jobs_lock:
+        entry = _active_video_jobs.pop(job_id, None)
+    if entry is not None:
+        entry.detach()
+        entry.done_event.set()
+
+
+def cancel_video_generation(job_id: str) -> bool:
+    """取消指定运行中的 LibTV 视频任务并立即终止进程树。"""
+    with _video_jobs_lock:
+        entry = _active_video_jobs.get(job_id)
+    if entry is None:
+        return False
+    entry.request_cancel()
+    return True
+
+
+def canvas_name_for_project(project_id: str) -> str:
+    """生成符合 GNS-2026 纯 ASCII 命名规范与确定性截断的画布名。"""
+    raw = str(project_id or "").strip()
+    safe = _CANVAS_SAFE_RE.sub("_", raw).strip("_") or "project"
+    candidate = f"GW-{safe}"
+    if len(candidate) <= 48:
+        return candidate
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
+    return f"GW-{safe[:36]}_{digest}"
+
+
+def _extract_schema_properties(payload: Any) -> tuple[str | None, dict[str, Any]]:
+    """从 `libtv model <key>` 输出的 JSON 提取展示名与参数属性字典。"""
+    if not isinstance(payload, dict):
+        return None, {}
+    spec = payload.get("tool_spec") if isinstance(payload.get("tool_spec"), dict) else payload
+    if isinstance(spec.get("data"), dict):
+        inner = spec["data"]
+        if isinstance(inner.get("tool_spec"), dict):
+            spec = inner["tool_spec"]
+        elif any(k in inner for k in ("metadata", "input_schema", "parameters", "params", "modelName")):
+            spec = inner
+    metadata = spec.get("metadata") if isinstance(spec.get("metadata"), dict) else {}
+    model_name = None
+    for source in (metadata, spec, payload):
+        if not isinstance(source, dict):
+            continue
+        for key in ("modelName", "model_name", "name", "displayName"):
+            val = source.get(key)
+            if isinstance(val, str) and val.strip():
+                model_name = val.strip()
+                break
+        if model_name:
+            break
+    props: dict[str, Any] = {}
+    for container in (
+        spec.get("input_schema"),
+        spec.get("inputSchema"),
+        spec.get("parameters"),
+        spec.get("schema"),
+        spec,
+    ):
+        if not isinstance(container, dict):
+            continue
+        cand = container.get("properties")
+        if isinstance(cand, dict) and cand:
+            props = cand
+            break
+        cand_params = container.get("params")
+        if isinstance(cand_params, dict) and cand_params:
+            props = cand_params
+            break
+    # 展平常见 settings.* 嵌套属性（如 settings.properties.duration）
+    settings_node = props.get("settings")
+    if isinstance(settings_node, dict) and isinstance(settings_node.get("properties"), dict):
+        flattened = dict(props)
+        for sub_k, sub_v in settings_node["properties"].items():
+            flattened.setdefault(f"settings.{sub_k}", sub_v)
+        props = flattened
+    return model_name, props
+
+
+def _match_schema_param(
+    props: dict[str, Any],
+    candidates: tuple[str, ...],
+    value: Any,
+    *,
+    is_numeric: bool = False,
+) -> tuple[str, str] | None:
+    """按候选键名匹配 schema 声明参数，并校验 enum/数值范围。"""
+    lower_map = {str(k).lower(): str(k) for k in props}
+    chosen_key: str | None = None
+    for cand in candidates:
+        if cand in props:
+            chosen_key = cand
+            break
+        matched = lower_map.get(cand.lower())
+        if matched is not None:
+            chosen_key = matched
+            break
+    if chosen_key is None:
+        return None
+    meta = props.get(chosen_key)
+    if not isinstance(meta, dict):
+        meta = {}
+    enum_vals = meta.get("enum") or meta.get("options") or meta.get("values")
+    if is_numeric:
+        num = float(value)
+        formatted = str(int(num)) if num.is_integer() else str(num)
+        minimum = meta.get("minimum")
+        maximum = meta.get("maximum")
+        if isinstance(minimum, (int, float)) and num < float(minimum):
+            return None
+        if isinstance(maximum, (int, float)) and num > float(maximum):
+            return None
+        if isinstance(enum_vals, list) and enum_vals:
+            matched_enum = None
+            for ev in enum_vals:
+                if isinstance(ev, (int, float)) and not isinstance(ev, bool) and float(ev) == num:
+                    matched_enum = str(int(ev)) if float(ev).is_integer() else str(ev)
+                    break
+                if isinstance(ev, str):
+                    stripped = ev.strip().lower().removesuffix("s")
+                    try:
+                        if float(stripped) == num:
+                            matched_enum = ev.strip()
+                            break
+                    except ValueError:
+                        pass
+            if matched_enum is None:
+                return None
+            return chosen_key, matched_enum
+        return chosen_key, formatted
+    text_val = str(value).strip()
+    if isinstance(enum_vals, list) and enum_vals:
+        allowed = [str(ev).strip() for ev in enum_vals]
+        if text_val not in allowed:
+            return None
+    return chosen_key, text_val
+
+
+def inspect_video_model_schema(
+    profile_id: str,
+    model_key: str,
+    *,
+    duration: float,
+    aspect_ratio: str,
+    timeout_seconds: float = TIMEOUT_MODEL_SCHEMA_SECONDS,
+) -> dict[str, Any]:
+    """只读执行 `libtv model <model_key>`，解析展示名并严格校验 duration/aspect_ratio 映射。"""
+    _ensure_not_shutdown()
+    pid = _ensure_profile_readable(profile_id)
+    key = str(model_key or "").strip()
+    if not key or any(ch.isspace() or ord(ch) < 0x20 for ch in key):
+        raise CleanroomException(422, "VIDEO_MODEL_UNSUPPORTED", "所选 LibTV 模型标识不合法")
+    executable = _require_executable()
+    result = _run_profile_command(
+        pid,
+        ("model", key),
+        timeout_seconds=max(1.0, float(timeout_seconds)),
+        max_bytes=MAX_BYTES_MODELS,
+        executable=executable,
+        shutdown_event=_shutdown_event,
+        separate_stderr=True,
+        posix_process_group=True,
+    )
+    if result["reason"] == "timeout":
+        raise CleanroomException(503, "CLI_COMMAND_TIMEOUT", "读取 LibTV 模型参数规范超时")
+    if result["reason"] is not None or result["returncode"] != 0:
+        raise CleanroomException(
+            422,
+            "VIDEO_MODEL_UNSUPPORTED",
+            f"LibTV 模型 {key} 不可用或未在目录中精确命中",
+        )
+    text = result["output"].decode("utf-8", errors="replace")
+    payload = _load_json_payload(text)
+    model_name, props = _extract_schema_properties(payload)
+    if not model_name or not props:
+        raise CleanroomException(
+            422,
+            "VIDEO_MODEL_UNSUPPORTED",
+            f"LibTV 模型 {key} 缺少有效的 tool_spec 参数声明",
+        )
+    dur_match = _match_schema_param(
+        props,
+        ("duration", "seconds", "video_duration", "settings.duration", "settings.seconds"),
+        duration,
+        is_numeric=True,
+    )
+    if dur_match is None:
+        raise CleanroomException(
+            422,
+            "VIDEO_MODEL_UNSUPPORTED",
+            f"LibTV 模型 {model_name} 不支持时长参数（duration={duration}）",
+        )
+    ratio_match = _match_schema_param(
+        props,
+        ("ratio", "aspect_ratio", "aspectRatio", "aspect", "settings.ratio", "settings.aspect_ratio"),
+        aspect_ratio,
+        is_numeric=False,
+    )
+    if ratio_match is None:
+        raise CleanroomException(
+            422,
+            "VIDEO_MODEL_UNSUPPORTED",
+            f"LibTV 模型 {model_name} 不支持宽高比参数（aspect_ratio={aspect_ratio}）",
+        )
+    param_args = (
+        "-s",
+        f"{dur_match[0]}={dur_match[1]}",
+        "-s",
+        f"{ratio_match[0]}={ratio_match[1]}",
+    )
+    return {
+        "model_key": key,
+        "model_name": model_name,
+        "param_args": list(param_args),
+    }
+
+
+def _read_canvas_map(profile_id: str) -> dict[str, dict[str, Any]]:
+    path = cli_profiles.canvas_map_path(PROVIDER, profile_id)
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CleanroomException(
+            502, "VIDEO_PROVIDER_FAILED", "LibTV 画布映射文件损坏，已停止以防覆盖"
+        ) from exc
+    if not isinstance(raw, dict):
+        raise CleanroomException(
+            502, "VIDEO_PROVIDER_FAILED", "LibTV 画布映射格式无效，已停止以防覆盖"
+        )
+    projects = raw.get("projects")
+    return dict(projects) if isinstance(projects, dict) else {}
+
+
+def _write_canvas_map_atomic(profile_id: str, projects: dict[str, dict[str, Any]]) -> None:
+    path = cli_profiles.canvas_map_path(PROVIDER, profile_id)
+    payload = json.dumps(
+        {"version": 1, "updated_at": _now_iso(), "projects": projects},
+        ensure_ascii=False,
+        indent=2,
+    )
+    fd, tmp_name = tempfile.mkstemp(prefix=".canvas_map_", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _read_local_project_json(cwd: Path) -> str | None:
+    proj_file = cwd / ".libtv" / "project.json"
+    if _is_link(cwd / ".libtv") or _is_link(proj_file):
+        raise CleanroomException(409, "CLI_PROFILE_PATH_UNSAFE", "工作目录画布绑定路径不安全")
+    if not proj_file.exists():
+        return None
+    try:
+        data = json.loads(proj_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CleanroomException(
+            502, "VIDEO_PROVIDER_FAILED", "工作目录 .libtv/project.json 损坏，已停止"
+        ) from exc
+    if not isinstance(data, dict):
+        return None
+    for key in ("projectUuid", "project_uuid", "uuid", "id"):
+        val = data.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return None
+
+
+def _extract_project_list_page(payload: Any) -> tuple[list[dict[str, Any]], int | None]:
+    items: list[dict[str, Any]] = []
+    total_pages: int | None = None
+    if isinstance(payload, list):
+        items = [x for x in payload if isinstance(x, dict)]
+        return items, None
+    if not isinstance(payload, dict):
+        return [], None
+    containers = [payload]
+    if isinstance(payload.get("data"), dict):
+        containers.append(payload["data"])
+    if isinstance(payload.get("result"), dict):
+        containers.append(payload["result"])
+    for box in containers:
+        for tp_key in ("totalPages", "total_pages", "pages"):
+            tp = box.get(tp_key)
+            if isinstance(tp, int) and tp >= 1:
+                total_pages = tp
+                break
+        if total_pages is None:
+            total = box.get("total")
+            if isinstance(total, int) and total >= 0:
+                total_pages = max(1, (total + PROJECT_LIST_PAGE_SIZE - 1) // PROJECT_LIST_PAGE_SIZE)
+        for list_key in ("list", "items", "projects", "records", "data"):
+            cand = box.get(list_key)
+            if isinstance(cand, list):
+                items = [x for x in cand if isinstance(x, dict)]
+                return items, total_pages
+    return items, total_pages
+
+
+def _extract_project_entry(item: dict[str, Any]) -> tuple[str, str]:
+    uuid_val = ""
+    for k in ("projectUuid", "project_uuid", "uuid", "id"):
+        v = item.get(k)
+        if isinstance(v, str) and v.strip():
+            uuid_val = v.strip()
+            break
+    name_val = ""
+    for k in ("name", "projectName", "project_name", "title"):
+        v = item.get(k)
+        if isinstance(v, str) and v.strip():
+            name_val = v.strip()
+            break
+    return uuid_val, name_val
+
+
+def _list_projects_exact(
+    profile_id: str,
+    cwd: Path,
+    canvas_name: str,
+    *,
+    executable: str,
+    lease: cli_profiles.LockLease,
+    cancel_event: threading.Event | None,
+    on_process_start: Any,
+) -> list[str]:
+    """分页遍历 `libtv project list --name <canvas_name>` 至末页，返回精确同名 UUID 列表。"""
+    matched_uuids: list[str] = []
+    seen_uuids: set[str] = set()
+    for page in range(1, MAX_PROJECT_LIST_PAGES + 1):
+        if cancel_event is not None and cancel_event.is_set():
+            raise _CancelledError()
+        res = _run_profile_command(
+            profile_id,
+            (
+                "project",
+                "list",
+                "--name",
+                canvas_name,
+                "-p",
+                str(page),
+                "-s",
+                str(PROJECT_LIST_PAGE_SIZE),
+            ),
+            timeout_seconds=TIMEOUT_PROJECT_CMD_SECONDS,
+            max_bytes=MAX_BYTES_PROJECT_LIST,
+            executable=executable,
+            lease=lease,
+            cancel_event=cancel_event,
+            shutdown_event=_shutdown_event,
+            cwd_override=cwd,
+            separate_stderr=True,
+            posix_process_group=True,
+            on_process_start=on_process_start,
+        )
+        if res["reason"] in {"cancelled", "shutdown"}:
+            raise _CancelledError()
+        if res["reason"] is not None or res["returncode"] != 0:
+            raise CleanroomException(
+                502, "VIDEO_PROVIDER_FAILED", "查询 LibTV 画布列表失败，未提交生成"
+            )
+        payload = _load_json_payload(res["output"].decode("utf-8", errors="replace"))
+        if payload is None:
+            raise CleanroomException(
+                502, "VIDEO_PROVIDER_FAILED", "LibTV 画布列表响应非有效 JSON"
+            )
+        items, total_pages = _extract_project_list_page(payload)
+        for item in items:
+            uid, name = _extract_project_entry(item)
+            if uid and name == canvas_name and uid not in seen_uuids:
+                seen_uuids.add(uid)
+                matched_uuids.append(uid)
+        if total_pages is not None and page >= total_pages:
+            return matched_uuids
+        if len(items) < PROJECT_LIST_PAGE_SIZE:
+            return matched_uuids
+    raise CleanroomException(
+        502, "VIDEO_PROVIDER_FAILED", "LibTV 画布列表分页超过上限，已停止以防重名创建"
+    )
+
+
+def _bind_and_verify_canvas(
+    profile_id: str,
+    cwd: Path,
+    canvas_uuid: str,
+    *,
+    executable: str,
+    lease: cli_profiles.LockLease,
+    cancel_event: threading.Event | None,
+    on_process_start: Any,
+    had_local_before: bool,
+) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise _CancelledError()
+    res = _run_profile_command(
+        profile_id,
+        ("project", "use", canvas_uuid),
+        timeout_seconds=TIMEOUT_PROJECT_CMD_SECONDS,
+        max_bytes=MAX_BYTES_STATUS,
+        executable=executable,
+        lease=lease,
+        cancel_event=cancel_event,
+        shutdown_event=_shutdown_event,
+        cwd_override=cwd,
+        separate_stderr=True,
+        posix_process_group=True,
+        on_process_start=on_process_start,
+    )
+    if res["reason"] in {"cancelled", "shutdown"}:
+        if not had_local_before:
+            with contextlib.suppress(OSError):
+                (cwd / ".libtv" / "project.json").unlink(missing_ok=True)
+        raise _CancelledError()
+    if res["reason"] is not None or res["returncode"] != 0:
+        if not had_local_before:
+            with contextlib.suppress(OSError):
+                (cwd / ".libtv" / "project.json").unlink(missing_ok=True)
+        raise CleanroomException(
+            502, "VIDEO_PROVIDER_FAILED", "绑定 LibTV 画布失败，未提交生成"
+        )
+    verified = _read_local_project_json(cwd)
+    if verified != canvas_uuid:
+        if not had_local_before:
+            with contextlib.suppress(OSError):
+                (cwd / ".libtv" / "project.json").unlink(missing_ok=True)
+        raise CleanroomException(
+            502, "VIDEO_PROVIDER_FAILED", "绑定后核验 .libtv/project.json 不一致，已中止"
+        )
+
+
+def ensure_project_canvas(
+    profile_id: str,
+    project_id: str,
+    *,
+    job_id: str | None = None,
+    cancel_event: threading.Event | None = None,
+) -> str:
+    """在短时 (profile_id, project_id) 外部锁内执行画布懒创建四象限状态机。"""
+    _ensure_not_shutdown()
+    pid = cli_profiles.validate_profile_id(profile_id)
+    cwd = build_libtv_cwd(pid, project_id=project_id)
+    canvas_name = canvas_name_for_project(project_id)
+    executable = _require_executable()
+    entry: _ActiveVideoJob | None = None
+    if job_id is not None:
+        with _video_jobs_lock:
+            entry = _active_video_jobs.get(job_id)
+    effective_cancel = cancel_event or (entry.cancel_event if entry is not None else None)
+    on_proc = entry.attach if entry is not None else None
+
+    lock_path, gate_path = cli_profiles.canvas_lock_paths(PROVIDER, pid, project_id)
+    lease = cli_profiles.acquire_lock(
+        lock_path,
+        gate_path,
+        op="canvas_bind",
+        hard_timeout_sec=120,
+    )
+    _register_lease(lease)
+    try:
+        if effective_cancel is not None and effective_cancel.is_set():
+            raise _CancelledError()
+        projects_map = _read_canvas_map(pid)
+        mapped_entry = projects_map.get(project_id)
+        mapped_uuid = (
+            str(mapped_entry.get("project_uuid") or "").strip()
+            if isinstance(mapped_entry, dict)
+            else ""
+        )
+        local_uuid = _read_local_project_json(cwd)
+
+        # Q1: 双有且一致 → 直接复用
+        if mapped_uuid and local_uuid:
+            if mapped_uuid == local_uuid:
+                return mapped_uuid
+            # Q2: 双有但冲突 → Fail-closed
+            raise CleanroomException(
+                502,
+                "VIDEO_PROVIDER_FAILED",
+                "LibTV 画布映射与工作目录 .libtv/project.json 冲突，已停止以防误覆盖",
+            )
+
+        # Q4: 映射无 / 本地有 → Fail-closed（不接管未受管绑定）
+        if not mapped_uuid and local_uuid:
+            raise CleanroomException(
+                502,
+                "VIDEO_PROVIDER_FAILED",
+                "检测到未受管的本地 .libtv/project.json 绑定，已停止以防串画布",
+            )
+
+        # Q3: 映射有 / 本地无 → 分页核验远端存在后重新 use
+        if mapped_uuid and not local_uuid:
+            matches = _list_projects_exact(
+                pid,
+                cwd,
+                canvas_name,
+                executable=executable,
+                lease=lease,
+                cancel_event=effective_cancel,
+                on_process_start=on_proc,
+            )
+            if mapped_uuid not in matches:
+                raise CleanroomException(
+                    502,
+                    "VIDEO_PROVIDER_FAILED",
+                    "已记录的 LibTV 画布在远端未找到，已停止且不自动新建重复画布",
+                )
+            _bind_and_verify_canvas(
+                pid,
+                cwd,
+                mapped_uuid,
+                executable=executable,
+                lease=lease,
+                cancel_event=effective_cancel,
+                on_process_start=on_proc,
+                had_local_before=False,
+            )
+            return mapped_uuid
+
+        # Q5: 双无 → 分页精确查重 → 0 创建 / 1 复用 / >=2 拒绝
+        matches = _list_projects_exact(
+            pid,
+            cwd,
+            canvas_name,
+            executable=executable,
+            lease=lease,
+            cancel_event=effective_cancel,
+            on_process_start=on_proc,
+        )
+        if len(matches) >= 2:
+            raise CleanroomException(
+                502,
+                "VIDEO_PROVIDER_FAILED",
+                f"LibTV 存在多个同名画布（{canvas_name}），请人工确认后重试",
+            )
+        if len(matches) == 1:
+            target_uuid = matches[0]
+        else:
+            if effective_cancel is not None and effective_cancel.is_set():
+                raise _CancelledError()
+            create_res = _run_profile_command(
+                pid,
+                ("project", "create", canvas_name),
+                timeout_seconds=TIMEOUT_PROJECT_CMD_SECONDS,
+                max_bytes=MAX_BYTES_STATUS,
+                executable=executable,
+                lease=lease,
+                cancel_event=effective_cancel,
+                shutdown_event=_shutdown_event,
+                cwd_override=cwd,
+                separate_stderr=True,
+                posix_process_group=True,
+                on_process_start=on_proc,
+            )
+            if create_res["reason"] in {"cancelled", "shutdown"}:
+                raise _CancelledError()
+            target_uuid = ""
+            if create_res["reason"] is None and create_res["returncode"] == 0:
+                created_payload = _load_json_payload(
+                    create_res["output"].decode("utf-8", errors="replace")
+                )
+                if isinstance(created_payload, dict):
+                    uid, _ = _extract_project_entry(created_payload)
+                    if not uid and isinstance(created_payload.get("data"), dict):
+                        uid, _ = _extract_project_entry(created_payload["data"])
+                    target_uuid = uid
+            if not target_uuid:
+                # 响应丢失或超时：仅做一次分页查重核实，绝不二次调用 project create
+                recheck = _list_projects_exact(
+                    pid,
+                    cwd,
+                    canvas_name,
+                    executable=executable,
+                    lease=lease,
+                    cancel_event=effective_cancel,
+                    on_process_start=on_proc,
+                )
+                if len(recheck) == 1:
+                    target_uuid = recheck[0]
+                else:
+                    raise CleanroomException(
+                        502,
+                        "VIDEO_PROVIDER_FAILED",
+                        "创建 LibTV 画布失败或响应丢失，已停止且未重复创建",
+                    )
+
+        _bind_and_verify_canvas(
+            pid,
+            cwd,
+            target_uuid,
+            executable=executable,
+            lease=lease,
+            cancel_event=effective_cancel,
+            on_process_start=on_proc,
+            had_local_before=False,
+        )
+        projects_map[project_id] = {
+            "project_uuid": target_uuid,
+            "canvas_name": canvas_name,
+            "bound_at": _now_iso(),
+        }
+        _write_canvas_map_atomic(pid, projects_map)
+        return target_uuid
+    finally:
+        if entry is not None:
+            entry.detach()
+        with contextlib.suppress(Exception):
+            lease.release()
+        _unregister_lease(lease)
+
+
+def _extract_first_valid_video_url(urls: Any) -> str | None:
+    """从终态 JSON url[] 提取首个格式合法的 https:// 视频地址。"""
+    if isinstance(urls, str):
+        candidates = [urls]
+    elif isinstance(urls, list):
+        candidates = urls
+    else:
+        return None
+    for item in candidates:
+        if not isinstance(item, str):
+            continue
+        cleaned = item.strip()
+        if (
+            not cleaned
+            or len(cleaned) > 4096
+            or not cleaned.lower().startswith("https://")
+            or any(ord(ch) < 0x20 or ch.isspace() for ch in cleaned)
+        ):
+            continue
+        return cleaned
+    return None
+
+
+def run_video_node_generation(
+    *,
+    job_id: str,
+    profile_id: str,
+    project_id: str,
+    canvas_uuid: str,
+    node_key: str,
+    prompt: str,
+    model_name: str,
+    param_args: list[str] | tuple[str, ...],
+    timeout_seconds: float,
+    cancel_event: threading.Event | None = None,
+) -> dict[str, Any]:
+    """执行 `libtv node create <node_key> -t video --prompt=<prompt> ... -p <canvas_uuid> --run`。"""
+    _ensure_not_shutdown()
+    pid = cli_profiles.validate_profile_id(profile_id)
+    cwd = build_libtv_cwd(pid, project_id=project_id)
+    executable = _require_executable()
+    with _video_jobs_lock:
+        entry = _active_video_jobs.get(job_id)
+    effective_cancel = cancel_event or (entry.cancel_event if entry is not None else None)
+    on_proc = entry.attach if entry is not None else None
+
+    argv: tuple[str, ...] = (
+        "node",
+        "create",
+        node_key,
+        "-t",
+        "video",
+        f"--prompt={prompt}",
+        "-s",
+        f"model={model_name}",
+        *[str(a) for a in param_args],
+        "-p",
+        canvas_uuid,
+        "--run",
+    )
+    try:
+        res = _run_profile_command(
+            pid,
+            argv,
+            timeout_seconds=max(1.0, float(timeout_seconds)),
+            max_bytes=MAX_BYTES_VIDEO_STDOUT,
+            max_stderr_bytes=MAX_BYTES_VIDEO_STDERR,
+            executable=executable,
+            cancel_event=effective_cancel,
+            shutdown_event=_shutdown_event,
+            cwd_override=cwd,
+            separate_stderr=True,
+            posix_process_group=True,
+            on_process_start=on_proc,
+        )
+    finally:
+        if entry is not None:
+            entry.detach()
+
+    reason = res["reason"]
+    if reason in {"cancelled", "shutdown"}:
+        return {
+            "status": "canceled",
+            "error_code": None,
+            "error_message": "任务已取消；远端画布节点可能仍在运行，不自动重试",
+            "video_url": None,
+        }
+    if reason in {"timeout", "output_limit", "read_failed", "wait_failed"}:
+        return {
+            "status": "interrupted",
+            "error_code": "VIDEO_CREATE_RESULT_UNKNOWN",
+            "error_message": f"LibTV 生成等待中断（{reason}）；已保留远端节点引用 {canvas_uuid}:{node_key} 且不自动重提",
+            "video_url": None,
+        }
+
+    stdout_text = res["output"].decode("utf-8", errors="replace")
+    stderr_text = res.get("stderr", b"").decode("utf-8", errors="replace")
+    payload = _load_json_payload(stdout_text)
+    if res["returncode"] != 0:
+        failed_reason = ""
+        if isinstance(payload, dict):
+            failed_reason = str(
+                payload.get("failedReason")
+                or payload.get("error")
+                or payload.get("message")
+                or ""
+            )
+        summary = _sanitize_cli_error(failed_reason or stderr_text or f"退出码 {res['returncode']}")
+        return {
+            "status": "failed",
+            "error_code": "VIDEO_PROVIDER_FAILED",
+            "error_message": f"LibTV 视频生成失败：{summary or '执行返回非零退出码'}",
+            "video_url": None,
+        }
+    if not isinstance(payload, dict):
+        return {
+            "status": "interrupted",
+            "error_code": "VIDEO_CREATE_RESULT_UNKNOWN",
+            "error_message": f"LibTV 未返回有效终态 JSON；已保留远端节点引用 {canvas_uuid}:{node_key} 且不自动重提",
+            "video_url": None,
+        }
+    ok_flag = _coerce_bool(payload.get("ok"))
+    status_str = str(payload.get("status") or "").strip().lower()
+    if ok_flag is False or status_str in {"failed", "error", "canceled", "cancelled"}:
+        summary = _sanitize_cli_error(
+            str(payload.get("failedReason") or payload.get("error") or payload.get("message") or status_str)
+        )
+        return {
+            "status": "failed",
+            "error_code": "VIDEO_PROVIDER_FAILED",
+            "error_message": f"LibTV 视频生成失败：{summary or '远端任务失败'}",
+            "video_url": None,
+        }
+    video_url = _extract_first_valid_video_url(payload.get("url") or payload.get("urls"))
+    if not video_url:
+        return {
+            "status": "failed",
+            "error_code": "VIDEO_PROVIDER_RESPONSE_INVALID",
+            "error_message": "LibTV 成功终态缺少合法 HTTPS 视频地址，未发布产物",
+            "video_url": None,
+        }
+    return {
+        "status": "succeeded",
+        "error_code": None,
+        "error_message": None,
+        "video_url": video_url,
+        "node_key": str(payload.get("nodeKey") or node_key),
+    }

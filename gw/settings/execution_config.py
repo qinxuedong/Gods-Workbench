@@ -30,7 +30,8 @@ LEGACY_BASE_URL_ENV = "GW_CHAT_BASE_URL"
 LEGACY_API_KEY_ENV = "GW_CHAT_API_KEY"
 LEGACY_MODEL_ENV = "GW_CHAT_MODEL"
 MAX_RUNTIME_JSON_CHARS = 64_000
-_SUPPORTED_VIDEO_PROTOCOLS = {"newapi_video", "jimeng_cli", "kling_cli"}
+_SUPPORTED_VIDEO_PROTOCOLS = {"newapi_video", "jimeng_cli", "kling_cli", "libtv_cli"}
+_ENV_DISALLOWED_VIDEO_PROTOCOLS = {"kling_cli", "libtv_cli"}
 _PROVIDER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 _MODEL_ID = re.compile(r"^[^\s\x00-\x1f]{1,256}$")
@@ -186,7 +187,10 @@ def _environment_runtime() -> dict[str, RuntimeProvider]:
             raise RuntimeConfigError("Provider video_protocol=kling_cli 仅支持通过设置页配置")
         if (
             video_protocol is not None
-            and video_protocol not in _SUPPORTED_VIDEO_PROTOCOLS
+            and (
+                video_protocol not in _SUPPORTED_VIDEO_PROTOCOLS
+                or video_protocol in _ENV_DISALLOWED_VIDEO_PROTOCOLS
+            )
         ):
             raise RuntimeConfigError("Provider video_protocol 不受支持")
         providers[provider_id] = RuntimeProvider(
@@ -245,16 +249,18 @@ def load_provider_runtime() -> dict[str, RuntimeProvider]:
                 has_api_key=True,
             )
             continue
-        if protocol == "kling":
+        if protocol in {"kling", "libtv"}:
+            expected_vp = f"{protocol}_cli"
             raw_video_protocol = item.get("video_protocol")
-            if raw_video_protocol in {None, "", "kling_cli"}:
+            if raw_video_protocol in {None, "", expected_vp}:
                 video_models = tuple(item.get("video_models") or ())
-                video_protocol = "kling_cli" if video_models else raw_video_protocol
+                video_protocol = expected_vp if video_models else raw_video_protocol
             else:
                 video_models = ()
                 video_protocol = raw_video_protocol
             if not video_models:
                 continue
+            cli_profile_id = str(item.get("cli_profile_id") or "default").strip() or "default"
             providers[provider_id] = RuntimeProvider(
                 provider_id=provider_id,
                 base_url="",
@@ -263,13 +269,13 @@ def load_provider_runtime() -> dict[str, RuntimeProvider]:
                 default_model=video_models[0],
                 video_protocol=video_protocol,
                 source="settings",
-                protocol="kling",
+                protocol=protocol,
                 image_models=(),
                 chat_models=(),
                 video_models=video_models,
                 credential_revision=snapshot.revision,
                 has_api_key=True,
-                cli_profile_id=str(item.get("cli_profile_id") or "default"),
+                cli_profile_id=cli_profile_id,
             )
             continue
         if (

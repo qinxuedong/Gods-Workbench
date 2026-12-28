@@ -26,6 +26,7 @@ import socket
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
@@ -155,7 +156,7 @@ def download_provider_artifact(
     destination: Path,
     *,
     allow_private_for_test: bool = False,
-    cancel_check: Any = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> int:
     """拉取非可信上游 URL；钉住 DNS 解析 IP、逐跳复验且不携带上游凭据。"""
     started = time.monotonic()
@@ -168,6 +169,8 @@ def download_provider_artifact(
         with destination.open("xb") as output:
             created = True
             while True:
+                if cancel_check is not None and cancel_check():
+                    raise _err("VIDEO_TASK_CANCELLED", "视频任务已取消", 409)
                 if time.monotonic() - started > 60:
                     raise _err("VIDEO_DOWNLOAD_TIMEOUT", "视频产物下载超时", 504)
                 try:
@@ -259,6 +262,7 @@ def download_provider_artifact(
                                 "VIDEO_TASK_CANCELLED", "视频任务已取消", 409
                             )
                         if time.monotonic() - started > 60:
+                            conn.close()
                             raise _err(
                                 "VIDEO_DOWNLOAD_TIMEOUT", "视频产物下载超时", 504
                             )
@@ -505,7 +509,7 @@ class VideoTaskService:
         if not provider:
             raise _err(
                 "VIDEO_PROVIDER_NOT_CONFIGURED",
-                "未配置支持 newapi_video、jimeng_cli 或 kling_cli 的视频 Provider",
+                "未配置支持 newapi_video、jimeng_cli、kling_cli 或 libtv_cli 的视频 Provider",
             )
         if payload["model"] not in provider.models:
             raise _err(
@@ -513,6 +517,7 @@ class VideoTaskService:
             )
         normalized = dict(payload)
         normalized["duration"] = float(payload["duration"])
+        preflight_kling_schema: dict[str, Any] | None = None
         if provider.video_protocol == "jimeng_cli":
             from gw.core import cli_runtime
 
@@ -575,6 +580,40 @@ class VideoTaskService:
             normalized["_cli_region"] = ctx["region"]
             normalized["_cli_region_mode"] = ctx["region_mode"]
             preflight_kling_schema = model_schema
+        elif provider.video_protocol == "libtv_cli":
+            from gw.core import cli_adapters, cli_libtv, cli_runtime
+
+            if not (
+                cli_runtime.cli_execution_enabled()
+                or bool(cli_adapters.read_config().get("enabled"))
+            ):
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    "CLI 执行开关未启用，无法提交 LibTV 视频任务",
+                )
+            preflight_deadline = time.monotonic() + 20.0
+            profile_id = str(getattr(provider, "cli_profile_id", "default") or "default")
+            status = cli_libtv.probe_login_status(profile_id)
+            if not isinstance(status, dict) or status.get("logged_in") is not True:
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    f"LibTV 账户（{profile_id}）未登录或状态不可用",
+                )
+            remaining = preflight_deadline - time.monotonic()
+            if remaining <= 0.5:
+                raise _err("CLI_COMMAND_TIMEOUT", "LibTV 视频预检超时，未提交生成")
+            schema_info = cli_libtv.inspect_video_model_schema(
+                profile_id,
+                payload["model"],
+                duration=float(payload["duration"]),
+                aspect_ratio=str(payload["aspect_ratio"]),
+                timeout_seconds=min(12.0, remaining),
+            )
+            normalized["_cli_video_protocol"] = "libtv_cli"
+            normalized["_cli_profile_id"] = profile_id
+            normalized["_cli_platform"] = "libtv"
+            normalized["_cli_model_name"] = schema_info["model_name"]
+            normalized["_cli_param_args"] = list(schema_info["param_args"])
         elif not execution_config.provider_api_key(provider):
             raise _err("VIDEO_PROVIDER_CREDENTIALS_MISSING", "视频 Provider 凭据未配置")
         row, created = self.store.create_job(
@@ -730,6 +769,8 @@ class VideoTaskService:
                     "VIDEO_PROVIDER_CREDENTIALS_MISSING",
                     f"可灵 CLI 未就绪：{reason or 'CLI_NOT_INSTALLED'}",
                 )
+            return provider, ""
+        if provider.video_protocol == "libtv_cli":
             return provider, ""
         token = execution_config.provider_api_key(provider)
         if not token:
@@ -1207,10 +1248,162 @@ class VideoTaskService:
         finally:
             self._cleanup_job_runtime(job_id)
 
+    def _run_libtv_cli_generation(
+        self, row: dict[str, Any], request: dict[str, Any]
+    ) -> None:
+        job_id = row["job_id"]
+        if row.get("upstream_create_dispatched") or row.get("upstream_task_id"):
+            self.store.mark_interrupted(
+                job_id,
+                "VIDEO_CREATE_RESULT_UNKNOWN",
+                "服务重启时 LibTV 生成状态未知；已保留远端节点引用且不自动重提",
+                unknown=True,
+            )
+            return
+
+        from gw.core import cli_libtv
+
+        profile_id = str(request.get("_cli_profile_id") or "default")
+        model_name = str(request.get("_cli_model_name") or "").strip()
+        param_args = list(request.get("_cli_param_args") or [])
+        if not model_name:
+            self.store.mark_failed(
+                job_id,
+                "VIDEO_MODEL_UNSUPPORTED",
+                "LibTV 任务缺少预检模型快照，已中止执行",
+            )
+            return
+
+        active_entry = cli_libtv.register_active_video_job(job_id, profile_id)
+        try:
+            current = self.store.get_by_id(job_id)
+            if not current or current["status"] != "running":
+                return
+            self._require_project_binding(row["project_id"], row["actor_key"])
+            try:
+                canvas_uuid = cli_libtv.ensure_project_canvas(
+                    profile_id,
+                    row["project_id"],
+                    job_id=job_id,
+                    cancel_event=active_entry.cancel_event,
+                )
+            except cli_libtv._CancelledError:
+                return
+
+            current = self.store.get_by_id(job_id)
+            if (
+                not current
+                or current["status"] != "running"
+                or active_entry.cancel_event.is_set()
+            ):
+                return
+            self._require_project_binding(row["project_id"], row["actor_key"])
+
+            node_key = f"gw_{job_id.replace('-', '')[:12]}"
+            if not self.store.begin_remote_create(job_id):
+                return
+            try:
+                persisted = self.store.set_upstream_task(
+                    job_id, f"{canvas_uuid}:{node_key}"
+                )
+            except Exception:
+                try:
+                    self.store.mark_interrupted(
+                        job_id,
+                        "VIDEO_CREATE_RESULT_UNKNOWN",
+                        "记录 LibTV 远端节点引用失败，已中止且未触发生成",
+                        unknown=True,
+                    )
+                except Exception:
+                    pass
+                return
+            if not persisted:
+                return
+
+            result = cli_libtv.run_video_node_generation(
+                job_id=job_id,
+                profile_id=profile_id,
+                project_id=row["project_id"],
+                canvas_uuid=canvas_uuid,
+                node_key=node_key,
+                prompt=str(request.get("prompt") or ""),
+                model_name=model_name,
+                param_args=param_args,
+                timeout_seconds=MAX_REMOTE_WAIT,
+                cancel_event=active_entry.cancel_event,
+            )
+            if result["status"] == "canceled":
+                return
+            if result["status"] == "interrupted":
+                self.store.mark_interrupted(
+                    job_id,
+                    result.get("error_code") or "VIDEO_CREATE_RESULT_UNKNOWN",
+                    result.get("error_message")
+                    or "LibTV 生成状态未知；已保留远端节点引用且不自动重提",
+                    unknown=True,
+                )
+                return
+            if result["status"] != "succeeded" or not result.get("video_url"):
+                self.store.mark_failed(
+                    job_id,
+                    result.get("error_code") or "VIDEO_PROVIDER_FAILED",
+                    result.get("error_message") or "LibTV 视频生成失败",
+                )
+                return
+
+            current = self.store.get_by_id(job_id)
+            if (
+                not current
+                or current["status"] != "running"
+                or active_entry.cancel_event.is_set()
+            ):
+                return
+
+            temporary = self.store.work_root / (job_id + ".download")
+            temporary.unlink(missing_ok=True)
+            try:
+                self._require_project_binding(row["project_id"], row["actor_key"])
+
+                def _is_canceled() -> bool:
+                    if active_entry.cancel_event.is_set():
+                        return True
+                    cur = self.store.get_by_id(job_id)
+                    return not cur or cur["status"] != "running"
+
+                try:
+                    download_provider_artifact(
+                        result["video_url"],
+                        temporary,
+                        allow_private_for_test=self.allow_private_artifacts_for_test,
+                        cancel_check=_is_canceled,
+                    )
+                except CleanroomException as exc:
+                    if exc.code in {"VIDEO_TASK_CANCELLED", "VIDEO_TASK_CANCELED"}:
+                        return
+                    raise
+                media = self._probe(temporary)
+                current = self.store.get_by_id(job_id)
+                if (
+                    not current
+                    or current["status"] != "running"
+                    or active_entry.cancel_event.is_set()
+                ):
+                    return
+                self._require_project_binding(row["project_id"], row["actor_key"])
+                self.store.complete_success(job_id, temporary, media)
+                return
+            finally:
+                temporary.unlink(missing_ok=True)
+        finally:
+            cli_libtv.unregister_active_video_job(job_id)
+
     def _run_generation(self, row: dict[str, Any], request: dict[str, Any]) -> None:
         self._require_project_binding(row["project_id"], row["actor_key"])
         if row.get("upstream_task_id") and request.get("_cli_video_protocol") == "kling_cli":
             self._run_kling_cli_generation(row, request, is_recovery=True)
+            return
+        if request.get("_cli_video_protocol") == "libtv_cli":
+            self._run_libtv_cli_generation(row, request)
             return
         provider, token = self._provider(row["provider_id"], row["model"])
         if provider.video_protocol == "jimeng_cli":
@@ -1558,6 +1751,18 @@ class VideoTaskService:
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=3)
+        elif prior["operation"] == "video-generation":
+            try:
+                prior_req = json.loads(prior.get("request_json") or "{}")
+            except (TypeError, ValueError):
+                prior_req = {}
+            if (
+                isinstance(prior_req, dict)
+                and prior_req.get("_cli_video_protocol") == "libtv_cli"
+            ):
+                from gw.core import cli_libtv
+
+                cli_libtv.cancel_video_generation(job_id)
         return _job_view(result)
 
     def shutdown(self) -> None:

@@ -192,8 +192,10 @@ ProviderId = Annotated[str, StringConstraints(strict=True, pattern=r"^[A-Za-z0-9
 ModelId = Annotated[str, StringConstraints(strict=True, pattern=r"^[^\s\x00-\x1f]{1,256}$")]
 Label = Annotated[str, StringConstraints(strict=True, max_length=256)]
 ModelList = Annotated[list[ModelId], Field(max_length=256)]
-Protocol = Literal["openai", "apimart", "gemini", "grok", "volcengine", "jimeng", "kling", "codex", "gemini-cli"]
+Protocol = Literal["openai", "apimart", "gemini", "grok", "volcengine", "jimeng", "kling", "codex", "gemini-cli", "libtv"]
 SecretInput = Annotated[str, StringConstraints(strict=True, max_length=8192)]
+_CLI_PROFILE_ID_RE = re.compile(r"^(?:default|[a-z0-9][a-z0-9_-]{1,47})$")
+_CLI_PROFILE_PROTOCOLS = frozenset({"kling", "libtv"})
 
 
 class ProviderLora(BaseModel):
@@ -227,7 +229,7 @@ class ProviderEntryRequest(BaseModel):
     model_protocols: dict[ModelId, Literal["openai", "gemini"]] = Field(default_factory=dict)
     image_request_mode: Literal["openai", "openai-json", "openai-video-proxy", "openai-responses", "openai-async-image", "tudou-async", "newapi-sync-image"] = "openai"
     image_edit_route: Literal["general", "auto", "chat"] = "general"
-    video_protocol: Literal["newapi_video", "jimeng_cli", "kling_cli"] | None = None
+    video_protocol: Literal["newapi_video", "jimeng_cli", "kling_cli", "libtv_cli"] | None = None
     cli_profile_id: str = "default"
     image_generation_endpoint: str = Field("", max_length=256, pattern=r"^(/[^?#:\s\x00-\x1f]{0,255})?$")
     image_edit_endpoint: str = Field("", max_length=256, pattern=r"^(/[^?#:\s\x00-\x1f]{0,255})?$")
@@ -255,7 +257,7 @@ class ProviderEntryRequest(BaseModel):
             return "default"
         if not isinstance(value, str):
             raise ValueError("CLI 档案 ID 必须为字符串")
-        if value != "default" and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,47}", value):
+        if not _CLI_PROFILE_ID_RE.fullmatch(value):
             raise ValueError("CLI 档案 ID 仅支持 default 或 2-48 位小写字母、数字、连字符和下划线")
         return value
 
@@ -292,6 +294,8 @@ class ProviderEntryRequest(BaseModel):
             raise ValueError("LiblibAI 凭据仅限对应平台")
         if is_liblib and (self.enabled or self.base_url or self.image_models or self.chat_models or self.video_models or self.audio_models):
             raise ValueError("LiblibAI 仅支持凭据配置，不接入生成")
+        if self.protocol not in _CLI_PROFILE_PROTOCOLS and self.cli_profile_id != "default":
+            raise ValueError("仅支持多账号 CLI 协议配置非 default 档案")
         if is_liblib and (self.api_key or self.wallet_api_key or self.volcengine_access_key_id or
                           self.volcengine_secret_access_key or self.clear_key or self.clear_wallet_key or
                           self.clear_volcengine_access_key_id or self.clear_volcengine_secret_access_key):
@@ -311,8 +315,6 @@ class ProviderEntryRequest(BaseModel):
         models = set(self.image_models) | set(self.chat_models) | set(self.video_models) | set(self.audio_models)
         if set(self.model_names) - models or set(self.model_protocols) - (set(self.image_models) | set(self.chat_models)):
             raise ValueError("模型映射必须引用该平台已登记的对应模型")
-        if self.protocol != "kling" and self.cli_profile_id != "default":
-            raise ValueError("仅可灵 CLI 平台支持绑定非默认 cli_profile_id")
         return self
 
 
