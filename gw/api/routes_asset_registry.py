@@ -918,6 +918,7 @@ _MODEL_DOWNLOAD_LOCK = threading.RLock()
 _MODEL_DOWNLOAD_THREADS: Dict[str, threading.Thread] = {}
 _MODEL_DOWNLOAD_CANCEL_EVENTS: Dict[str, threading.Event] = {}
 _MODEL_DOWNLOAD_RECOVERED: set[str] = set()
+_MODEL_DOWNLOAD_SHUTDOWN_ROOTS: set[str] = set()
 _MODEL_DOWNLOAD_TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
 _MODEL_DOWNLOAD_ERROR_MESSAGES = {
     "INVALID_MIRROR": "模型下载镜像参数无效",
@@ -1007,43 +1008,60 @@ def _model_dir_is_valid(model_dir: Path) -> bool:
     return True
 
 
-def _recover_model_download_state(data_root: Path) -> None:
-    """启动/首次访问残留恢复：清理临时目录、回滚备份、修正无存活线程的中间态。"""
+def _cleanup_residual_download_dirs(data_root: Path) -> None:
+    """清理 `.onnx-dl-*` 残留：有效目标优先；目标缺失/无效时恢复有效备份；
+    备份与目标均不可校验时保留备份目录用于可诊断人工恢复，绝不静默删除。"""
     from gw.asset_registry import embedder as embedder_mod
 
+    cache_root = Path(data_root) / "models" / "embeddings"
+    target = cache_root / embedder_mod.ONNX_MODEL_DIR_NAME
+    try:
+        if not cache_root.is_dir():
+            return
+        children = [
+            child
+            for child in list(cache_root.iterdir())
+            if child.is_dir() and child.name.startswith(".onnx-dl-")
+        ]
+    except OSError:
+        logging.getLogger(__name__).warning("模型下载残留目录扫描失败")
+        return
+    for child in children:
+        previous = child / "previous"
+        try:
+            if previous.is_dir():
+                target_valid = target.is_dir() and _model_dir_is_valid(target)
+                if target_valid:
+                    shutil.rmtree(child, ignore_errors=True)
+                    continue
+                if _model_dir_is_valid(previous):
+                    if target.exists():
+                        shutil.rmtree(target, ignore_errors=True)
+                    previous.rename(target)
+                    shutil.rmtree(child, ignore_errors=True)
+                    continue
+                logging.getLogger(__name__).warning(
+                    "模型下载残留备份无法校验，保留目录待人工恢复"
+                )
+                continue
+            shutil.rmtree(child, ignore_errors=True)
+        except OSError:
+            logging.getLogger(__name__).warning("模型下载残留备份恢复失败")
+
+
+def _recover_model_download_state(data_root: Path) -> None:
+    """启动/首次访问残留恢复：清理临时目录、回滚备份、修正无存活线程的中间态。"""
     root_key = str(Path(data_root).resolve())
     if root_key in _MODEL_DOWNLOAD_RECOVERED:
         return
     with _MODEL_DOWNLOAD_LOCK:
         if root_key in _MODEL_DOWNLOAD_RECOVERED:
             return
-        cache_root = Path(data_root) / "models" / "embeddings"
-        target = cache_root / embedder_mod.ONNX_MODEL_DIR_NAME
-        try:
-            if cache_root.is_dir():
-                for child in list(cache_root.iterdir()):
-                    if not child.is_dir() or not child.name.startswith(".onnx-dl-"):
-                        continue
-                    previous = child / "previous"
-                    try:
-                        if previous.is_dir():
-                            target_valid = target.is_dir() and _model_dir_is_valid(target)
-                            previous_valid = _model_dir_is_valid(previous)
-                            if previous_valid and not target_valid:
-                                if target.exists():
-                                    shutil.rmtree(target, ignore_errors=True)
-                                previous.rename(target)
-                    except OSError:
-                        logging.getLogger(__name__).warning(
-                            "模型下载残留备份恢复失败"
-                        )
-                    shutil.rmtree(child, ignore_errors=True)
-        except OSError:
-            logging.getLogger(__name__).warning("模型下载残留目录清理失败")
+        _cleanup_residual_download_dirs(Path(data_root))
         job = _read_download_job_raw(data_root)
         if isinstance(job, dict) and job.get("status") in {"queued", "running"}:
             thread = _MODEL_DOWNLOAD_THREADS.get(root_key)
-            if thread is None or not thread.is_alive():
+            if thread is None:
                 job["status"] = "interrupted"
                 job["error_code"] = "INTERRUPTED"
                 job["error_message"] = _MODEL_DOWNLOAD_ERROR_MESSAGES["INTERRUPTED"]
@@ -1087,16 +1105,13 @@ def _start_onnx_model_download(
     _recover_model_download_state(data_root)
     root_key = str(data_root.resolve())
     job_id = _stable_download_job_id()
+    worker_holder: Dict[str, Any] = {}
     with _MODEL_DOWNLOAD_LOCK:
         existing = _read_download_job_raw(data_root)
         live_thread = _MODEL_DOWNLOAD_THREADS.get(root_key)
         if isinstance(existing, dict):
             status_value = existing.get("status")
-            if (
-                status_value in {"queued", "running"}
-                and live_thread is not None
-                and live_thread.is_alive()
-            ):
+            if status_value in {"queued", "running"} and live_thread is not None:
                 return _public_download_job(existing) or existing
             if status_value == "completed" and _model_dir_is_valid(
                 embedder_mod.onnx_model_dir(data_root)
@@ -1125,7 +1140,14 @@ def _start_onnx_model_download(
         }
         _write_download_job(data_root, state)
         cancel_event = threading.Event()
+        thread = threading.Thread(
+            target=lambda: worker_holder["fn"](),
+            name=f"gw-onnx-model-download-{job_id}-{attempt}",
+            daemon=True,
+        )
+        # 线程对象/占位必须在释放锁前登记，并发 POST 入锁即看到存活任务。
         _MODEL_DOWNLOAD_CANCEL_EVENTS[root_key] = cancel_event
+        _MODEL_DOWNLOAD_THREADS[root_key] = thread
         snapshot = dict(state)
 
     def _still_current(current: Optional[Dict[str, Any]]) -> bool:
@@ -1191,12 +1213,21 @@ def _start_onnx_model_download(
                 cancel_check=cancel_check,
             )
         except embedder_mod.ModelDownloadCancelled:
-            _finalize(
-                "cancelled",
-                error_code="CANCELLED",
-                error_message=_MODEL_DOWNLOAD_ERROR_MESSAGES["CANCELLED"],
-                error=_MODEL_DOWNLOAD_ERROR_MESSAGES["CANCELLED"],
-            )
+            if root_key in _MODEL_DOWNLOAD_SHUTDOWN_ROOTS:
+                message = _MODEL_DOWNLOAD_ERROR_MESSAGES["INTERRUPTED"]
+                _finalize(
+                    "interrupted",
+                    error_code="INTERRUPTED",
+                    error_message=message,
+                    error=message,
+                )
+            else:
+                _finalize(
+                    "cancelled",
+                    error_code="CANCELLED",
+                    error_message=_MODEL_DOWNLOAD_ERROR_MESSAGES["CANCELLED"],
+                    error=_MODEL_DOWNLOAD_ERROR_MESSAGES["CANCELLED"],
+                )
         except embedder_mod.ModelDownloadError as exc:
             message = exc.public_message
             _finalize(
@@ -1252,19 +1283,30 @@ def _start_onnx_model_download(
                 if _MODEL_DOWNLOAD_CANCEL_EVENTS.get(root_key) is cancel_event:
                     _MODEL_DOWNLOAD_CANCEL_EVENTS.pop(root_key, None)
 
-    thread = threading.Thread(
-        target=_worker,
-        name=f"gw-onnx-model-download-{job_id}-{attempt}",
-        daemon=True,
-    )
-    with _MODEL_DOWNLOAD_LOCK:
-        _MODEL_DOWNLOAD_THREADS[root_key] = thread
-    thread.start()
+    worker_holder["fn"] = _worker
+    try:
+        thread.start()
+    except Exception:
+        with _MODEL_DOWNLOAD_LOCK:
+            if _MODEL_DOWNLOAD_THREADS.get(root_key) is thread:
+                _MODEL_DOWNLOAD_THREADS.pop(root_key, None)
+            if _MODEL_DOWNLOAD_CANCEL_EVENTS.get(root_key) is cancel_event:
+                _MODEL_DOWNLOAD_CANCEL_EVENTS.pop(root_key, None)
+        message = _MODEL_DOWNLOAD_ERROR_MESSAGES["DOWNLOAD_FAILED"]
+        _finalize(
+            "failed",
+            error_code="DOWNLOAD_FAILED",
+            error_message=message,
+            error=message,
+        )
+        raise CleanroomException(
+            500, "MODEL_DOWNLOAD_START_FAILED", "模型下载任务启动失败"
+        ) from None
     return snapshot
 
 
 def shutdown_model_downloads(*, timeout: float = 5.0) -> None:
-    """应用退出钩子：置取消信号、有界等待并落盘 interrupted 终态。"""
+    """应用退出钩子：登记中断原因、有界等待并落盘 interrupted 终态与清理残留。"""
     with _MODEL_DOWNLOAD_LOCK:
         root_keys = list(_MODEL_DOWNLOAD_THREADS)
         pairs = [
@@ -1275,6 +1317,8 @@ def shutdown_model_downloads(*, timeout: float = 5.0) -> None:
             )
             for root_key in root_keys
         ]
+        for root_key, _event, _thread in pairs:
+            _MODEL_DOWNLOAD_SHUTDOWN_ROOTS.add(root_key)
     for _root_key, event, _thread in pairs:
         if event is not None:
             event.set()
@@ -1282,11 +1326,9 @@ def shutdown_model_downloads(*, timeout: float = 5.0) -> None:
     for _root_key, _event, thread in pairs:
         if thread is not None and thread.is_alive():
             thread.join(timeout=max(0.0, deadline - time.monotonic()))
-    for root_key, _event, thread in pairs:
-        if thread is not None and thread.is_alive():
-            continue
-        data_root = Path(root_key)
-        with _MODEL_DOWNLOAD_LOCK:
+    with _MODEL_DOWNLOAD_LOCK:
+        for root_key, event, thread in pairs:
+            data_root = Path(root_key)
             job = _read_download_job_raw(data_root)
             if isinstance(job, dict) and job.get("status") in {"queued", "running"}:
                 job["status"] = "interrupted"
@@ -1295,6 +1337,12 @@ def shutdown_model_downloads(*, timeout: float = 5.0) -> None:
                 job["error"] = job["error_message"]
                 job["finished_at"] = storage.now_iso()
                 _write_download_job(data_root, job)
+            if thread is not None and _MODEL_DOWNLOAD_THREADS.get(root_key) is thread:
+                _MODEL_DOWNLOAD_THREADS.pop(root_key, None)
+            if event is not None and _MODEL_DOWNLOAD_CANCEL_EVENTS.get(root_key) is event:
+                _MODEL_DOWNLOAD_CANCEL_EVENTS.pop(root_key, None)
+            _cleanup_residual_download_dirs(data_root)
+            _MODEL_DOWNLOAD_SHUTDOWN_ROOTS.discard(root_key)
 
 
 atexit.register(shutdown_model_downloads)

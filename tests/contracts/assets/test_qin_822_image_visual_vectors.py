@@ -6,6 +6,7 @@ import builtins
 import hashlib
 import io
 import json
+import sys
 import threading
 import time
 from pathlib import Path
@@ -526,8 +527,7 @@ def test_ac3_download_mirror_presets_progress_and_safety(monkeypatch, tmp_path):
     assert not [p for p in cache_root.iterdir() if p.name.startswith(".onnx-dl-")]
 
 
-def _write_fake_model_tree(data_root: Path, version: str = "onnx-fp16-mockver001") -> None:
-    model_dir = embedder_mod.onnx_model_dir(data_root)
+def _write_model_tree_at(model_dir: Path, version: str = "onnx-fp16-mockver001") -> None:
     model_dir.mkdir(parents=True, exist_ok=True)
     files_meta = {}
     for remote, local in embedder_mod.ONNX_DOWNLOAD_FILES:
@@ -550,6 +550,10 @@ def _write_fake_model_tree(data_root: Path, version: str = "onnx-fp16-mockver001
         ),
         encoding="utf-8",
     )
+
+
+def _write_fake_model_tree(data_root: Path, version: str = "onnx-fp16-mockver001") -> None:
+    _write_model_tree_at(embedder_mod.onnx_model_dir(data_root), version)
 
 
 def test_ac3_status_fields_follow_real_probe_positive_and_failure(monkeypatch):
@@ -1293,6 +1297,63 @@ def test_image_slot_ownership_and_content_hash_invalidation(tmp_path, monkeypatc
         assert res_again["images"] == 1
         assert engine.image_vector_count() == 1
 
+        # covered_image_hashes 需 JOIN c18_vectors 校验向量行真实存在
+        covered = engine.covered_image_hashes(
+            ["ast_owned_image"],
+            expected_model_id=embedder_mod.DEFAULT_MODEL_ID,
+            expected_model_version="onnx-fp16-own01",
+            expected_dimensions=512,
+        )
+        assert "ast_owned_image" in covered
+        engine._db.execute(
+            "DELETE FROM c18_vectors WHERE rowid=("
+            "SELECT row_id FROM c18_documents WHERE asset_id=?)",
+            ("ast_owned_image",),
+        )
+        engine._db.commit()
+        covered_without_vector = engine.covered_image_hashes(
+            ["ast_owned_image"],
+            expected_model_id=embedder_mod.DEFAULT_MODEL_ID,
+            expected_model_version="onnx-fp16-own01",
+            expected_dimensions=512,
+        )
+        assert "ast_owned_image" not in covered_without_vector
+
+        # 单文档 index_document 在版本不一致时只刷新 FTS，不清表/不改元数据
+        engine.upsert_document(
+            asset_id="ast_text_doc", title="文档", content="旧内容"
+        )
+        meta_before = engine.index_metadata()
+        class _OtherVersionBackend:
+            model_version = "onnx-fp16-other99"
+
+            def encode_text(self, text):
+                return [1.0] + [0.0] * 511
+
+            def encode_image(self, image):
+                return [1.0] + [0.0] * 511
+
+        other_embedder = embedder_mod.LocalMultimodalEmbedder(
+            backend=_OtherVersionBackend()
+        )
+        assert (
+            other_embedder.index_document(
+                engine,
+                asset_id="ast_text_doc",
+                title="文档",
+                content="新内容",
+            )
+            is False
+        )
+        assert engine.index_metadata() == meta_before
+        text_doc_row = engine._db.execute(
+            "SELECT vector_hash FROM c18_documents WHERE asset_id=?",
+            ("ast_text_doc",),
+        ).fetchone()
+        assert text_doc_row["vector_hash"] is None
+        assert engine.is_image_owned_slot("ast_owned_image") is True
+        assert engine.image_vector_count() == 1
+
 
 def test_scan_entry_indexes_static_image_visual_vectors(monkeypatch, tmp_path):
     root_dir = tmp_path / "scan_root"
@@ -1344,3 +1405,355 @@ def test_scan_entry_indexes_static_image_visual_vectors(monkeypatch, tmp_path):
         assert meta.model_id == embedder_mod.DEFAULT_MODEL_ID
         assert meta.model_version == "onnx-fp16-scanver001"
     embedder_mod.reset_onnx_probe_cache(data_root)
+
+
+def test_download_concurrent_start_single_thread_and_idempotent_snapshot(
+    monkeypatch, tmp_path
+):
+    started_by_root: dict[str, list[str]] = {}
+    started_lock = threading.Lock()
+    gates: dict[str, threading.Event] = {}
+
+    def fake_download(
+        *,
+        data_root=None,
+        mirror="auto",
+        progress_callback=None,
+        cancel_check=None,
+        **_kwargs,
+    ):
+        key = str(Path(data_root).resolve())
+        with started_lock:
+            started_by_root.setdefault(key, []).append(threading.current_thread().name)
+        gate = gates.setdefault(key, threading.Event())
+        gate.wait(5.0)
+        if cancel_check is not None:
+            cancel_check()
+        return {
+            "model_id": embedder_mod.DEFAULT_MODEL_ID,
+            "precision": "fp16",
+            "version": "onnx-fp16-concur001",
+            "mirror": "hf-mirror",
+            "downloaded_bytes": 10,
+            "total_bytes": 10,
+        }
+
+    monkeypatch.setattr(embedder_mod, "download_onnx_model_weights", fake_download)
+    monkeypatch.setattr(
+        embedder_mod,
+        "probe_onnx_runtime",
+        lambda data_root=None, use_cache=True: {
+            "ok": True,
+            "error_code": None,
+            "version": "onnx-fp16-concur001",
+            "ort_version": "fake",
+            "backend": "onnx",
+            "device": "cpu",
+            "session_config": "ORT_ENABLE_BASIC",
+        },
+    )
+    old_interval = sys.getswitchinterval()
+    sys.setswitchinterval(0.000001)
+    try:
+        for index in range(15):
+            data_root = tmp_path / f"trial-{index}"
+            data_root.mkdir()
+            key = str(data_root.resolve())
+            gates[key] = threading.Event()
+            barrier = threading.Barrier(2)
+            results: list[dict] = []
+            errors: list[BaseException] = []
+
+            def _invoke(root: Path = data_root, sync=barrier) -> None:
+                try:
+                    sync.wait(5.0)
+                    results.append(
+                        routes_asset_registry._start_onnx_model_download(
+                            data_root=root, mirror="hf-mirror"
+                        )
+                    )
+                except BaseException as exc:  # noqa: BLE001 - 收集断言诊断
+                    errors.append(exc)
+
+            threads = [
+                threading.Thread(target=_invoke, daemon=True) for _ in range(2)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10.0)
+            assert not errors, errors
+            assert len(results) == 2
+            deadline = time.time() + 2.0
+            while time.time() < deadline and not started_by_root.get(key):
+                time.sleep(0.01)
+            time.sleep(0.02)
+            assert len(started_by_root.get(key, [])) == 1
+            assert {item["job_id"] for item in results} == {results[0]["job_id"]}
+            assert {item["attempt"] for item in results} == {1}
+            assert {item["status"] for item in results} == {"running"}
+            gates[key].set()
+            deadline = time.time() + 3.0
+            job = None
+            while time.time() < deadline:
+                job = routes_asset_registry._read_download_job_raw(data_root)
+                if isinstance(job, dict) and job.get("status") == "completed":
+                    break
+                time.sleep(0.01)
+            assert isinstance(job, dict) and job["status"] == "completed"
+            assert job["attempt"] == 1
+    finally:
+        sys.setswitchinterval(old_interval)
+
+
+def test_download_shutdown_marks_interrupted_cleans_residual_and_preserves_model(
+    monkeypatch,
+):
+    data_root = storage.data_root()
+    _write_fake_model_tree(data_root, version="onnx-fp16-keep001")
+    target = embedder_mod.onnx_model_dir(data_root)
+    cache_root = data_root / "models" / "embeddings"
+    stale_dir = cache_root / ".onnx-dl-stale"
+    (stale_dir / embedder_mod.ONNX_MODEL_DIR_NAME).mkdir(parents=True)
+    (stale_dir / embedder_mod.ONNX_MODEL_DIR_NAME / "partial.bin").write_bytes(
+        b"partial"
+    )
+    behavior = {"mode": "cancellable", "block": threading.Event()}
+    started = threading.Event()
+
+    def fake_download(
+        *,
+        data_root=None,
+        mirror="auto",
+        progress_callback=None,
+        cancel_check=None,
+        **_kwargs,
+    ):
+        started.set()
+        if behavior["mode"] == "cancellable":
+            deadline = time.time() + 5.0
+            while time.time() < deadline:
+                if cancel_check is not None:
+                    cancel_check()
+                time.sleep(0.01)
+        else:
+            behavior["block"].wait(5.0)
+        return {
+            "model_id": embedder_mod.DEFAULT_MODEL_ID,
+            "precision": "fp16",
+            "version": "onnx-fp16-keep001",
+            "mirror": "hf-mirror",
+            "downloaded_bytes": 5,
+            "total_bytes": 5,
+        }
+
+    monkeypatch.setattr(embedder_mod, "download_onnx_model_weights", fake_download)
+    monkeypatch.setattr(
+        embedder_mod,
+        "probe_onnx_runtime",
+        lambda data_root=None, use_cache=True: {
+            "ok": True,
+            "error_code": None,
+            "version": "onnx-fp16-keep001",
+            "ort_version": "fake",
+            "backend": "onnx",
+            "device": "cpu",
+            "session_config": "ORT_ENABLE_BASIC",
+        },
+    )
+    root_key = str(data_root.resolve())
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/api/asset-registry/shot-vectors/download",
+            headers=AUTH,
+            json={"mirror": "hf-mirror"},
+        )
+        assert response.status_code == 202
+        assert started.wait(2.0)
+        assert root_key in routes_asset_registry._MODEL_DOWNLOAD_THREADS
+        routes_asset_registry.shutdown_model_downloads(timeout=2.0)
+        job = routes_asset_registry._read_download_job_raw(data_root)
+        assert isinstance(job, dict)
+        assert job["status"] == "interrupted"
+        assert job["error_code"] == "INTERRUPTED"
+        assert job["error_message"] == routes_asset_registry._MODEL_DOWNLOAD_ERROR_MESSAGES[
+            "INTERRUPTED"
+        ]
+        assert job["error"] == job["error_message"]
+        assert job["finished_at"]
+        assert root_key not in routes_asset_registry._MODEL_DOWNLOAD_THREADS
+        assert not stale_dir.exists()
+        assert not [
+            child
+            for child in cache_root.iterdir()
+            if child.is_dir() and child.name.startswith(".onnx-dl-")
+        ]
+        assert routes_asset_registry._model_dir_is_valid(target)
+        manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["version"] == "onnx-fp16-keep001"
+        status_body = client.get(
+            "/api/asset-registry/shot-vectors/status", headers=AUTH
+        ).json()
+        assert status_body["download_job"]["status"] == "interrupted"
+
+        # join 超时分支：不取消阻塞的 worker 也必须落盘 interrupted 终态
+        behavior["mode"] = "stubborn"
+        started.clear()
+        retry = client.post(
+            "/api/asset-registry/shot-vectors/download",
+            headers=AUTH,
+            json={"mirror": "hf-mirror"},
+        )
+        assert retry.status_code == 202
+        retried_job = retry.json()["download_job"]
+        assert retried_job["attempt"] == 2
+        assert started.wait(2.0)
+        with routes_asset_registry._MODEL_DOWNLOAD_LOCK:
+            stubborn_thread = routes_asset_registry._MODEL_DOWNLOAD_THREADS.get(
+                root_key
+            )
+        assert stubborn_thread is not None
+        routes_asset_registry.shutdown_model_downloads(timeout=0.05)
+        job = routes_asset_registry._read_download_job_raw(data_root)
+        assert isinstance(job, dict)
+        assert job["status"] == "interrupted"
+        assert job["attempt"] == 2
+        assert job["error_code"] == "INTERRUPTED"
+        behavior["block"].set()
+        stubborn_thread.join(timeout=2.0)
+        job_after = routes_asset_registry._read_download_job_raw(data_root)
+        assert isinstance(job_after, dict)
+        assert job_after["status"] == "interrupted"
+        assert not routes_asset_registry._MODEL_DOWNLOAD_SHUTDOWN_ROOTS
+
+
+def test_download_residual_recovery_restores_previous_cleans_staging_and_preserves_bad_backup(
+    tmp_path,
+):
+    rr = routes_asset_registry
+
+    # 场景 1：目标缺失 + previous 有效 + staging 残留 + running 陈旧任务
+    root1 = tmp_path / "recover-restore"
+    cache1 = root1 / "models" / "embeddings"
+    cache1.mkdir(parents=True)
+    previous1 = cache1 / ".onnx-dl-rec1" / "previous"
+    _write_model_tree_at(previous1, version="onnx-fp16-prev001")
+    staging1 = cache1 / ".onnx-dl-rec1" / embedder_mod.ONNX_MODEL_DIR_NAME
+    staging1.mkdir(parents=True, exist_ok=True)
+    (staging1 / "partial.bin").write_bytes(b"partial")
+    stage_only = cache1 / ".onnx-dl-stageonly" / embedder_mod.ONNX_MODEL_DIR_NAME
+    stage_only.mkdir(parents=True)
+    (stage_only / "junk.bin").write_bytes(b"junk")
+    job1 = {
+        "job_id": "model-dl-test",
+        "attempt": 1,
+        "status": "running",
+        "file": "",
+        "file_index": 0,
+        "file_count": 4,
+        "downloaded_bytes": 0,
+        "total_bytes": None,
+        "version": None,
+        "error_code": None,
+        "error_message": None,
+        "error": None,
+        "started_at": storage.now_iso(),
+        "finished_at": None,
+    }
+    rr._write_download_job(root1, job1)
+    rr._MODEL_DOWNLOAD_RECOVERED.discard(str(root1.resolve()))
+    rr._recover_model_download_state(root1)
+    target1 = embedder_mod.onnx_model_dir(root1)
+    assert target1.is_dir()
+    assert rr._model_dir_is_valid(target1)
+    manifest1 = json.loads((target1 / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest1["version"] == "onnx-fp16-prev001"
+    assert not (cache1 / ".onnx-dl-rec1").exists()
+    assert not (cache1 / ".onnx-dl-stageonly").exists()
+    recovered_job = rr._read_download_job_raw(root1)
+    assert isinstance(recovered_job, dict)
+    assert recovered_job["status"] == "interrupted"
+    assert recovered_job["error_code"] == "INTERRUPTED"
+    assert recovered_job["finished_at"]
+
+    # 场景 2：目标有效 + previous 备份有效 → 保留有效目标，清理备份
+    root2 = tmp_path / "recover-target-valid"
+    cache2 = root2 / "models" / "embeddings"
+    target2 = embedder_mod.onnx_model_dir(root2)
+    _write_model_tree_at(target2, version="onnx-fp16-new002")
+    _write_model_tree_at(cache2 / ".onnx-dl-bk" / "previous", version="onnx-fp16-old002")
+    rr._MODEL_DOWNLOAD_RECOVERED.discard(str(root2.resolve()))
+    rr._recover_model_download_state(root2)
+    manifest2 = json.loads((target2 / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest2["version"] == "onnx-fp16-new002"
+    assert not (cache2 / ".onnx-dl-bk").exists()
+
+    # 场景 3：previous 无 manifest 且目标缺失 → 保留备份目录供诊断恢复
+    root3 = tmp_path / "recover-invalid-backup"
+    cache3 = root3 / "models" / "embeddings"
+    previous3 = cache3 / ".onnx-dl-bad" / "previous"
+    previous3.mkdir(parents=True)
+    (previous3 / "config.json").write_text("{}", encoding="utf-8")
+    rr._write_download_job(root3, dict(job1))
+    rr._MODEL_DOWNLOAD_RECOVERED.discard(str(root3.resolve()))
+    rr._recover_model_download_state(root3)
+    assert not embedder_mod.onnx_model_dir(root3).exists()
+    assert previous3.is_dir()
+    assert (previous3 / "config.json").is_file()
+    assert (cache3 / ".onnx-dl-bad").is_dir()
+
+
+def test_delete_download_api_auth_csrf_and_error_redaction(monkeypatch):
+    with TestClient(create_app()) as client:
+        anonymous = client.delete("/api/asset-registry/shot-vectors/download")
+        assert anonymous.status_code == 401
+        forbidden = client.delete(
+            "/api/asset-registry/shot-vectors/download",
+            headers={"Authorization": "Bearer cleanroom-test", "X-User-Role": "readonly"},
+        )
+        assert forbidden.status_code == 403
+
+    monkeypatch.setenv("GW_AUTH_MODE", "local_account")
+    with TestClient(create_app()) as client:
+        csrf = client.delete(
+            "/api/asset-registry/shot-vectors/download", headers=AUTH
+        )
+        assert csrf.status_code == 403
+        assert csrf.json()["detail"]["code"] == "CSRF_ORIGIN_REJECTED"
+
+    monkeypatch.setenv("GW_AUTH_MODE", "local")
+
+    def exploding_download(**_kwargs):
+        raise RuntimeError("boom /private/path token=secret-token")
+
+    monkeypatch.setattr(embedder_mod, "download_onnx_model_weights", exploding_download)
+    with TestClient(create_app()) as client:
+        response = client.post(
+            "/api/asset-registry/shot-vectors/download",
+            headers=AUTH,
+            json={"mirror": "hf-mirror"},
+        )
+        assert response.status_code == 202
+        deadline = time.time() + 3.0
+        body = {}
+        while time.time() < deadline:
+            status_response = client.get(
+                "/api/asset-registry/shot-vectors/status", headers=AUTH
+            )
+            assert status_response.status_code == 200
+            body = status_response.json()
+            job = body.get("download_job") or {}
+            if job.get("status") in {"failed", "cancelled", "interrupted", "completed"}:
+                break
+            time.sleep(0.02)
+        failed_job = body.get("download_job") or {}
+        assert failed_job.get("status") == "failed"
+        assert failed_job.get("error_code") == "DOWNLOAD_FAILED"
+        assert (
+            failed_job.get("error_message")
+            == routes_asset_registry._MODEL_DOWNLOAD_ERROR_MESSAGES["DOWNLOAD_FAILED"]
+        )
+        assert failed_job.get("error") == failed_job.get("error_message")
+        dumped = json.dumps(body, ensure_ascii=False)
+        for secret in ("boom", "/private/path", "secret-token", "token="):
+            assert secret not in dumped

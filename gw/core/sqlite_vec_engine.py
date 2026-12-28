@@ -973,6 +973,7 @@ class SQLiteVecEngine:
                         f"""SELECT img.asset_id, img.content_hash
                             FROM mvp1_image_embedding_rows AS img
                             JOIN {self._DOCUMENTS} AS d ON d.row_id = img.doc_row_id
+                            JOIN {self._VECTORS} AS v ON v.rowid = d.row_id
                             WHERE d.vector_hash IS NOT NULL
                               AND img.asset_id IN ({placeholders})""",  # noqa: S608
                         chunk,

@@ -1649,10 +1649,12 @@ class LocalMultimodalEmbedder:
             and int(getattr(metadata, "dimensions", 0) or 0) == self.dimensions
         )
         if not metadata_matches:
-            engine.switch_embedding_model(
-                model_id=self.model_id,
-                model_version=target_version,
-                dimensions=self.dimensions,
+            # 单文档写入不得触发全表清空式版本迁移：版本不一致时只刷新 FTS 文本，
+            # 保留既有向量与元数据，交由批首准备入口/重建流程统一迁移。
+            return engine.upsert_document(
+                asset_id=asset_id,
+                title=title,
+                content=content,
             )
         return engine.upsert_document(
             asset_id=asset_id,

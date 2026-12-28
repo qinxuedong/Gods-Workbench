@@ -1649,12 +1649,10 @@ def _shot_embedding_model_compatible(
     - ONNX 等真实版本按严格相等比较（缺失版本视为不兼容）。
     """
     if metadata is None:
-        return True
+        return model_id is None and model_version is None and dimensions is None
     if model_id is not None:
         current_model_id = getattr(metadata, "model_id", None)
-        if current_model_id is not None and current_model_id != model_id:
-            return False
-        if current_model_id is None and model_version not in (None, "main"):
+        if current_model_id is None or current_model_id != model_id:
             return False
     if dimensions is not None:
         try:
@@ -2066,10 +2064,12 @@ def refresh_asset_shot_vectors(
         switch_version = target_model_version or getattr(
             encoder, "model_version", None
         )
-        engine.switch_embedding_model(
+        prepare_embedding_model(
+            engine,
             model_id=target_model_id,
             model_version=str(switch_version),
             dimensions=target_dimensions,
+            quantization="float32",
         )
         model_prepared = True
 
@@ -2382,7 +2382,8 @@ def refresh_asset_image_vectors(
                     "模型版本在批次中途发生变化"
                 )
             return
-        engine.switch_embedding_model(
+        prepare_embedding_model(
+            engine,
             model_id=target_model_id,
             model_version=str(target_model_version or "main"),
             dimensions=target_dimensions,
