@@ -135,7 +135,27 @@
         return data;
     }
 
+    function resolveReadyTopbarBus(){
+        const candidates = [window];
+        if(window.parent && window.parent !== window) candidates.push(window.parent);
+        if(window.top && window.top !== window && window.top !== window.parent) candidates.push(window.top);
+        for(const host of candidates){
+            try {
+                const bus = host?.GWTopbarStatus;
+                if(bus && typeof bus.announce === 'function' && (typeof bus.snapshot !== 'function' || bus.snapshot() !== null)){
+                    return bus;
+                }
+            } catch(_) {}
+        }
+        return null;
+    }
+
     function toast(message, error=false){
+        const bus = resolveReadyTopbarBus();
+        if(bus){
+            bus.announce(String(message ?? ''), { phase: 'done', tone: error ? 'danger' : 'info', durationMs: 3200 });
+            return;
+        }
         let node = q('#assetReviewToast');
         if(!node){
             node = document.createElement('div');
@@ -147,7 +167,7 @@
         node.classList.toggle('error', error);
         node.classList.add('show');
         clearTimeout(node._timer);
-        node._timer = setTimeout(() => node.classList.remove('show'), 2600);
+        node._timer = setTimeout(() => node.classList.remove('show'), 3200);
     }
 
     function ensureLayer(){

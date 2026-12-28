@@ -97,18 +97,17 @@ function createHarness({ fetchStatus = 200, fetchBody = {} } = {}) {
   context.window.window = context.window;
   context.window.document = context.document;
   context.window.HardwareDeck = context.HardwareDeck;
+  context.window.GWTopbarStatus = {
+    snapshot: () => ({ phase: 'idle', text: '准备就绪' }),
+    announce: (msg, opts = {}) => {
+      toasts.push({ innerHTML: String(msg), textContent: String(msg), tone: opts?.tone || 'info', opts });
+      return toasts.length;
+    }
+  };
 
   runInContext(source, context);
 
   const ctrl = context.window.WorkbenchProjects;
-
-  // 监听 workbenchToastContainer 内容追加
-  const toastContainer = getEl('workbenchToastContainer');
-  const origAppendChild = toastContainer.appendChild;
-  toastContainer.appendChild = child => {
-    toasts.push(child);
-    if (origAppendChild) origAppendChild(child);
-  };
 
   // 设置编辑表单基础字段
   getEl('editProjectId').value = 'prj-test-001';

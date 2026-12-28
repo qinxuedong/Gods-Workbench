@@ -990,7 +990,9 @@ function setStatus(text='准备就绪', options={}){
     currentStatusText = resolveEffectiveStatusText(text, options); if(activeTab === 'fonts') restoreEmbeddedAssetTopbar(assetViewRenderSeq);
     const el = currentStatusElement();
     if(el){
-        const handled = announceTopbarStatus(currentStatusText, typeof resolveEffectiveStatusOptions === 'function' ? resolveEffectiveStatusOptions(text, options) : options);
+        const handled = options?.skipTopbar === true
+            ? true
+            : announceTopbarStatus(currentStatusText, typeof resolveEffectiveStatusOptions === 'function' ? resolveEffectiveStatusOptions(text, options) : options);
         if(!handled){
             const runner = el.querySelector?.('[data-gw-topbar-runner]');
             if(runner) runner.textContent = currentStatusText;
@@ -9361,7 +9363,7 @@ async function assetOrganizeUndoLast(){
     try {
         await assetOrganizeRequest('/api/local-assets/undo', {undo:entry.undo});
         gwCall('organize', 'showAssetOrganizeToast', `已撤销：${entry.label}`, {undoable:assetOrganizeUndoStack.length > 0});
-        setStatus(`已撤销：${entry.label}`);
+        setStatus(`已撤销：${entry.label}`, {skipTopbar: true});
         await gwCall('organize', 'assetOrganizeRefresh', entry.rootId);
     } catch(err) {
         gwCall('organize', 'showAssetOrganizeToast', err?.message || '撤销失败');
@@ -15062,7 +15064,7 @@ async function gwAssetTreeCreateFolder(parentKey, folderName, options={}){
     if(options?.isCancelled?.()) return {cancelled:true, ...data};
     gwCall('organize', 'assetOrganizePushUndo', data, `新建文件夹「${name}」`, rootId);
     gwCall('organize', 'showAssetOrganizeToast', `已新建文件夹「${name}」`, {undoable:true});
-    setStatus(`已新建文件夹「${name}」`);
+    setStatus(`已新建文件夹「${name}」`, {skipTopbar: true});
     assetTreeSelectedKey = `mine:root:${rootId}::${newPath}`;
     expandAssetTreeAncestors(assetTreeSelectedKey);
     await gwCall('organize', 'assetOrganizeRefresh', rootId);
@@ -15085,7 +15087,7 @@ async function gwAssetTreeCommitRename(key, newName){
         }, {method:'PATCH'});
         gwCall('organize', 'assetOrganizePushUndo', data, `重命名为「${name}」`, target.rootId);
         gwCall('organize', 'showAssetOrganizeToast', `已重命名文件夹为「${name}」`, {undoable:true});
-        setStatus(`已重命名文件夹为「${name}」`);
+        setStatus(`已重命名文件夹为「${name}」`, {skipTopbar: true});
         const parent = assetOrganizeParentPath(target.path);
         const nextPath = parent ? `${parent}/${name}` : name;
         assetTreeSelectedKey = `mine:root:${target.rootId}::${nextPath}`;
@@ -15110,7 +15112,7 @@ async function gwAssetTreeDeleteFolder(key){
         });
         gwCall('organize', 'assetOrganizePushUndo', data, `删除 ${label}`, target.rootId);
         gwCall('organize', 'showAssetOrganizeToast', `已移入回收站：${label}`, {undoable:true});
-        setStatus(`已删除文件夹「${label}」`);
+        setStatus(`已删除文件夹「${label}」`, {skipTopbar: true});
         assetTreeSelectedKey = `mine:root:${target.rootId}`;
         await gwCall('organize', 'assetOrganizeRefresh', target.rootId);
         return true;

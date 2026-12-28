@@ -33,7 +33,27 @@
   let toastTimer = 0;
   let purgePreviewVersion = 0;
 
+  function resolveReadyTopbarBus() {
+    const candidates = [window];
+    if (window.parent && window.parent !== window) candidates.push(window.parent);
+    if (window.top && window.top !== window && window.top !== window.parent) candidates.push(window.top);
+    for (const host of candidates) {
+      try {
+        const bus = host?.GWTopbarStatus;
+        if (bus && typeof bus.announce === 'function' && (typeof bus.snapshot !== 'function' || bus.snapshot() !== null)) {
+          return bus;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   function showToast(message, isError = false) {
+    const bus = resolveReadyTopbarBus();
+    if (bus) {
+      bus.announce(String(message ?? ''), { phase: 'done', tone: isError ? 'danger' : 'info', durationMs: 3200 });
+      return;
+    }
     const toast = q('#govToast');
     if (!toast) return;
     toast.textContent = message;

@@ -53,6 +53,13 @@ function createHarness({ search = '', storedProjectId = '', fetchImpl = async ()
     URLSearchParams,
     fetch: async (...args) => fetchImpl(...args),
     alert(message) { alerts.push(String(message)); },
+    GWTopbarStatus: {
+      snapshot: () => ({ phase: 'idle', text: '准备就绪' }),
+      announce(message, opts = {}) {
+        alerts.push(String(message));
+        return alerts.length;
+      }
+    },
     lucide: { createIcons() {} }
   };
   window.window = window;

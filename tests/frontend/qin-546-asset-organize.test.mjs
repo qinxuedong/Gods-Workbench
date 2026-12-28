@@ -122,9 +122,10 @@ test('AC4: Ctrl+Z 撤销最近操作并给出 toast 提示', () => {
     assert.match(keydown, /assetOrganizeUndoStack\.length/, '无历史时不拦截');
     assert.match(keydown, /detailViewerState\?\.open/, '详情查看态让位给既有撤销');
     assert.match(functionSource('assetOrganizeUndoLast'), /\/api\/local-assets\/undo/, '撤销走整理撤销接口');
-    assert.match(functionSlice('showAssetOrganizeToast'), /asset-organize-toast/, '需要 toast 提示');
-    assert.match(functionSlice('showAssetOrganizeToast'), /data-asset-organize-undo-now/, 'toast 内提供撤销入口');
-    assert.match(styles, /\.asset-organize-toast \{/, 'toast 样式应存在');
+    assert.match(functionSlice('showAssetOrganizeToast'), /resolveOrganizeTopbarBus/, '需要经顶栏中心统一总线提示');
+    assert.match(functionSlice('showAssetOrganizeToast'), /label:\s*['"]撤销['"]/, '顶栏动作槽内提供撤销入口');
+    assert.match(functionSlice('showAssetOrganizeToast'), /assetOrganizeUndoLast/, '撤销动作回调走整理撤销入口');
+    assert.doesNotMatch(styles, /\.asset-organize-toast \{/, '已废弃底部浮窗样式应清理');
     assert.match(source, /ASSET_ORGANIZE_UNDO_LIMIT/, '撤销栈需有上限');
 });
 

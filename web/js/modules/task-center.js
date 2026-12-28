@@ -1169,9 +1169,33 @@
     }
   }
 
+  function resolveReadyTopbarBus() {
+    const candidates = [window];
+    if (window.parent && window.parent !== window) candidates.push(window.parent);
+    if (window.top && window.top !== window && window.top !== window.parent) candidates.push(window.top);
+    for (const host of candidates) {
+      try {
+        const bus = host?.GWTopbarStatus;
+        if (bus && typeof bus.announce === 'function' && (typeof bus.snapshot !== 'function' || bus.snapshot() !== null)) {
+          return bus;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   function showToast(message, kind = 'success') {
+    const text = String(message || tr('taskCenter.actionAccepted'));
+    const bus = resolveReadyTopbarBus();
+    if (bus) {
+      const tone = (kind === 'error' || kind === 'danger')
+        ? 'danger'
+        : (kind === 'warning' ? 'warning' : (kind === 'success' ? 'success' : 'info'));
+      bus.announce(text, { phase: 'done', tone, durationMs: 4000 });
+      return;
+    }
     const toast = q('#taskToast'); if (!toast) return;
-    clearTimeout(state.toastTimer); toast.textContent = String(message || tr('taskCenter.actionAccepted')); toast.className = `production-toast visible ${kind}`;
+    clearTimeout(state.toastTimer); toast.textContent = text; toast.className = `production-toast visible ${kind}`;
     state.toastTimer = setTimeout(() => { toast.className = 'production-toast'; }, 4000);
   }
 

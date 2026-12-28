@@ -1395,26 +1395,31 @@ async def run_main():
             ctl["fail_proj_create"] = True
             submit = page.locator("#newProjectModal button[type='submit'], #newProjectModal button:has-text('创建')")
             await submit.last.click(timeout=5000)
-            await page.wait_for_selector("#workbenchToastContainer > div", state="attached", timeout=8000)
-            await page.wait_for_timeout(550)
-            pta = await eval_safe(page, {"rootSelector": "#workbenchToastContainer"}, AUDIT_JS)
+            await page.wait_for_function(
+                "() => (document.querySelector('[data-gw-topbar-status]')?.innerText || '').trim().length > 0 && document.querySelector('[data-gw-topbar-status]')?.dataset?.gwTopbarTone === 'danger'",
+                timeout=8000,
+            )
+            await page.wait_for_timeout(350)
+            pta = await eval_safe(page, {"rootSelector": ".gw-topbar-msg-bar"}, AUDIT_JS)
             ctl["fail_proj_create"] = False
             if pta.get("darkTotal") != 0 or pta.get("contrastTotal") != 0:
                 failures.append({"tag": "projects/create_fail_toast", "detail": pta})
             await ctx.close()
 
-            # workflow Toast 两态 + zoomPercentText 暗色不漂移
+            # workflow 顶栏状态两态 + zoomPercentText 暗色不漂移
             ctx, page, errs = await new_page("light")
             await page.goto(f"{ORIGIN}/static/pages/workflow.html", wait_until="domcontentloaded", timeout=30000)
             await page.wait_for_timeout(1500)
-            for col in ("#dfc384", "#f43f5e"):
-                await page.evaluate("""(col) => {
-                  const t = document.getElementById('toastBanner');
-                  if (t) { t.className = 'toast-banner show'; t.style.borderColor = col; t.textContent = col === '#f43f5e' ? '工作流执行失败：节点连接超时' : '工作流已保存并同步'; }
-                }""", col)
-                ta = await eval_safe(page, {"rootSelector": "#toastBanner"}, AUDIT_JS)
+            for tone in ("info", "danger"):
+                await page.evaluate("""(tone) => {
+                  window.GWTopbarStatus?.announce(
+                    tone === 'danger' ? '工作流执行失败：节点连接超时' : '工作流已保存并同步',
+                    { phase: 'done', tone, durationMs: 8000 }
+                  );
+                }""", tone)
+                ta = await eval_safe(page, {"rootSelector": ".gw-topbar-msg-bar"}, AUDIT_JS)
                 if ta.get("darkTotal") != 0 or ta.get("contrastTotal") != 0:
-                    failures.append({"tag": "workflow/toast_banner", "detail": {"col": col, "con": ta.get("contrastIssues", [])[:3]}})
+                    failures.append({"tag": "workflow/toast_banner", "detail": {"tone": tone, "con": ta.get("contrastIssues", [])[:3]}})
             await ctx.close()
             ctx, page, errs = await new_page("dark")
             await page.goto(f"{ORIGIN}/static/pages/workflow.html", wait_until="domcontentloaded", timeout=30000)
@@ -1498,18 +1503,18 @@ async def run_main():
                             break
                     t_seen = False
                     for _ in range(20):
-                        if await mp.locator(".asset-organize-toast").count() and await mp.locator(".asset-organize-toast").first.is_visible():
+                        if await mp.locator(".gw-topbar-msg-bar .gw-topbar-action-btn").count() and await mp.locator(".gw-topbar-msg-bar .gw-topbar-action-btn").first.is_visible():
                             t_seen = True
                             break
                         await mp.wait_for_timeout(250)
                     if t_seen:
-                        t = await audit_sel(mp, ".asset-organize-toast", AUDIT_JS, mc)
-                        tbtn = mp.locator(".asset-organize-toast button:not(:disabled)").first
+                        t = await audit_sel(mp, ".gw-topbar-msg-bar", AUDIT_JS, mc)
+                        tbtn = mp.locator(".gw-topbar-msg-bar .gw-topbar-action-btn:not(:disabled)").first
                         th = t
                         if await tbtn.count() and await tbtn.is_visible():
                             await tbtn.hover()
                             await mp.wait_for_timeout(150)
-                            th = await audit_sel(mp, ".asset-organize-toast", AUDIT_JS, mc)
+                            th = await audit_sel(mp, ".gw-topbar-msg-bar", AUDIT_JS, mc)
                         menu_results["organize_toast_with_undo_hover"] = menu_ok(t) and menu_ok(th)
                         if not menu_results["organize_toast_with_undo_hover"]:
                             failures.append({"tag": "menu/organize_toast", "detail": {"t": t, "th": th}})

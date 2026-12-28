@@ -98,6 +98,10 @@ function createHarness(fetchImpl) {
       localStorage: { getItem: () => null, setItem: () => {} },
       addEventListener: () => {},
       document: doc,
+      GWTopbarStatus: {
+        snapshot: () => ({ phase: 'idle', text: '准备就绪' }),
+        announce: () => 1,
+      },
     },
     localStorage: { getItem: () => null, setItem: () => {} },
     fetch: fetchImpl,

@@ -375,7 +375,6 @@ import { GW_DEFERRED } from './state.js';
 
 // {kind:'create'|'delete'|'conflict', ...}
 let assetOrganizeInline = null;
-let assetOrganizeToastTimer = 0;
 let activeBoardMigration = null;
 const boardMigrationCancelListeners = new Set();
 function notifyBoardMigrationSeqChanged(){
@@ -2124,18 +2123,37 @@ async function revealRegistryAssetFile(itemOrId){
     await apiJsonResponse(assetManagerApi.revealAssetFile({asset_id:item.id,path}));
     setStatus('已在文件夹中定位素材');
 }
+function resolveOrganizeTopbarBus(){
+    const candidates = [window];
+    if(window.parent && window.parent !== window) candidates.push(window.parent);
+    if(window.top && window.top !== window && window.top !== window.parent) candidates.push(window.top);
+    for(const host of candidates){
+        try {
+            const bus = host?.GWTopbarStatus;
+            if(bus && typeof bus.announce === 'function' && (typeof bus.snapshot !== 'function' || bus.snapshot() !== null)){
+                return bus;
+            }
+        } catch(_) {}
+    }
+    return null;
+}
 function showAssetOrganizeToast(text, {undoable=false}={}){
-    // AC4：整理结果用独立 toast 呈现；toast 挂在 body 上，按钮由文档级委托处理
-    document.getElementById('assetOrganizeToast')?.remove();
-    const host = document.createElement('div');
-    host.id = 'assetOrganizeToast';
-    host.className = 'asset-organize-toast';
-    host.setAttribute('role', 'status');
-    host.innerHTML = `<i data-lucide="folder-cog"></i><span>${escapeHtml(text)}</span>${undoable ? '<button type="button" class="asset-organize-toast-undo" data-asset-organize-undo-now><i data-lucide="undo-2"></i><span>撤销</span></button>' : ''}`;
-    document.body.appendChild(host);
-    refreshIcons();
-    clearTimeout(assetOrganizeToastTimer);
-    assetOrganizeToastTimer = window.setTimeout(() => host.remove(), 4200);
+    const message = String(text ?? '');
+    const bus = resolveOrganizeTopbarBus();
+    if(bus){
+        const tone = /失败|无法|不可用|错误|仅支持|没有可/.test(message) ? 'danger' : 'info';
+        bus.announce(message, {
+            phase: 'done',
+            tone,
+            durationMs: 4200,
+            action: undoable ? { label: '撤销', onClick: () => { void assetOrganizeUndoLast(); } } : null,
+        });
+        return;
+    }
+    // 独立直开 embeds/asset-manager.html 无顶栏时退回既有状态栏并保留 Ctrl+Z 撤销
+    if(typeof setStatus === 'function'){
+        setStatus(undoable ? `${message}（按 Ctrl+Z 可撤销）` : message);
+    }
 }
 function assetOrganizePushUndo(data, label, rootId=''){
     const undo = data?.undo;
@@ -2494,7 +2512,6 @@ async function handleAssetOrganizeOverlayClick(event){
         if(current?.isRoot) await executeResourceFolderAction(current, action);
         return true;
     }
-    if(target.closest('[data-asset-organize-undo-now]')){ document.getElementById('assetOrganizeToast')?.remove(); await assetOrganizeUndoLast(); return true; }
     if(target.closest('[data-asset-organize-new]')){ const current = assetOrganizeMenu; closeAssetOrganizeMenu(); openAssetOrganizeCreateDialog(current); return true; }
     if(target.closest('[data-asset-organize-rename]')){ const current = assetOrganizeMenu; closeAssetOrganizeMenu(); if(current && !current.isRoot) beginAssetOrganizeRename(current); return true; }
     if(target.closest('[data-asset-organize-open]')){ const current = assetOrganizeMenu; closeAssetOrganizeMenu(); if(current) await assetOrganizeOpenFolderInSystem(current); return true; }
