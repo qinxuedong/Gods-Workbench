@@ -421,7 +421,7 @@ def _probe_payload(payload: dict[str, Any]) -> tuple[str, str, str | None]:
     protocol = str((payload or {}).get("protocol") or "openai").strip().lower()
     if protocol == "ai platform":
         protocol = "openai"
-    if protocol in {"volcengine", "codex", "gemini-cli", "jimeng"}:
+    if protocol in {"volcengine", "codex", "gemini-cli", "jimeng", "kling"}:
         _unavailable(
             "PROVIDER_MODEL_DISCOVERY_NOT_INTEGRATED",
             "/api/providers",
@@ -673,6 +673,12 @@ def _fetch_cli_models(protocol: str, endpoint: str) -> dict[str, Any]:
 def fetch_models(payload: dict[str, Any]) -> dict[str, Any]:
     """真实拉取上游模型列表（含受控 CLI 模型发现）；网络/CLI 失败 503，绝不返回伪造列表。"""
     raw_protocol = str((payload or {}).get("protocol") or "openai").strip().lower()
+    if raw_protocol == "kling":
+        _unavailable(
+            "PROVIDER_MODEL_DISCOVERY_NOT_INTEGRATED",
+            "/api/providers/fetch-models",
+            "可灵 CLI 未接入 HTTP 模型目录发现；请使用可灵专用模型接口查询",
+        )
     if raw_protocol in {"jimeng", "codex", "gemini-cli"}:
         return _fetch_cli_models(raw_protocol, "/api/providers/fetch-models")
     protocol, status_code, models, latency, message, model_names = _request_listing(

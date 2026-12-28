@@ -4356,7 +4356,7 @@ window.WorkbenchProduction = (function () {
   // QIN-785: S5 动态样片/I2V、S6 母带导出真接线与 S3～S5 ↔ 智能画布双向穿透
   // =========================================================================
 
-  const SUPPORTED_VIDEO_PROTOCOLS = new Set(['newapi_video', 'jimeng_cli']);
+  const SUPPORTED_VIDEO_PROTOCOLS = new Set(['newapi_video', 'jimeng_cli', 'kling_cli']);
   const VALID_ASPECT_RATIOS = new Set(['16:9', '9:16', '1:1']);
   const CANVAS_REFINE_STAGE_SET = new Set(['S3', 'S4', 'S5']);
   const TERMINAL_TASK_STATUSES = new Set(['completed', 'succeeded', 'failed', 'cancelled', 'canceled', 'interrupted', 'unknown']);
