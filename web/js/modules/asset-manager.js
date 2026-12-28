@@ -5563,6 +5563,20 @@ function governanceTriggerLabel(){
 // 可见错误。代际 + 防重复检查让快速来回切换不闪没、不出现两排、不串标题。
 let assetViewRenderSeq = 0;
 let assetViewTopbarSnapshot = null;
+let lastFontsTopbarSubtitle = '';
+function resolveFontsTopbarSubtitleFromDom(){
+    const ws = root?.querySelector?.('[data-fonts-workspace]');
+    if(!ws) return '';
+    if(ws.querySelector('[data-fonts-loading]')) return '正在读取字库索引…';
+    if(ws.querySelector('[data-fonts-error]')) return '字体库加载失败';
+    const totalEl = ws.querySelector('[data-fonts-total]');
+    if(totalEl){
+        const raw = totalEl.getAttribute?.('data-fonts-total') ?? totalEl.dataset?.fontsTotal ?? '';
+        const total = Number(raw);
+        if(raw !== '' && Number.isFinite(total)) return `字体库 · ${total.toLocaleString('zh-CN')} 个家族`;
+    }
+    return '';
+}
 function markedOverviewMarkup(){
     // 【QIN-602 r3】facets 到达时做概览节点局部 outerHTML 替换；DOM 里的概览根带
     // data-asset-view-topbar，比较串必须同口径，否则判等永远不成立、每次都整节点替换并丢标记。
@@ -5588,6 +5602,7 @@ function updateAssetViewTopbarSubtitle(seq, subtitle){
     // 【QIN-707】异步副标题受控入口：代际不符或非字体库页签一律丢弃，只做局部文本更新。
     if(seq !== assetViewRenderSeq || activeTab !== 'fonts') return;
     const text = String(subtitle ?? '');
+    if(text && text !== '正在读取字库索引…') lastFontsTopbarSubtitle = text;
     if(assetViewTopbarSnapshot?.seq === seq) assetViewTopbarSnapshot.subtitle = text;
     if(!document.documentElement.classList.contains('vault-shell-embedded')) return;
     if(!embeddedTopbarPresent()) return;
@@ -5597,8 +5612,21 @@ function updateAssetViewTopbarSubtitle(seq, subtitle){
 function restoreEmbeddedAssetTopbar(seq){
     const snapshot = assetViewTopbarSnapshot;
     if(!snapshot || snapshot.seq !== seq || seq !== assetViewRenderSeq || snapshot.tab !== activeTab) return;
+    if(snapshot.tab === 'fonts'){
+        const synced = resolveFontsTopbarSubtitleFromDom();
+        if(synced){
+            snapshot.subtitle = synced;
+            if(synced !== '正在读取字库索引…') lastFontsTopbarSubtitle = synced;
+        }
+    }
     // 内容渲染未整块覆盖（或已补过）时不重复插入，避免两排顶栏。
-    if(embeddedTopbarPresent()) return;
+    if(embeddedTopbarPresent()){
+        if(snapshot.tab === 'fonts'){
+            const node = root.querySelector('.content-heading span');
+            if(node && node.textContent !== snapshot.subtitle) node.textContent = snapshot.subtitle;
+        }
+        return;
+    }
     root.insertAdjacentHTML('afterbegin', embeddedAssetTopbarMarkup(snapshot));
     markInsertedTopbar();
     scheduleRegistryOverviewStatsLayout(); syncRegistryScrollTopButton();
@@ -5672,7 +5700,7 @@ function renderActiveAssetView(){
             toolbarSubtitle = registryTotalSummary(registryVisibleAssets().length);
         } else if(activeTab === 'fonts'){
             toolbarTitle = '字体库';
-            toolbarSubtitle = '正在读取字库索引…';
+            toolbarSubtitle = lastFontsTopbarSubtitle || '正在读取字库索引…';
         } else if(activeTab === 'canvas-assets'){ toolbarTitle = canvasAssetViewTitle(); toolbarSubtitle = canvasAssetsToolbarSubtitle(); } else if(activeTab === 'projects'){
             toolbarTitle = '项目素材';
             const selectedProj = (registryProjectFilterId && registryProjectFilterId !== '__all__')

@@ -2387,6 +2387,11 @@ html[data-theme="light"] .asset-detail-lut-stage[data-lut-state="loading"] .asse
   background: rgb(252 251 248 / .92) !important;
   color: var(--gw-text) !important;
 }
+html[data-theme="light"] .asset-detail-lut-error {
+  border-color: rgb(185 28 28 / .35) !important;
+  background: rgb(254 242 242 / .96) !important;
+  color: var(--danger) !important;
+}
 html[data-theme="light"] .asset-detail-lut-controls {
   border-top-color: var(--gw-border) !important;
   background: var(--gw-surface-card) !important;
