@@ -128,10 +128,13 @@ function createVirtualClock() {
   };
 }
 
-test('AC1 全站 9 页顶栏中心槽结构统一、纯中文标题一致、项目槽对称且无残留英文标题', () => {
+test('AC1 全站 9 页顶栏四件套语义类与中心槽结构统一、纯中文标题一致、项目槽对称且无残留英文标题', () => {
   for (const [page, expectedTitle] of Object.entries(PAGE_TITLES)) {
     const html = read(`web/pages/${page}.html`);
+    assert.match(html, /master-deck-upper(?!-)/, `${page} 必须包含 .master-deck-upper 外层上层机架`);
+    assert.match(html, /master-deck-upper-left/, `${page} 必须包含 .master-deck-upper-left 左簇语义类`);
     assert.match(html, /gw-topbar-msg-slot/, `${page} 必须包含 .gw-topbar-msg-slot`);
+    assert.match(html, /master-deck-upper-right/, `${page} 必须包含 .master-deck-upper-right 右簇语义类`);
     assert.match(html, /gw-topbar-msg-bar/, `${page} 必须包含 .gw-topbar-msg-bar`);
     assert.match(html, /data-gw-topbar-divider/, `${page} 必须包含 data-gw-topbar-divider`);
     assert.match(html, /data-gw-topbar-status/, `${page} 必须包含 data-gw-topbar-status`);
@@ -177,48 +180,248 @@ test('AC2 CSS 锁定 42px 高度、垂直居中、状态节点禁省略号且无
   assert.doesNotMatch(css, /\.gw-topbar-project-context/, '不得残留外置项目标题容器');
 });
 
-test('AC3 遥测缓存静默回放无「探测中…」闪烁，协作页不覆盖纯中文标题', () => {
-  const telemetry = read('web/js/core/hardware-telemetry.js');
-  assert.match(telemetry, /telemetryCache/, '遥测模块须具备内存缓存');
-  assert.match(telemetry, /clearTelemetryCache/, '鉴权失效时须清理遥测缓存');
-  assert.match(telemetry, /syncOnlineStatus\(\{\s*silent:\s*true\s*\}\)/, 'SPA 切页须静默刷新在线状态');
-  assert.doesNotMatch(telemetry, /applyHeaderTelemetryLabels/, '不得再由遥测覆写顶栏标题');
+test('AC3 真实加载 hardware-telemetry.js：refreshForRoute 先回放缓存防闪烁，503 如实降级，401/403 清空缓存', async () => {
+  const telemetrySrc = read('web/js/core/hardware-telemetry.js');
+  assert.doesNotMatch(telemetrySrc, /applyHeaderTelemetryLabels/, '不得再由遥测覆写顶栏标题');
 
-  const collab = read('web/js/controllers/collab-controller.js');
-  const titleNode = {
-    textContent: '协作审阅',
-    attrs: new Map(),
-    setAttribute(k, v) { this.attrs.set(k, String(v)); },
-    removeAttribute(k) { this.attrs.delete(k); },
-    getAttribute(k) { return this.attrs.get(k) ?? null; },
-  };
-  const start = collab.indexOf('function updateDeckStatus(');
-  assert.ok(start >= 0, 'collab-controller.js 须包含 updateDeckStatus');
-  let depth = 0;
-  let end = -1;
-  for (let i = collab.indexOf('{', start); i < collab.length; i += 1) {
-    if (collab[i] === '{') depth += 1;
-    else if (collab[i] === '}') {
-      depth -= 1;
-      if (depth === 0) { end = i + 1; break; }
-    }
+  function makeNode(id, initialText = '') {
+    const attrs = new Map();
+    const classes = new Set();
+    return {
+      id,
+      textContent: initialText,
+      title: '',
+      className: '',
+      style: {},
+      dataset: {},
+      parentElement: null,
+      classList: {
+        add: (...names) => names.forEach(n => classes.add(n)),
+        remove: (...names) => names.forEach(n => classes.delete(n)),
+        toggle: (n, force) => (force === undefined ? (classes.has(n) ? (classes.delete(n), false) : (classes.add(n), true)) : (force ? classes.add(n) : classes.delete(n), Boolean(force))),
+        contains: n => classes.has(n),
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      removeAttribute(k) { attrs.delete(k); },
+      hasAttribute(k) { return attrs.has(k); },
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      addEventListener() {},
+      removeEventListener() {},
+    };
   }
-  assert.ok(end > start, '应能提取完整 updateDeckStatus 函数体');
+
+  const onlineNode = makeNode('gwOnlineStatus', '探测中…');
+  const onlineWrap = makeNode('gwOnlineWrap');
+  const ledNode = makeNode('gwOnlineLed');
+  onlineWrap.querySelectorAll = sel => (sel === 'span' ? [onlineNode, ledNode] : []);
+  onlineNode.parentElement = onlineWrap;
+  const cpuNode = makeNode('cpuValText', '未接入');
+  const ramNode = makeNode('ramValText', '未接入');
+  const nodesById = new Map([
+    ['gwOnlineStatus', onlineNode],
+    ['cpuValText', cpuNode],
+    ['ramValText', ramNode],
+  ]);
+
+  let healthResponder = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      status: 'ok',
+      data_status: 'ok',
+      checks: [
+        {name: 'hardware_telemetry', status: 'ok', metrics: {cpu_percent: 25, memory_percent: 42, disk_percent: 30}},
+      ],
+    }),
+  });
+
   const ctx = createContext({
-    document: {getElementById: id => (id === 'collabDeckStatus' ? titleNode : null)},
-    el: id => (id === 'collabDeckStatus' ? titleNode : null),
-    statusText: s => s,
-    state: {
-      members: {status: 'service_unavailable'},
-      teams: {status: 'ready'},
-      audit: {status: 'ready'},
-      approvals: {status: 'ready'},
+    URL,
+    URLSearchParams,
+    AbortSignal: {timeout: () => new AbortController().signal},
+    CustomEvent: class CustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
+    setTimeout: () => 1,
+    clearTimeout() {},
+    setInterval: () => 1,
+    clearInterval() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    console,
+    localStorage: {getItem: () => null, setItem() {}, removeItem() {}},
+    sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}},
+    location: {href: 'https://workbench.local/static/pages/index.html', origin: 'https://workbench.local', pathname: '/static/pages/index.html', search: '', hash: ''},
+    history: {replaceState() {}},
+    document: {
+      readyState: 'loading',
+      documentElement: makeNode('html'),
+      body: makeNode('body'),
+      getElementById: id => nodesById.get(id) || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: tag => makeNode(tag),
+    },
+    fetch: async url => {
+      if (String(url).includes('/api/asset-auth/status') || String(url).includes('/api/asset-auth/me') || String(url).includes('/api/auth/status')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({authenticated: true, user: {id: 'u1', username: 'admin', role: 'admin'}, principal: {id: 'u1', username: 'admin', role: 'admin'}}),
+        };
+      }
+      if (String(url).includes('/api/observability/health')) {
+        return healthResponder();
+      }
+      return {ok: true, status: 200, json: async () => ({})};
     },
   });
-  runInContext(`${collab.slice(start, end)}\nupdateDeckStatus();`, ctx);
-  assert.equal(titleNode.textContent, '协作审阅', '协作页顶栏标题必须始终保持纯中文「协作审阅」');
-  assert.equal(titleNode.getAttribute('data-gw-degradation'), 'service_unavailable', '必须保留 data-gw-degradation 契约属性');
-  assert.ok(titleNode.title || titleNode.getAttribute('title'), '降级说明写入 title 属性');
+  ctx.window = ctx;
+  ctx.window.addEventListener = () => {};
+  ctx.window.removeEventListener = () => {};
+  ctx.window.dispatchEvent = () => true;
+  runInContext(telemetrySrc, ctx);
+
+  const deck = ctx.window.HardwareDeck;
+  assert.ok(deck && typeof deck.refreshForRoute === 'function', '须导出 HardwareDeck.refreshForRoute');
+
+  // 1) 建立认证态与首次 200 ok 缓存
+  await deck.syncAuth();
+  await deck.syncOnlineStatus();
+  assert.equal(onlineNode.textContent, '已接入', '首次 200 后应建立已接入在线态');
+  assert.equal(deck.telemetryCache.online?.kind, 'ok', '首次 200 后应写入 telemetryCache.online');
+
+  // 2) 模拟 SPA 切页新 DOM + 慢 health 响应（Promise 挂起），refreshForRoute 必须同步回放缓存而不闪「探测中…」
+  onlineNode.textContent = '探测中…';
+  const pendingResolvers = [];
+  healthResponder = () => new Promise(resolve => { pendingResolvers.push(resolve); });
+  const refreshPromise = deck.refreshForRoute();
+  assert.equal(onlineNode.textContent, '已接入', 'refreshForRoute 在挂起期间须同步回放缓存，不得闪回探测中或未接入');
+
+  // 3) 挂起请求返回 503：如实降级且保留原有 online 缓存对象
+  await new Promise(r => setImmediate(r));
+  assert.ok(pendingResolvers.length > 0, 'refreshForRoute 须触发后台 health 静默刷新');
+  for (const resolve of pendingResolvers.splice(0)) {
+    resolve({ok: false, status: 503, json: async () => ({})});
+  }
+  await refreshPromise;
+  assert.notEqual(onlineNode.textContent, '已接入', '503 时不得伪装在线');
+  assert.equal(onlineNode.getAttribute('data-gw-degradation'), 'service_unavailable');
+  assert.equal(deck.telemetryCache.online?.kind, 'ok', '503 临时不可用不应清空已验证 online 缓存');
+
+  // 4) 触发 403：立即清空缓存并进入降级态
+  healthResponder = async () => ({ok: false, status: 403, json: async () => ({})});
+  await deck.syncOnlineStatus({silent: true});
+  assert.equal(deck.telemetryCache.online, null, '403 时必须清空 telemetryCache.online');
+  assert.equal(onlineNode.getAttribute('data-gw-degradation'), 'forbidden');
+
+  // 5) 重新建立缓存后再触发 401：立即清空缓存并进入未认证态
+  healthResponder = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({status: 'ok', data_status: 'ok', checks: [{name: 'hardware_telemetry', status: 'ok', metrics: {cpu_percent: 10, memory_percent: 20}}]}),
+  });
+  await deck.syncOnlineStatus({silent: true});
+  assert.equal(deck.telemetryCache.online?.kind, 'ok');
+  healthResponder = async () => ({ok: false, status: 401, json: async () => ({})});
+  await deck.syncOnlineStatus({silent: true});
+  assert.equal(deck.telemetryCache.online, null, '401 时必须清空 telemetryCache.online');
+  assert.equal(onlineNode.getAttribute('data-gw-degradation'), 'unauthorized');
+});
+
+test('AC3 真实整文件加载 collab-controller.js：正常与 503 降级均保持纯中文标题「协作审阅」并写入契约属性', async () => {
+  const collabSrc = read('web/js/controllers/collab-controller.js');
+  const makeStubEl = (id, initialText = '') => {
+    const attrs = new Map();
+    return {
+      id,
+      textContent: initialText,
+      innerHTML: '',
+      title: '',
+      value: '',
+      hidden: false,
+      disabled: false,
+      src: '',
+      dataset: {},
+      style: {},
+      classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
+      addEventListener() {},
+      removeEventListener() {},
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      removeAttribute(k) { attrs.delete(k); },
+      replaceChildren() {},
+      appendChild() {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+  };
+  const elements = new Map();
+  const deckStatus = makeStubEl('collabDeckStatus', '协作审阅');
+  elements.set('collabDeckStatus', deckStatus);
+  const getEl = id => {
+    if (!elements.has(id)) elements.set(id, makeStubEl(id));
+    return elements.get(id);
+  };
+
+  let mode = 'ready';
+  const ctx = createContext({
+    URL,
+    URLSearchParams,
+    AbortController,
+    AbortSignal: {timeout: () => new AbortController().signal},
+    setTimeout: () => 1,
+    clearTimeout() {},
+    console,
+    localStorage: {getItem: () => null, setItem() {}, removeItem() {}},
+    location: {href: 'https://workbench.local/static/pages/collab.html', origin: 'https://workbench.local', pathname: '/static/pages/collab.html', search: '', hash: ''},
+    history: {replaceState() {}},
+    document: {
+      readyState: 'loading',
+      hidden: false,
+      getElementById: getEl,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: tag => makeStubEl(tag),
+    },
+    fetch: async url => {
+      const u = String(url);
+      if (mode === 'service_unavailable' && u.includes('/api/asset-auth/users')) {
+        return {ok: false, status: 503, json: async () => ({detail: {message: '服务不可用'}})};
+      }
+      if (u.includes('/api/asset-auth/users')) return {ok: true, status: 200, json: async () => ({users: []})};
+      if (u.includes('/api/asset-auth/teams')) return {ok: true, status: 200, json: async () => ({teams: []})};
+      if (u.includes('/api/asset-auth/operation-approvals')) return {ok: true, status: 200, json: async () => ({approvals: []})};
+      if (u.includes('/api/observability/events')) return {ok: true, status: 200, json: async () => ({items: [], next_cursor: ''})};
+      return {ok: true, status: 200, json: async () => ({items: [], teams: [], users: [], bound: false})};
+    },
+  });
+  ctx.window = ctx;
+  ctx.window.addEventListener = () => {};
+  ctx.window.removeEventListener = () => {};
+  ctx.window.GWAuthGate = {wait: async () => ({authenticated: true}), isAuthenticated: () => true, canRead: () => true, revision: 1};
+
+  runInContext(collabSrc, ctx);
+  assert.ok(ctx.window.WorkbenchCollab && typeof ctx.window.WorkbenchCollab.rebind === 'function', '须导出 WorkbenchCollab.rebind');
+
+  // 1) 正常 ready 态
+  await ctx.window.WorkbenchCollab.rebind();
+  await new Promise(r => setImmediate(r));
+  assert.equal(deckStatus.textContent, '协作审阅', '正常态协作页标题须保持「协作审阅」且无「· 读取中…」');
+  assert.equal(deckStatus.getAttribute('data-gw-degradation'), null, '正常态不应残留降级标记');
+
+  // 2) 503 service_unavailable 态
+  mode = 'service_unavailable';
+  await ctx.window.WorkbenchCollab.rebind();
+  await new Promise(r => setImmediate(r));
+  assert.equal(deckStatus.textContent, '协作审阅', '503 降级时标题仍须保持纯中文「协作审阅」');
+  assert.equal(deckStatus.getAttribute('data-gw-degradation'), 'service_unavailable', '503 时须写入 data-gw-degradation');
+  assert.ok(deckStatus.title, '503 时降级说明须写入 title 属性');
+  ctx.window.WorkbenchCollab.dispose();
 });
 
 test('AC4 消息总线升级：4 语义色、durationMs、悬停/聚焦暂停续计、动作按钮确定性收口与 showWorkbenchToast', async () => {
@@ -285,6 +488,35 @@ test('AC4 消息总线升级：4 语义色、durationMs、悬停/聚焦暂停续
   engine.announce('任务 B 进行中', {phase: 'progress'});
   assert.equal(engine.settle(stale, '任务 A 迟到完成'), false);
   assert.equal(engine.snapshot().text, '任务 B 进行中');
+
+  // 真实调用 window.showWorkbenchToast（杀 B4：验证 isError 语义色映射与动作按钮回调收口）
+  const toastStatusEl = {
+    dataset: {},
+    classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
+    style: {setProperty() {}, removeProperty() {}, getPropertyValue: () => ''},
+    getAttribute: k => (k === 'data-gw-idle-text' ? '准备就绪' : null),
+    setAttribute() {},
+    removeAttribute() {},
+    hasAttribute: () => false,
+    querySelector: () => null,
+    closest: () => null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  bus.bind({
+    querySelector: () => null,
+    querySelectorAll: sel => (sel === '[data-gw-topbar-status]' ? [toastStatusEl] : []),
+  });
+  showWorkbenchToast('保存失败', true);
+  assert.equal(bus.snapshot().text, '保存失败', 'showWorkbenchToast 须写入消息文本');
+  assert.equal(bus.snapshot().tone, 'danger', 'isError=true 时 showWorkbenchToast 必须映射为 danger 语义色');
+  let undoCalls = 0;
+  showWorkbenchToast('完成', false, '撤销', () => { undoCalls += 1; });
+  assert.equal(bus.snapshot().tone, 'info', 'isError=false 时 showWorkbenchToast 必须映射为 info 语义色');
+  assert.equal(bus.snapshot().action?.label, '撤销', 'showWorkbenchToast 须挂载动作按钮标签');
+  bus.snapshot().action.onClick();
+  assert.equal(undoCalls, 1, '动作按钮回调必须真实执行');
+  bus.clear();
 });
 
 test('AC5 跨 iframe postMessage 桥接：同源接受、跨源拒绝（4.3 反向证伪）', async () => {
@@ -332,12 +564,26 @@ test('AC5 跨 iframe postMessage 桥接：同源接受、跨源拒绝（4.3 反�
 
 test('B1 assets-controller setVaultStatus/mirrorFrameDegradation 优先走消息总线，降级双层兜底不破坏 DOM 与 c10-t3 极简桩', () => {
   const src = read('web/js/controllers/assets-controller.js');
-  assert.match(src, /function mirrorFrameDegradation\(\)[\s\S]{0,600}?GWTopbarStatus/,
-    'mirrorFrameDegradation 须优先通过 GWTopbarStatus 播报降级状态');
 
-  function runAssets({withBus, statusEl}) {
+  function runAssets({withBus, statusEl, frameDegradation = null}) {
     const announced = [];
     let cleared = 0;
+    const frameEl = {
+      src: '',
+      dataset: {},
+      style: {},
+      classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
+      getAttribute: () => '',
+      setAttribute() {},
+      addEventListener() {},
+      contentDocument: frameDegradation ? {
+        querySelector: sel => (sel === '[data-gw-degradation]' ? {
+          getAttribute: k => (k === 'data-gw-degradation' ? frameDegradation.kind : null),
+          textContent: frameDegradation.text,
+        } : null),
+      } : null,
+      contentWindow: null,
+    };
     const ctx = createContext({
       window: {
         addEventListener() {},
@@ -350,7 +596,11 @@ test('B1 assets-controller setVaultStatus/mirrorFrameDegradation 优先走消息
         } : undefined,
       },
       document: {
-        getElementById: id => (id === 'assetVaultStatus' ? statusEl : null),
+        getElementById: id => {
+          if (id === 'assetVaultStatus') return statusEl;
+          if (id === 'assetVaultFrame') return frameEl;
+          return null;
+        },
         querySelector: () => null,
         querySelectorAll: () => [],
         addEventListener() {},
@@ -360,6 +610,7 @@ test('B1 assets-controller setVaultStatus/mirrorFrameDegradation 优先走消息
           attrs: new Map(),
           textContent: '',
           setAttribute(k, v) { this.attrs.set(k, String(v)); },
+          getAttribute(k) { return this.attrs.get(k) ?? null; },
         }),
       },
       MutationObserver: class { observe() {} disconnect() {} },
@@ -368,10 +619,11 @@ test('B1 assets-controller setVaultStatus/mirrorFrameDegradation 优先走消息
       URLSearchParams,
       localStorage: {getItem: () => null, setItem() {}, removeItem() {}},
       fetch: async () => ({ok: true, status: 200, json: async () => ({assets: [], total: 0})}),
-      setTimeout,
-      clearTimeout,
+      setTimeout: () => 1,
+      clearTimeout() {},
       console,
     });
+    ctx.location = ctx.window.location;
     ctx.window.window = ctx.window;
     runInContext(src, ctx);
     return {assets: ctx.window.WorkbenchAssets, announced, getCleared: () => cleared};
@@ -408,19 +660,241 @@ test('B1 assets-controller setVaultStatus/mirrorFrameDegradation 优先走消息
   assert.equal(runner2.textContent, '本地索引降级');
   assert.equal(rawTextSet, false, '存在 runner 时不得覆写 status.textContent');
 
+  // 2b) 杀 B3：无总线 + 无现成 runner + 可挂载 DOM（appendChild 可调用）→ 须创建并挂载 runner，严禁直写 status.textContent
+  const appendedChildren = [];
+  let rawTextSet2b = false;
+  const el2b = {
+    querySelector: () => null,
+    appendChild(child) { appendedChildren.push(child); return child; },
+    set textContent(_v) { rawTextSet2b = true; },
+    get textContent() { return ''; },
+    setAttribute() {},
+    removeAttribute() {},
+  };
+  const r2b = runAssets({withBus: false, statusEl: el2b});
+  r2b.assets.setVaultStatus('重建 runner 降级', 'degraded');
+  assert.equal(appendedChildren.length, 1, '可挂载 DOM 缺少 runner 时须通过 appendChild 创建 runner 子节点');
+  assert.equal(appendedChildren[0].getAttribute('data-gw-topbar-runner'), '');
+  assert.equal(appendedChildren[0].textContent, '重建 runner 降级');
+  assert.equal(rawTextSet2b, false, '可挂载 DOM 创建 runner 分支严禁直写 status.textContent');
+
   // 3) 无总线 + c10-t3 极简非 DOM 桩（无 querySelector/appendChild）：直接回写 textContent 不报错
   const el3 = {textContent: '', setAttribute() {}, removeAttribute() {}};
   const r3 = runAssets({withBus: false, statusEl: el3});
   r3.assets.setVaultStatus('极简桩降级', 'degraded');
   assert.equal(el3.textContent, '极简桩降级');
+
+  // 4) 杀 B7/B8：整文件加载后经真实 init() 触发 mirrorFrameDegradation，断言走总线且 tone==='warning' + 写降级属性
+  const attrs4 = new Map();
+  const el4 = {
+    textContent: '准备就绪',
+    title: '',
+    dataset: {},
+    setAttribute: (k, v) => attrs4.set(k, String(v)),
+    removeAttribute: k => attrs4.delete(k),
+  };
+  const r4 = runAssets({
+    withBus: true,
+    statusEl: el4,
+    frameDegradation: {kind: 'not_integrated', text: '素材索引暂未接入'},
+  });
+  assert.equal(r4.announced.length, 1, 'mirrorFrameDegradation 必须经 GWTopbarStatus.announce 播报');
+  assert.equal(r4.announced[0].text, '素材索引暂未接入');
+  assert.equal(r4.announced[0].opts?.tone, 'warning', 'mirrorFrameDegradation 语义色必须为 warning');
+  assert.equal(r4.announced[0].opts?.phase, 'done');
+  assert.equal(attrs4.get('data-gw-degradation'), 'not_integrated');
+  assert.equal(el4.title, '素材索引暂未接入');
 });
 
-test('C1 工作流标题与 workshop.html 兼容分支统一为「《项目名》· 工作流」（去重书名号、ID/空值兜底）', () => {
-  const wf = read('web/js/controllers/workflow-controller.js');
-  const shell = read('web/js/core/workbench-shell.js');
-  assert.match(wf, /replace\(\/\^《\+\|》\+\$\/g,\s*["']["']\)/, 'workflow-controller 须对已有书名号去重');
-  assert.match(wf, /`《\$\{cleanLabel\}》· 工作流`/, 'workflow-controller 须统一为「《项目名》· 工作流」');
-  assert.match(wf, /:\s*["']工作流["']/, 'workflow-controller 空项目时兜底为「工作流」');
-  assert.match(shell, /cleanName\s*\?\s*`《\$\{cleanName\}》· 工作流`\s*:\s*'工作流'/,
-    'workbench-shell.js workshop.html 兼容分支须同步为 C1 口径');
+test('C1 真实运行行为：workflow-controller 书名号去重（杀 B1）与 workbench-shell workshop 路由标题兜底（杀 B2）', async () => {
+  // 1) 杀 B1：整文件加载 workflow-controller.js，真实触发 WorkbenchWorkshop.nextProject() 处理已带《》的项目名
+  const wfSrc = read('web/js/controllers/workflow-controller.js');
+  const wfTitleEl = {id: 'workshopProjectTitle', textContent: '《神谕之地》· 工作流', style: {}, dataset: {}, classList: {add() {}, remove() {}, toggle() {}, contains: () => false}};
+  const wfLoc = new URL('https://workbench.local/static/pages/workflow.html?project_id=proj-a');
+  const wfStore = new Map([['workspace_project_id', 'proj-a'], ['workspace_project_name', '神谕之地']]);
+  const wfCtx = createContext({
+    URL,
+    URLSearchParams,
+    AbortController,
+    AbortSignal: {timeout: () => new AbortController().signal},
+    setTimeout: () => 1,
+    clearTimeout() {},
+    setInterval: () => 1,
+    clearInterval() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    console,
+    localStorage: {
+      getItem: k => (wfStore.has(k) ? wfStore.get(k) : null),
+      setItem: (k, v) => wfStore.set(k, String(v)),
+      removeItem: k => wfStore.delete(k),
+    },
+    location: {
+      get href() { return wfLoc.toString(); },
+      get search() { return wfLoc.search; },
+      get pathname() { return wfLoc.pathname; },
+      get origin() { return wfLoc.origin; },
+    },
+    history: {
+      replaceState(_s, _t, u) {
+        const next = new URL(u, wfLoc);
+        wfLoc.pathname = next.pathname;
+        wfLoc.search = next.search;
+      },
+    },
+    document: {
+      readyState: 'loading',
+      body: {appendChild() {}, classList: {add() {}, remove() {}, toggle() {}, contains: () => false}},
+      getElementById: id => (id === 'workshopProjectTitle' ? wfTitleEl : null),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: () => ({style: {}, dataset: {}, classList: {add() {}, remove() {}, toggle() {}, contains: () => false}, setAttribute() {}, appendChild() {}}),
+    },
+    fetch: async url => {
+      if (String(url).includes('/api/asset-registry/projects')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            projects: [
+              {project_id: 'proj-a', name: '神谕之地'},
+              {project_id: 'proj-star', name: '《星海》'},
+            ],
+          }),
+        };
+      }
+      return {ok: true, status: 200, json: async () => ({workflows: [], items: [], jobs: []})};
+    },
+  });
+  wfCtx.window = wfCtx;
+  wfCtx.window.addEventListener = () => {};
+  wfCtx.window.removeEventListener = () => {};
+  wfCtx.window.dispatchEvent = () => true;
+  runInContext(wfSrc, wfCtx);
+  assert.ok(wfCtx.window.WorkbenchWorkshop && typeof wfCtx.window.WorkbenchWorkshop.nextProject === 'function');
+  await wfCtx.window.WorkbenchWorkshop.nextProject();
+  assert.equal(wfTitleEl.textContent, '《星海》· 工作流', '项目名自带书名号时必须去重，不得出现双层《《星海》》');
+
+  // 2) 杀 B2：整文件加载 workbench-shell.js，经 popstate 触发 workshop.html 真实路由同步分支
+  const shellSrc = read('web/js/core/workbench-shell.js');
+  const workshopTitleEl = {id: 'workshopProjectTitle', textContent: '初始占位'};
+  const popListeners = [];
+  const store2 = new Map();
+  const makeShellNode = (tag = 'div', attrs = {}) => {
+    const attrMap = new Map(Object.entries(attrs));
+    return {
+      tagName: tag.toUpperCase(),
+      id: attrs.id || '',
+      innerHTML: '',
+      textContent: '',
+      style: {setProperty() {}, removeProperty() {}, getPropertyValue: () => ''},
+      dataset: {},
+      children: [],
+      classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
+      getAttribute: k => (attrMap.has(k) ? attrMap.get(k) : null),
+      setAttribute: (k, v) => attrMap.set(k, String(v)),
+      removeAttribute: k => attrMap.delete(k),
+      hasAttribute: k => attrMap.has(k),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      closest: () => null,
+      replaceWith() {},
+      appendChild() {},
+      addEventListener() {},
+      removeEventListener() {},
+      matches: () => false,
+    };
+  };
+  const currentWorkspace = makeShellNode('main', {id: 'homeWorkspace', class: 'app-shell-workspace'});
+  currentWorkspace.parentNode = {lastElementChild: currentWorkspace};
+  currentWorkspace.nextSibling = null;
+  const parsedWorkspace = makeShellNode('main', {id: 'workshopWorkspace', class: 'app-shell-workspace'});
+  parsedWorkspace.parentNode = {lastElementChild: parsedWorkspace};
+  parsedWorkspace.nextSibling = null;
+  const parsedDoc = {
+    title: '工作流',
+    head: makeShellNode('head'),
+    body: {
+      attributes: [],
+      children: [parsedWorkspace],
+      setAttribute() {},
+      removeAttribute() {},
+      querySelector: sel => (sel.includes('app-shell-workspace') ? parsedWorkspace : null),
+      querySelectorAll: () => [],
+    },
+    querySelector: sel => (sel.includes('app-shell-workspace') ? parsedWorkspace : null),
+    querySelectorAll: () => [],
+  };
+  const shellCtx = createContext({
+    URL,
+    URLSearchParams,
+    CustomEvent: class CustomEvent { constructor(type, init = {}) { this.type = type; this.detail = init.detail; } },
+    DOMParser: class DOMParser { parseFromString() { return parsedDoc; } },
+    MutationObserver: class { observe() {} disconnect() {} },
+    setTimeout: () => 1,
+    clearTimeout() {},
+    setInterval: () => 1,
+    clearInterval() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    console,
+    innerWidth: 1440,
+    localStorage: {
+      getItem: k => (store2.has(k) ? store2.get(k) : null),
+      setItem: (k, v) => store2.set(k, String(v)),
+      removeItem: k => store2.delete(k),
+    },
+    location: {
+      href: 'https://workbench.local/static/pages/workshop.html',
+      origin: 'https://workbench.local',
+      pathname: '/static/pages/workshop.html',
+      search: '',
+      hash: '',
+    },
+    history: {pushState() {}, replaceState() {}},
+    document: {
+      readyState: 'complete',
+      title: '总控中心',
+      head: makeShellNode('head'),
+      body: {
+        attributes: [],
+        children: [currentWorkspace],
+        setAttribute() {},
+        removeAttribute() {},
+        appendChild() {},
+        querySelector: sel => (sel.includes('app-shell-workspace') ? currentWorkspace : null),
+        querySelectorAll: () => [],
+      },
+      getElementById: id => (id === 'workshopProjectTitle' ? workshopTitleEl : null),
+      querySelector: sel => (sel.includes('app-shell-workspace') ? currentWorkspace : null),
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+      createElement: tag => makeShellNode(tag),
+      importNode: node => node,
+    },
+    fetch: async () => ({ok: true, status: 200, text: async () => '<html><body><main data-gw-shell-workspace></main></body></html>'}),
+  });
+  shellCtx.window = shellCtx;
+  shellCtx.window.addEventListener = (type, fn) => {
+    if (type === 'popstate' && typeof fn === 'function') popListeners.push(fn);
+  };
+  shellCtx.window.removeEventListener = () => {};
+  shellCtx.window.dispatchEvent = () => true;
+  runInContext(shellSrc, shellCtx);
+  assert.ok(popListeners.length > 0, 'workbench-shell.js 须注册 popstate 监听');
+
+  // 空值兜底必须为「工作流」而非「工作台」
+  store2.delete('workspace_project_name');
+  await popListeners[0]();
+  await new Promise(r => setImmediate(r));
+  assert.equal(workshopTitleEl.textContent, '工作流', 'workshop.html 无项目名时必须兜底为「工作流」');
+
+  // 带书名号项目名必须去重并输出「《星海》· 工作流」
+  store2.set('workspace_project_name', '《星海》');
+  await popListeners[0]();
+  await new Promise(r => setImmediate(r));
+  assert.equal(workshopTitleEl.textContent, '《星海》· 工作流', 'workshop.html 已带书名号项目名必须去重为「《星海》· 工作流」');
 });

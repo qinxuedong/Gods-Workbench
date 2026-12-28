@@ -282,6 +282,30 @@ test('AC2 相对整个顶栏水平居中：不对称左右仪表下宽屏居中�
         '900px 工作流/资产页这种右簇溢出时必须启用 is-narrow');
     assert.notEqual(partialDom.bar.style.minWidth, '258px');
 
+    // QIN-820 R1 必改 1：1440px 下左簇较宽（如 agents 含徽章 leftRight=687.88）但内缺口 >= 96 时，
+    // 仍须主动触发 is-topbar-starved 令可退让徽章先收起，并在同一次同步测量内重测落入居中锁宽态。
+    const deadZoneDom = buildTopbarDom({headerWidth: 1440, leftRight: 687.88, rightLeft: 1120});
+    deadZoneDom.upper.children[0].getBoundingClientRect = () => {
+        const right = deadZoneDom.header.classList.contains('is-topbar-starved') ? 545 : 687.88;
+        return {left: 16, right, width: right - 16, top: 4, bottom: 52, height: 48};
+    };
+    globalThis.document = deadZoneDom.doc;
+    globalThis.innerWidth = 1440;
+    bus.bind(deadZoneDom.doc);
+    assert.equal(deadZoneDom.header.classList.contains('is-topbar-starved'), true,
+        '1440px 左簇过宽阻断居中且内缺口 >= 96 时必须触发 is-topbar-starved 退让');
+    assert.equal(deadZoneDom.slot.classList.contains('is-centered'), true,
+        '退让重测后必须在当次同步测量内直接落入 is-centered');
+    const widthIdle = deadZoneDom.bar.style.width;
+    assert.ok(widthIdle && widthIdle.endsWith('px'), '居中态必须锁定 bar.style.width');
+    bus.announce('短提示', {phase: 'done', tone: 'info'});
+    const widthShort = deadZoneDom.bar.style.width;
+    bus.announce('这是一段用于验证宽屏居中锁宽不会随长文案伸缩的超级长状态提示文案', {phase: 'done', tone: 'warning'});
+    const widthLong = deadZoneDom.bar.style.width;
+    assert.equal(widthShort, widthIdle, '短文案下 bar 锁定宽度不得变化');
+    assert.equal(widthLong, widthIdle, '长文案下 bar 锁定宽度不得随文本伸缩');
+    bus.clear();
+
     // 右簇整体移出顶栏右缘时，才回退 safeRight，避免消息栏跟着跑出 header。
     const narrowDom = buildTopbarDom({headerWidth: 724, leftRight: 513, rightLeft: 800});
     narrowDom.upper.children[2].getBoundingClientRect = () => ({left: 800, right: 1048, width: 248, top: 4, bottom: 52, height: 48});

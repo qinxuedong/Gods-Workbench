@@ -571,7 +571,7 @@ html[data-theme="light"] body .unassigned-inbox-empty {
     <div class="absolute bottom-0 left-0 right-0 h-px topbar-ambient-edge z-20"></div>
 
     <div class="master-deck-upper flex items-center justify-between relative z-30 px-1 pt-0.5 gw-topbar-wrap-project">
-      <div class="flex items-center space-x-2 shrink-0">
+      <div data-gw-topbar-cluster="left" class="flex items-center space-x-2 shrink-0 master-deck-upper-left">
                 <!-- 智能体核心按钮 (原关机键位置) -->
         <button class="launch-orb-btn" title="智能体核心总线 (Agent Core)" aria-label="智能体核心总线">
           <div class="orb-core"><span></span></div>
@@ -617,7 +617,7 @@ html[data-theme="light"] body .unassigned-inbox-empty {
         </div>
       </div>
 
-      <div class="flex items-center space-x-2 shrink-0">
+      <div data-gw-topbar-cluster="right" class="flex items-center space-x-2 shrink-0 master-deck-upper-right">
         <div class="trapezoid-uv-housing mr-1.5" title="RAM 内存监视表">
           <div class="uv-dial-backlight"></div>
           <svg class="absolute inset-0 w-full h-full pointer-events-none z-10" viewBox="0 0 148 48">

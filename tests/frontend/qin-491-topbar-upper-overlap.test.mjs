@@ -92,10 +92,25 @@ test('1451–1600px 先收起 RAM 装饰表，播控按键仍可见', () => {
   );
 });
 
-test('三页顶栏保留中央状态位与右端播控/时钟/排期组', () => {
-  for (const page of ['index.html', 'agents.html', 'settings.html']) {
+const ALL_TOPBAR_PAGES = [
+  'index.html',
+  'projects.html',
+  'production.html',
+  'agents.html',
+  'storyboard.html',
+  'assets.html',
+  'collab.html',
+  'workflow.html',
+  'settings.html',
+];
+
+test('全站 9 页顶栏统一接入四件套语义类并保留播控/时钟/排期组', () => {
+  for (const page of ALL_TOPBAR_PAGES) {
     const html = readPage(page);
-    assert.match(html, /master-deck-upper-right/, `${page} 须保留右端组语义类`);
+    assert.match(html, /master-deck-upper(?!-)/, `${page} 须包含 .master-deck-upper 外层上层机架`);
+    assert.match(html, /master-deck-upper-left/, `${page} 须包含 .master-deck-upper-left 左簇语义类`);
+    assert.match(html, /gw-topbar-msg-slot/, `${page} 须包含 .gw-topbar-msg-slot 中心信息槽`);
+    assert.match(html, /master-deck-upper-right/, `${page} 须包含 .master-deck-upper-right 右端组语义类`);
     assert.match(html, /id="masterDeckClock"/, `${page} 须保留顶栏时钟`);
     assert.match(html, /id="masterDeckDate"/, `${page} 须保留顶栏排期入口`);
     assert.match(html, /class="[^"]*hw-round-btn/, `${page} 须保留顶栏播控按键`);

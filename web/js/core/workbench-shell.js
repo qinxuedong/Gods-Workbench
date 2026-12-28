@@ -1362,7 +1362,7 @@
     const clusterRightLimit = rightStartsInside ? (right.left - 8) : (safeRight - 4);
     return {
       available, wide: available >= GW_TOPBAR_MIN_WIDTH, rect, gapLeft, gapRight,
-      headerRect, leftInset, rightFits, symAvailable, centered,
+      headerRect, headerWidth, leftInset, rightFits, symAvailable, centered,
       headerCenter, symLeftEdge, clusterRightLimit
     };
   }
@@ -1400,7 +1400,13 @@
       slot.style.maxWidth = '0px';
       slot.style.width = '0px';
       let measure = topbarMeasureWidths(bar);
-      if (measure.available < GW_TOPBAR_MIN_STATUS_WIDTH && header) {
+      const needsYield = Boolean(
+        header && (
+          measure.available < GW_TOPBAR_MIN_STATUS_WIDTH
+          || (measure.headerWidth > 900 && !measure.centered)
+        )
+      );
+      if (needsYield) {
         header.classList.add('is-topbar-starved');
         measure = topbarMeasureWidths(bar);
       }
@@ -1426,6 +1432,17 @@
         const {available, wide} = measure;
         slot.style.maxWidth = `${available}px`;
         slot.style.width = `${available}px`;
+        if (measure.headerWidth > 900 && wide) {
+          const isProject = topbarIsProjectSlot(slot);
+          const arrowAllowance = isProject ? (GW_TOPBAR_PROJECT_ARROW_PX * 2) : 0;
+          const fallbackBarWidth = Math.max(
+            GW_TOPBAR_MIN_WIDTH,
+            Math.min(GW_TOPBAR_STABLE_MAX_WIDTH, available - arrowAllowance)
+          );
+          bar.style.width = `${fallbackBarWidth}px`;
+          bar.style.minWidth = `${GW_TOPBAR_MIN_WIDTH}px`;
+          bar.style.maxWidth = `${fallbackBarWidth}px`;
+        }
         slot.classList.toggle('is-narrow', !wide);
         bar.classList.toggle('is-narrow', !wide);
       }
