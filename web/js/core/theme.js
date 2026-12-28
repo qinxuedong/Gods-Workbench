@@ -37,7 +37,8 @@
     }
 
     function applyTheme(theme){
-        const next = theme === 'dark' ? 'dark' : 'light';
+        // 无参或非法值视为“重新应用当前主题”，避免静默回落到亮色。
+        const next = theme === 'dark' || theme === 'light' ? theme : currentTheme();
         const dark = next === 'dark';
         document.documentElement.setAttribute('data-theme', next);
         document.documentElement.classList.toggle('studio-theme-dark', dark);

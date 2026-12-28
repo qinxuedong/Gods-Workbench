@@ -3081,3 +3081,170 @@ def test_qin825_libtv_async_guards_slow_cancel_out_of_order_and_failure_preserve
         assert "尚未发起登录" not in login_msg
         assert "已退出" not in login_msg
         assert errors == []
+
+
+@pytest.mark.parametrize("entry", ENTRIES)
+def test_api_settings_initial_theme_matches_host(entry, monkeypatch, tmp_path):
+    """深色偏好下 API 设置首屏必须保持深色，并与设置页宿主主题一致（防止无参 StudioTheme.apply() 翻亮）。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        frame = open_settings(page, base, entry)
+        host_frame = (
+            page.frame_locator("#iframeApiSettings")
+            if entry.startswith("/static/pages/")
+            else None
+        )
+        if host_frame is not None:
+            assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "dark"
+        assert frame.locator("html[data-theme='dark']").count() == 1
+        initial = frame.locator("body").evaluate(
+            """() => ({
+                theme: document.documentElement.dataset.theme,
+                rootBgImage: getComputedStyle(document.documentElement).backgroundImage,
+                sidebarBg: getComputedStyle(document.querySelector('.sidebar')).backgroundColor,
+            })"""
+        )
+        assert initial["theme"] == "dark", initial
+        # 深色容器梯度与面板底色；若被翻成亮色会落到 rgb(234, 232, 226) / rgb(243, 242, 238)
+        assert "rgb(23, 25, 32)" in initial["rootBgImage"], initial
+        expected_sidebar = (
+            "rgb(8, 10, 14)" if host_frame is not None else "rgb(16, 18, 23)"
+        )
+        assert initial["sidebarBg"] == expected_sidebar, initial
+        # 宿主切换主题时双向同步仍然有效，刷新后保持所选主题
+        page.evaluate("window.StudioTheme.set('light')")
+        frame.locator("html[data-theme='light']").wait_for(state="attached")
+        page.evaluate("window.StudioTheme.set('dark')")
+        frame.locator("html[data-theme='dark']").wait_for(state="attached")
+        page.reload(wait_until="networkidle")
+        frame = host_frame if host_frame is not None else page
+        frame.locator("#providerList .empty").wait_for(state="attached")
+        assert frame.locator("html[data-theme='dark']").count() == 1
+        if host_frame is not None:
+            assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "dark"
+        assert errors == []
+
+
+def test_picker_keeps_scroll_after_toggling_rows_and_category_select_all(
+    monkeypatch, tmp_path
+):
+    """QIN-829：模型选择浮层滚动到下方后点击模型行/全选，列滚动位置不得跳回顶部。"""
+    many_images = [f"seedream-{i:02d}" for i in range(1, 21)]
+    many_videos = [f"seedance-{i:02d}" for i in range(1, 31)]
+    monkeypatch.setattr(
+        cli_runtime,
+        "jimeng_discover_models",
+        lambda endpoint="/api/providers/fetch-models": {
+            "image_models": many_images,
+            "video_models": many_videos,
+            "audio_models": [],
+            "chat_models": [],
+            "model_names": {},
+            "model_names_by_kind": {"image": {}, "video": {}, "audio": {}, "chat": {}},
+            "model_descriptions": {},
+            "model_descriptions_by_kind": {
+                "image": {},
+                "video": {},
+                "audio": {},
+                "chat": {},
+            },
+            "source": "cli_catalog",
+        },
+    )
+
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        frame.locator("#fetchModelsBtn").click()
+        frame.locator("#modelPickerOverlay").wait_for(state="visible")
+
+        def scroll_positions():
+            return frame.locator("#pickerList .picker-col-list").evaluate_all(
+                "els => els.map(el => Math.round(el.scrollTop))"
+            )
+
+        overflow = frame.locator("#pickerList .picker-col-list").evaluate_all(
+            """els => els.map(el => ({
+                cat: el.closest('.picker-col')?.dataset.pickerCol,
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+            }))"""
+        )
+        assert [item["cat"] for item in overflow] == ["image", "video"], overflow
+        assert all(
+            item["scrollHeight"] > item["clientHeight"] for item in overflow
+        ), overflow
+
+        # 两列均滚到下方后，点击视频列当前可见的一行
+        frame.locator(
+            "#pickerList [data-picker-col='image'] .picker-col-list"
+        ).evaluate("el => { el.scrollTop = 180; }")
+        frame.locator(
+            "#pickerList [data-picker-col='video'] .picker-col-list"
+        ).evaluate("el => { el.scrollTop = 300; }")
+        before = scroll_positions()
+        assert before[0] > 100 and before[1] > 200, before
+
+        row_index = frame.locator(
+            "#pickerList [data-picker-col='video'] .picker-col-list"
+        ).evaluate(
+            """el => {
+                const rect = el.getBoundingClientRect();
+                const row = document
+                    .elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+                    ?.closest('.picker-row');
+                return row ? Number(row.dataset.pickerIndex) : null;
+            }"""
+        )
+        assert row_index is not None
+        row = frame.locator(f"#pickerList [data-picker-index='{row_index}']")
+        assert row.get_attribute("aria-pressed") == "false"
+        row.click()
+        assert row.get_attribute("aria-pressed") == "true"
+        assert (
+            row.locator(".picker-checkbox").evaluate(
+                "el => el.classList.contains('checked')"
+            )
+            is True
+        )
+        assert scroll_positions() == before, "点击模型行后列滚动位置被重置"
+        assert (
+            frame.locator(
+                "#pickerList [data-picker-col='video'] .picker-col-count"
+            ).inner_text()
+            == "1/30"
+        )
+        assert (
+            frame.locator(
+                "#pickerList [data-picker-select-all='video']"
+            ).get_attribute("aria-checked")
+            == "mixed"
+        )
+        assert frame.locator("#sumVideo").inner_text() == "视频 1"
+        assert frame.locator("#sumUnsel").inner_text() == "未选 49"
+
+        # 分类全选 / 取消全选同样保持两列滚动位置，并同步计数与汇总
+        select_all = frame.locator("#pickerList [data-picker-select-all='video']")
+        select_all.click()
+        assert scroll_positions() == before, "分类全选后列滚动位置被重置"
+        assert select_all.get_attribute("aria-checked") == "true"
+        assert (
+            frame.locator(
+                "#pickerList [data-picker-col='video'] .picker-col-count"
+            ).inner_text()
+            == "30/30"
+        )
+        assert frame.locator("#sumVideo").inner_text() == "视频 30"
+        assert frame.locator("#sumUnsel").inner_text() == "未选 20"
+
+        select_all.click()
+        assert scroll_positions() == before, "取消全选后列滚动位置被重置"
+        assert select_all.get_attribute("aria-checked") == "false"
+        assert (
+            frame.locator(
+                "#pickerList [data-picker-col='video'] .picker-col-count"
+            ).inner_text()
+            == "0/30"
+        )
+        assert frame.locator("#sumVideo").inner_text() == "视频 0"
+        assert frame.locator("#sumUnsel").inner_text() == "未选 50"
+        assert errors == []

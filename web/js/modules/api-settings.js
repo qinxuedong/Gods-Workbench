@@ -2214,14 +2214,61 @@ function renderModelPicker(){
 function togglePickerRow(key){
     if(!pickerState.entries[key]) return;
     pickerState.selected[key] = !pickerState.selected[key];
-    renderModelPicker();
+    syncModelPickerSelection();
+}
+function syncModelPickerSelection(){
+    const totals = { image: 0, video: 0, audio: 0, chat: 0, all: 0 };
+    const selecteds = { image: 0, video: 0, audio: 0, chat: 0, all: 0 };
+    Object.values(pickerState.entries).forEach(entry => {
+        if(!PICKER_COLUMN_ORDER.includes(entry.cat)) return;
+        totals[entry.cat]++;
+        totals.all++;
+        if(pickerState.selected[entry.key]){
+            selecteds[entry.cat]++;
+            selecteds.all++;
+        }
+    });
+    document.querySelectorAll('#pickerList [data-picker-index]').forEach(row => {
+        const key = pickerVisibleKeys[Number(row.dataset.pickerIndex)];
+        const checked = Boolean(key && pickerState.selected[key]);
+        row.classList.toggle('has-sel', checked);
+        row.setAttribute('aria-pressed', String(checked));
+        const box = row.querySelector('.picker-checkbox');
+        if(box) box.classList.toggle('checked', checked);
+    });
+    PICKER_COLUMN_ORDER.forEach(cat => {
+        const selectAll = document.querySelector(`#pickerList [data-picker-select-all="${cat}"]`);
+        if(selectAll){
+            const allSelected = totals[cat] > 0 && selecteds[cat] === totals[cat];
+            const partialSelected = selecteds[cat] > 0 && selecteds[cat] < totals[cat];
+            selectAll.setAttribute('aria-checked', allSelected ? 'true' : (partialSelected ? 'mixed' : 'false'));
+            selectAll.title = allSelected ? '取消全选' : '全选';
+        }
+        const countEl = document.querySelector(`#pickerList [data-picker-col="${cat}"] .picker-col-count`);
+        if(countEl) countEl.textContent = `${selecteds[cat]}/${totals[cat]}`;
+    });
+    const sumMap = [
+        ['image', 'sumImage', '图像'],
+        ['video', 'sumVideo', '视频'],
+        ['audio', 'sumAudio', '音频'],
+        ['chat', 'sumChat', 'LLM'],
+    ];
+    sumMap.forEach(([cat, elId, title]) => {
+        const el = document.getElementById(elId);
+        if(!el) return;
+        el.hidden = totals[cat] === 0;
+        el.textContent = `${title} ${selecteds[cat]}`;
+        el.classList.toggle('picker-sum-chip-empty', selecteds[cat] === 0);
+    });
+    const sumUnsel = document.getElementById('sumUnsel');
+    if(sumUnsel){ sumUnsel.textContent = `未选 ${totals.all - selecteds.all}`; }
 }
 function togglePickerCategory(cat){
     const entries = Object.values(pickerState.entries).filter(entry => entry.cat === cat);
     if(!entries.length) return;
     const allSelected = entries.every(entry => pickerState.selected[entry.key]);
     entries.forEach(entry => { pickerState.selected[entry.key] = !allSelected; });
-    renderModelPicker();
+    syncModelPickerSelection();
     document.querySelector(`[data-picker-select-all="${cat}"]`)?.focus({preventScroll:true});
 }
 function togglePickerRowByIndex(index){
@@ -3184,7 +3231,7 @@ window.addEventListener('studio-lang-change', () => {
     updateSettingsApiToolbarLabels();
 });
 window.onload = () => {
-    if(window.StudioTheme) window.StudioTheme.apply();
+    if(window.StudioTheme) window.StudioTheme.apply(window.StudioTheme.get());
     if(window.StudioI18n) window.StudioI18n.apply();
     loadProviders();
     // 平台名输入时实时预览生成的 ID

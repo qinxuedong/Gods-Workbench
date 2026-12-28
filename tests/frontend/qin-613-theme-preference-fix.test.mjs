@@ -635,3 +635,25 @@ test('AC14: 默认启动页、恢复上次页面、任务中心自动刷新、�
   assert.match(settingsJsSource, /preferences\.default_page/, 'settings.js 必须保留 default_page 处理');
   assert.match(homeControllerJsSource, /getElementById\(['"]languageToggle['"]\)/, 'home-controller.js 必须保留 languageToggle 绑定');
 });
+
+test('StudioTheme.apply() 无参必须重应用当前主题，不得回落为亮色（API 设置 iframe 首屏主题回归）', () => {
+  const { mockWindow } = createMockEnvironment();
+  executeThemeJs(mockWindow);
+  const root = mockWindow.document.documentElement;
+  const StudioTheme = mockWindow.StudioTheme;
+
+  assert.equal(StudioTheme.get(), 'dark', '未设置时默认深色模式');
+  StudioTheme.apply();
+  assert.equal(root.getAttribute('data-theme'), 'dark', '无参 apply() 不得把默认深色翻成亮色');
+  assert.equal(root.classList.contains('studio-theme-dark'), true);
+  assert.equal(root.classList.contains('theme-light'), false);
+
+  StudioTheme.set('light');
+  StudioTheme.apply();
+  assert.equal(root.getAttribute('data-theme'), 'light', '无参 apply() 必须保持当前已选亮色');
+  StudioTheme.apply(undefined);
+  assert.equal(root.getAttribute('data-theme'), 'light', '非法主题值不得篡改当前已选主题');
+
+  StudioTheme.apply('dark');
+  assert.equal(root.getAttribute('data-theme'), 'dark', '显式传入合法主题仍按参数切换');
+});
