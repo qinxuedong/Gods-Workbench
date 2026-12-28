@@ -87,7 +87,7 @@ test('QIN-566 AC1/AC2: 资产页恢复旧版外壳左栏，创建入口回到左
 });
 
 test('AC2: 状态显示在固定顶栏并从嵌入资产管理器回写', () => {
-    const statusIndex = html.indexOf('ASSET VAULT');
+    const statusIndex = html.indexOf('data-gw-topbar-title>资产库');
     const statusNodeIndex = html.indexOf('id="assetVaultStatus"');
     const workspaceIndex = html.indexOf('class="asset-shell-workspace');
     assert.ok(statusIndex >= 0 && statusNodeIndex > statusIndex && statusNodeIndex < workspaceIndex);

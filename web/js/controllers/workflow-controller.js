@@ -4898,8 +4898,9 @@ function applyWorkflowProjectSelection(project) {
   // document.getElementById 全局查找。
   const title = document.getElementById("workshopProjectTitle");
   if (title) {
-    const label = project.name || project.id;
-    title.textContent = label ? `${label} · 影视工坊流水线` : "影视工坊流水线";
+    const rawLabel = String(project.name || project.id || "").trim();
+    const cleanLabel = rawLabel.replace(/^《+|》+$/g, "").trim();
+    title.textContent = cleanLabel ? `《${cleanLabel}》· 工作流` : "工作流";
   }
   renderProjectContextBadge();
 }

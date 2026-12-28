@@ -414,10 +414,24 @@ window.WorkbenchAssets = (() => {
       }));
     }
     if (!handled) {
-      // 外壳入口尚未加载时的兜底（保留旧行为，不破坏独立运行）。
+      // 外壳入口尚未加载时的双层兜底：
+      // 1) 真实/可挂载 DOM 仅写或保活 [data-gw-topbar-runner]，严禁直写 status.textContent 清空子节点；
+      // 2) 无 querySelector / 无 appendChild 的最小非 DOM stub 保留 status.textContent 兼容（c10-t3）。
       const runner = status.querySelector?.('[data-gw-topbar-runner]');
-      if (runner) runner.textContent = value;
-      else status.textContent = value;
+      if (runner) {
+        runner.textContent = value;
+      } else if (typeof status.appendChild === 'function' && typeof document?.createElement === 'function') {
+        const created = document.createElement('span');
+        if (created && typeof created.setAttribute === 'function') {
+          created.setAttribute('data-gw-topbar-runner', '');
+          created.textContent = value;
+          status.appendChild(created);
+        } else {
+          status.textContent = value;
+        }
+      } else {
+        status.textContent = value;
+      }
     }
   }
 
@@ -429,7 +443,31 @@ window.WorkbenchAssets = (() => {
     if (!marked) return;
     const kind = marked.getAttribute('data-gw-degradation') || 'not_integrated';
     const text = (marked.textContent || '').trim();
-    status.textContent = text;
+    const bus = window.GWTopbarStatus;
+    let handled = false;
+    if (!text && typeof bus?.clear === 'function') {
+      bus.clear();
+      handled = Boolean(bus.snapshot?.());
+    } else if (text && typeof bus?.announce === 'function') {
+      handled = Boolean(bus.announce(text, { phase: 'done', tone: 'warning' }));
+    }
+    if (!handled) {
+      const runner = status.querySelector?.('[data-gw-topbar-runner]');
+      if (runner) {
+        runner.textContent = text;
+      } else if (typeof status.appendChild === 'function' && typeof document?.createElement === 'function') {
+        const created = document.createElement('span');
+        if (created && typeof created.setAttribute === 'function') {
+          created.setAttribute('data-gw-topbar-runner', '');
+          created.textContent = text;
+          status.appendChild(created);
+        } else {
+          status.textContent = text;
+        }
+      } else {
+        status.textContent = text;
+      }
+    }
     status.title = text;
     status.setAttribute('data-gw-degradation', kind);
   }

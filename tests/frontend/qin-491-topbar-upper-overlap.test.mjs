@@ -44,7 +44,7 @@ const upperBlocks = blocksOf(css, '.topbar-master-deck .master-deck-upper');
 test('右端组留在自身行内，不再绝对定位脱离文档流', () => {
   const merged = upperRightBlocks.join('\n');
   assert.match(merged, /position:\s*static/, '右端组必须为 static，避免与中央状态位同位置叠层');
-  assert.match(merged, /margin-left:\s*auto/, '右端组须以行内自动边距贴右');
+  assert.doesNotMatch(merged, /margin-left:\s*auto/, '右端组不再靠 margin-left:auto 抢占居中槽空隙，由 justify-between 贴右');
   assert.match(merged, /flex:\s*0 0 auto/, '右端组不得被压缩，必达控件须完整可见');
   for (const block of upperRightBlocks) {
     assert.doesNotMatch(block, /position:\s*absolute/, '右端组任何规则都不得再使用绝对定位');
@@ -92,19 +92,34 @@ test('1451–1600px 先收起 RAM 装饰表，播控按键仍可见', () => {
   );
 });
 
-test('三页顶栏保留中央状态位与右端播控/时钟/排期组', () => {
-  for (const page of ['index.html', 'agents.html', 'settings.html']) {
+const ALL_TOPBAR_PAGES = [
+  'index.html',
+  'projects.html',
+  'production.html',
+  'agents.html',
+  'storyboard.html',
+  'assets.html',
+  'collab.html',
+  'workflow.html',
+  'settings.html',
+];
+
+test('全站 9 页顶栏统一接入四件套语义类并保留播控/时钟/排期组', () => {
+  for (const page of ALL_TOPBAR_PAGES) {
     const html = readPage(page);
-    assert.match(html, /master-deck-upper-right/, `${page} 须保留右端组语义类`);
+    assert.match(html, /master-deck-upper(?!-)/, `${page} 须包含 .master-deck-upper 外层上层机架`);
+    assert.match(html, /master-deck-upper-left/, `${page} 须包含 .master-deck-upper-left 左簇语义类`);
+    assert.match(html, /gw-topbar-msg-slot/, `${page} 须包含 .gw-topbar-msg-slot 中心信息槽`);
+    assert.match(html, /master-deck-upper-right/, `${page} 须包含 .master-deck-upper-right 右端组语义类`);
     assert.match(html, /id="masterDeckClock"/, `${page} 须保留顶栏时钟`);
     assert.match(html, /id="masterDeckDate"/, `${page} 须保留顶栏排期入口`);
     assert.match(html, /class="[^"]*hw-round-btn/, `${page} 须保留顶栏播控按键`);
   }
 });
 
-test('项目中心顶栏不引用该语义类，不受本次改动影响', () => {
+test('项目中心顶栏接入统一上层机架语义类', () => {
   const html = readPage('projects.html');
-  assert.doesNotMatch(html, /master-deck-upper-right/, '项目中心不应引用该语义类');
+  assert.match(html, /master-deck-upper-right/, '项目中心统一使用右端组语义类');
   assert.match(html, /topbar-master-deck/, '项目中心仍使用固定顶栏');
 });
 

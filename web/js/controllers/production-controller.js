@@ -304,7 +304,7 @@ window.WorkbenchProduction = (function () {
     resetReviewState('not_integrated', 'review_context');
 
     const title = document.getElementById('currentProjectDisplayTitle');
-    if (title) title.textContent = '项目数据未接入 · 剧集制片工坊';
+    if (title) title.textContent = '项目数据未接入 · 剧集制片';
 
     const contextBus = getProductionBusList();
     if (contextBus) contextBus.innerHTML = notIntegratedMarkup('项目制片数据未接入');
@@ -3665,8 +3665,8 @@ window.WorkbenchProduction = (function () {
 
       const title = document.getElementById('currentProjectDisplayTitle');
       if (title) {
-        const cleanName = state.projectName.replace(/^《|》$/g, '');
-        title.textContent = `《${cleanName}》· 剧集制片工坊`;
+        const cleanName = state.projectName.replace(/^《+|》+$/g, '').trim();
+        title.textContent = `《${cleanName}》· 剧集制片`;
       }
 
       updateNavLinks(state.projectId);
@@ -4313,8 +4313,8 @@ window.WorkbenchProduction = (function () {
       if (state.projectId) localStorage.setItem('workspace_project_id', state.projectId);
       const title = document.getElementById('currentProjectDisplayTitle');
       if (title) {
-        const cleanName = state.projectName.replace(/^《|》$/g, '');
-        title.textContent = `《${cleanName}》· 剧集制片工坊`;
+        const cleanName = state.projectName.replace(/^《+|》+$/g, '').trim();
+        title.textContent = `《${cleanName}》· 剧集制片`;
       }
       updateNavLinks(state.projectId);
     }
