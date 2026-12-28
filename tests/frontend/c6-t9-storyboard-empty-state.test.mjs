@@ -70,6 +70,7 @@ test('分镜控制器运行时在无真实数据时展示明确「未接入」�
     localStorage: { getItem: () => null, setItem: () => {} },
     document: doc,
     alert: msg => { alertMessage = msg; },
+    GWTopbarStatus: { announce: msg => { alertMessage = msg; }, snapshot: () => ({ phase: 'idle' }) },
     lucide: { createIcons: () => {} },
     URLSearchParams: globalThis.URLSearchParams
   };
