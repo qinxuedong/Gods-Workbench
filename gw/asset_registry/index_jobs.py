@@ -8571,6 +8571,8 @@ class IndexJobs:
                             expected_pairs <= indexed_vector_pairs.get(asset_id, set())
                         ):
                             vector_candidates[asset_id] = dict(asset)
+                        elif repo.is_vectorizable_image_asset(asset):
+                            vector_candidates[asset_id] = dict(asset)
                 return receipts[receipt_id]
             by_relpath = {}
             for item in valid_files:
@@ -8679,6 +8681,8 @@ class IndexJobs:
                                 )
                             ):
                                 vector_candidates[asset_id] = dict(existing)
+                            elif repo.is_vectorizable_image_asset(existing):
+                                vector_candidates[asset_id] = dict(existing)
                         continue
                     if update_only:
                         # QIN-652：富化批次只补齐已存在条目，不产生重复/新增记录。
@@ -8706,6 +8710,8 @@ class IndexJobs:
                         else None
                     )
                     if isinstance(record_segments, list) and record_segments:
+                        vector_candidates[asset_id] = dict(record)
+                    elif repo.is_vectorizable_image_asset(record):
                         vector_candidates[asset_id] = dict(record)
                     added += 1
                 if added or updated:
@@ -9034,6 +9040,8 @@ class IndexJobs:
                                 <= indexed_vector_pairs.get(asset_id, set())
                             )
                         ):
+                            vector_candidates[asset_id] = dict(existing)
+                        elif repo.is_vectorizable_image_asset(existing):
                             vector_candidates[asset_id] = dict(existing)
                     elif asset_id:
                         expected_pairs = {

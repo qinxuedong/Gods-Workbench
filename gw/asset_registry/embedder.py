@@ -18,18 +18,22 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import ipaddress
 import json
 import math
 import os
 import shutil
+import socket
 import sys
 import tempfile
+import threading
+import time
 import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from gw.core.sqlite_vec_engine import SQLiteVecEngine
 
@@ -56,6 +60,15 @@ ONNX_DOWNLOAD_FILES: tuple[tuple[str, str], ...] = (
     ("onnx/model_fp16.onnx", "model_fp16.onnx"),
 )
 ONNX_DOWNLOAD_CHUNK_BYTES = 512 * 1024
+ONNX_DOWNLOAD_DIR_NAME = ".onnx-download"
+ONNX_SESSION_OPTIMIZATION = "ORT_ENABLE_BASIC"
+ONNX_DOWNLOAD_MAX_REDIRECTS = 2
+ONNX_DOWNLOAD_USER_AGENT = "Gods-Workbench/1.0"
+ONNX_TRUSTED_REDIRECT_SUFFIXES = (
+    ".huggingface.co",
+    ".hf.co",
+    ".hf-mirror.com",
+)
 # QIN-716：图像/镜头帧批量推理配置。默认 8 张一批（GPU 显存安全且显著减少
 # 前向次数），可由构造参数或环境变量在 1..64 显式调优；1 等价于逐帧推理。
 EMBEDDING_BATCH_SIZE_ENV = "GW_EMBEDDING_BATCH_SIZE"
@@ -65,6 +78,35 @@ EMBEDDING_BATCH_SIZE_MAX = 64
 
 class EmbeddingUnavailableError(RuntimeError):
     """本地嵌入依赖或模型权重不可用。"""
+
+
+class ModelDownloadError(EmbeddingUnavailableError):
+    """模型下载受控错误；仅暴露固定错误码与脱敏中文消息。"""
+
+    def __init__(self, error_code: str, message: str | None = None) -> None:
+        self.error_code = error_code
+        self.public_message = message or _DOWNLOAD_ERROR_MESSAGES.get(
+            error_code, "模型权重下载失败"
+        )
+        super().__init__(self.public_message)
+
+
+class ModelDownloadCancelled(ModelDownloadError):
+    """下载任务被主动取消。"""
+
+    def __init__(self) -> None:
+        super().__init__("CANCELLED", "模型下载任务已取消")
+
+
+_DOWNLOAD_ERROR_MESSAGES = {
+    "INVALID_MIRROR": "模型下载镜像参数无效",
+    "MIRROR_UNREACHABLE": "无法连接模型下载源",
+    "HTTP_STATUS": "模型下载源返回异常响应",
+    "CHECKSUM_MISMATCH": "模型文件大小或内容校验失败",
+    "DISK_ERROR": "模型权重写入本地失败",
+    "REDIRECT_BLOCKED": "模型下载跳转目标不受信任",
+    "DOWNLOAD_FAILED": "模型权重下载失败",
+}
 
 
 class _EmbeddingBackend(Protocol):
@@ -353,16 +395,19 @@ def onnx_model_status(data_root: str | Path | None = None) -> dict[str, Any]:
     weights_cached = files is not None
     version = None
     precision = ONNX_MODEL_PRECISION
-    if weights_cached and model_dir is not None:
+    if weights_cached and model_dir is not None and files is not None:
+        try:
+            version = _onnx_model_version(model_dir, files)
+        except OSError:
+            version = None
         manifest_path = model_dir / "manifest.json"
         if manifest_path.is_file():
             try:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
                 if isinstance(manifest, dict):
-                    version = str(manifest.get("version") or "").strip() or None
                     precision = str(manifest.get("precision") or ONNX_MODEL_PRECISION)
             except (OSError, ValueError):
-                version = None
+                pass
     return {
         "dependencies_ready": not missing,
         "missing_dependencies": missing,
@@ -558,12 +603,11 @@ def _onnx_model_version(model_dir: Path, files: dict[str, Path]) -> str:
 
 
 class _OnnxChineseClipBackend:
-    """基于 ONNX Runtime 的轻量化 Chinese-CLIP FP16 推理后端。
+    """基于 ONNX Runtime 的轻量化 Chinese-CLIP FP16 纯 CPU 推理后端。
 
-    策略：
-    - 文本编码固定使用 CPUExecutionProvider（0 显存占用，10~30ms）；
-    - 图像批量编码优先使用 DirectML / CUDA（无 GPU 或失败自动回退 CPU），
-      支持在后台索引任务结束后显式 ``release_vision_session()`` 释放显存。
+    - 文本与图像编码统一使用 ``CPUExecutionProvider``（无 GPU EP 宣称）；
+    - 会话统一采用 ``ORT_ENABLE_BASIC``，规避官方 FP16 权重图融合崩溃；
+    - 支持在后台索引任务结束后显式 ``release_vision_session()`` 释放会话内存。
     """
 
     def __init__(
@@ -604,32 +648,19 @@ class _OnnxChineseClipBackend:
     def _create_session(self, path: Path, providers: list[str]) -> Any:
         opts = self.ort.SessionOptions()
         opts.graph_optimization_level = (
-            self.ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            self.ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
         )
         try:
             return self.ort.InferenceSession(
-                str(path), sess_options=opts, providers=providers
+                str(path),
+                sess_options=opts,
+                providers=["CPUExecutionProvider"],
             )
-        except Exception:
-            if providers != ["CPUExecutionProvider"]:
-                return self.ort.InferenceSession(
-                    str(path),
-                    sess_options=opts,
-                    providers=["CPUExecutionProvider"],
-                )
-            raise
+        except Exception as exc:
+            raise EmbeddingUnavailableError("ONNX_SESSION_INIT_FAILED") from exc
 
     def _vision_providers(self) -> list[str]:
-        if self.device_hint == "cpu":
-            return ["CPUExecutionProvider"]
-        available = list(self.ort.get_available_providers())
-        preferred: list[str] = []
-        if self.device_hint in (None, "auto", "dml") and "DmlExecutionProvider" in available:
-            preferred.append("DmlExecutionProvider")
-        if self.device_hint in (None, "auto", "cuda") and "CUDAExecutionProvider" in available:
-            preferred.append("CUDAExecutionProvider")
-        preferred.append("CPUExecutionProvider")
-        return preferred
+        return ["CPUExecutionProvider"]
 
     def _get_text_session(self) -> Any:
         if self._text_session is None:
@@ -657,20 +688,12 @@ class _OnnxChineseClipBackend:
                     else self.files["vision"]
                 )
                 self._vision_session = self._create_session(path, providers)
-            active = list(self._vision_session.get_providers())
-            self.device = (
-                "dml"
-                if "DmlExecutionProvider" in active
-                else "cuda"
-                if "CUDAExecutionProvider" in active
-                else "cpu"
-            )
+            self.device = "cpu"
         return self._vision_session
 
     def release_vision_session(self) -> None:
-        """释放视觉编码会话（后台批量建索引结束后回收显存/内存）。"""
-        if self._vision_session is not None and self._vision_session is not self._text_session:
-            self._vision_session = None
+        """释放视觉编码会话（后台批量建索引结束后回收会话内存）。"""
+        self._vision_session = None
 
     def close(self) -> None:
         self._vision_session = None
@@ -724,7 +747,12 @@ class _OnnxChineseClipBackend:
         out_name = self._pick_output_name(
             session, ("text_embeds", "text_features", "pooler_output", "text")
         )
-        outputs = session.run([out_name], feed)
+        try:
+            outputs = session.run([out_name], feed)
+        except EmbeddingUnavailableError:
+            raise
+        except Exception as exc:
+            raise EmbeddingUnavailableError("ONNX_INFERENCE_FAILED") from exc
         arr = self.np.asarray(outputs[0], dtype=self.np.float32)
         if arr.ndim == 3:
             arr = arr[:, 0, :]
@@ -763,9 +791,11 @@ class _OnnxChineseClipBackend:
                 feed[meta.name] = pixel_batch.astype(dtype, copy=False)
         try:
             outputs = session.run([out_name], feed)
+        except EmbeddingUnavailableError:
+            raise
         except Exception as exc:
             if not _is_out_of_memory_error(exc) or len(images) <= 1:
-                raise
+                raise EmbeddingUnavailableError("ONNX_INFERENCE_FAILED") from exc
             middle = len(images) // 2
             return self._run_vision_batch(
                 session, out_name, images[:middle]
@@ -776,26 +806,395 @@ class _OnnxChineseClipBackend:
         return arr.tolist()
 
 
+def resolve_onnx_model_target(data_root: str | Path | None = None) -> str | None:
+    """只读解析本地 ONNX 权重版本（仅读文件/清单，不创建推理会话）。"""
+    try:
+        model_dir = onnx_model_dir(data_root)
+        files = _resolve_onnx_model_files(model_dir)
+        if files is None:
+            return None
+        return _onnx_model_version(model_dir, files)
+    except (OSError, ValueError):
+        return None
+
+
+_ONNX_PROBE_LOCK = threading.Lock()
+_ONNX_PROBE_MEMORY: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+
+def _onnx_readiness_path(data_root: str | Path | None = None) -> Path:
+    return _model_cache_dir(data_root) / ONNX_DOWNLOAD_DIR_NAME / "readiness.json"
+
+
+def _probe_cache_key(
+    data_root: str | Path | None, version: str, ort_version: str
+) -> tuple[str, str, str]:
+    try:
+        root_key = str(_model_cache_dir(data_root))
+    except ValueError:
+        root_key = str(data_root)
+    return (root_key, str(version), str(ort_version))
+
+
+def reset_onnx_probe_cache(data_root: str | Path | None = None) -> None:
+    """清空内存与磁盘就绪探针缓存（模型目录切换/测试隔离时调用）。"""
+    with _ONNX_PROBE_LOCK:
+        if data_root is None:
+            _ONNX_PROBE_MEMORY.clear()
+        else:
+            try:
+                root_key = str(_model_cache_dir(data_root))
+            except ValueError:
+                root_key = str(data_root)
+            for key in list(_ONNX_PROBE_MEMORY):
+                if key[0] == root_key:
+                    _ONNX_PROBE_MEMORY.pop(key, None)
+    try:
+        path = _onnx_readiness_path(data_root)
+        if path.is_file():
+            path.unlink()
+    except (OSError, ValueError):
+        pass
+
+
+def _read_probe_cache(
+    data_root: str | Path | None, version: str, ort_version: str
+) -> dict[str, Any] | None:
+    key = _probe_cache_key(data_root, version, ort_version)
+    with _ONNX_PROBE_LOCK:
+        cached = _ONNX_PROBE_MEMORY.get(key)
+        if isinstance(cached, dict):
+            return dict(cached)
+    try:
+        path = _onnx_readiness_path(data_root)
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if (
+        payload.get("version") != version
+        or payload.get("ort_version") != ort_version
+        or payload.get("session_config") != ONNX_SESSION_OPTIMIZATION
+    ):
+        return None
+    result = {
+        "ok": bool(payload.get("ok")),
+        "error_code": payload.get("error_code"),
+        "version": version,
+        "ort_version": ort_version,
+        "backend": payload.get("backend") or ("onnx" if payload.get("ok") else "none"),
+        "device": payload.get("device") or ("cpu" if payload.get("ok") else None),
+        "session_config": ONNX_SESSION_OPTIMIZATION,
+        "checked_at": payload.get("checked_at"),
+    }
+    with _ONNX_PROBE_LOCK:
+        _ONNX_PROBE_MEMORY[key] = dict(result)
+    return result
+
+
+def _write_probe_cache(
+    data_root: str | Path | None,
+    version: str,
+    ort_version: str,
+    result: dict[str, Any],
+) -> None:
+    key = _probe_cache_key(data_root, version, ort_version)
+    with _ONNX_PROBE_LOCK:
+        _ONNX_PROBE_MEMORY[key] = dict(result)
+    try:
+        path = _onnx_readiness_path(data_root)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = path.with_name(f"{path.name}.tmp")
+        tmp_path.write_text(
+            json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        os.replace(tmp_path, path)
+    except (OSError, ValueError):
+        pass
+
+
+def probe_onnx_runtime(
+    data_root: str | Path | None = None, *, use_cache: bool = True
+) -> dict[str, Any]:
+    """真实 CPU 会话/最小推理探针：权重缓存存在不等于可推理。
+
+    缓存键为 ``model_version + onnxruntime 版本 + 会话优化配置``，结果写入
+    ``<data_root>/models/embeddings/.onnx-download/readiness.json``。
+    """
+    result: dict[str, Any] = {
+        "ok": False,
+        "error_code": None,
+        "version": None,
+        "ort_version": None,
+        "backend": "none",
+        "device": None,
+        "session_config": ONNX_SESSION_OPTIMIZATION,
+        "checked_at": None,
+    }
+    try:
+        model_dir = onnx_model_dir(data_root)
+        files = _resolve_onnx_model_files(model_dir)
+    except (OSError, ValueError):
+        model_dir = None
+        files = None
+    for name in ("onnxruntime", "numpy"):
+        try:
+            available = importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError):
+            available = False
+        if not available:
+            result["error_code"] = "ONNX_DEPS_MISSING"
+            return result
+    if files is None or model_dir is None:
+        result["error_code"] = "WEIGHTS_NOT_CACHED"
+        return result
+    try:
+        version = _onnx_model_version(model_dir, files)
+    except OSError:
+        result["error_code"] = "WEIGHTS_UNREADABLE"
+        return result
+    result["version"] = version
+    try:
+        import numpy as np
+        import onnxruntime as ort
+    except Exception:
+        result["error_code"] = "ONNX_DEPS_MISSING"
+        return result
+    ort_version = str(getattr(ort, "__version__", "unknown"))
+    result["ort_version"] = ort_version
+    if use_cache:
+        cached = _read_probe_cache(data_root, version, ort_version)
+        if cached is not None:
+            return cached
+    backend = None
+    try:
+        backend = _OnnxChineseClipBackend(
+            model_dir=model_dir,
+            files=files,
+            device="cpu",
+            ort=ort,
+            np=np,
+        )
+        probe_vector = backend.encode_text("[CLS] 探针")
+        if len(probe_vector) != MODEL_SPECS[DEFAULT_MODEL_ID]:
+            raise RuntimeError("unexpected probe vector dimension")
+        result.update(ok=True, error_code=None, backend="onnx", device="cpu")
+    except Exception:
+        result.update(
+            ok=False,
+            error_code="ONNX_PROBE_FAILED",
+            backend="none",
+            device=None,
+        )
+    finally:
+        if backend is not None:
+            try:
+                backend.close()
+            except Exception:
+                pass
+    result["checked_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    _write_probe_cache(data_root, version, ort_version, result)
+    return result
+
+
+def _is_blocked_ip(ip: Any) -> bool:
+    # 198.18.0.0/15 为透明代理/fake-IP 常用基准网段（本地网络栈），不作为内网拦截。
+    if getattr(ip, "version", None) == 4:
+        try:
+            if ip in ipaddress.ip_network("198.18.0.0/15"):
+                return False
+        except ValueError:
+            pass
+    return bool(
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def _is_blocked_download_host(host: str) -> bool:
+    clean = str(host or "").strip("[]").lower()
+    if not clean:
+        return True
+    if (
+        clean == "localhost"
+        or clean.endswith(".localhost")
+        or clean.endswith(".local")
+        or clean.endswith(".internal")
+        or clean == "metadata.google.internal"
+    ):
+        return True
+    try:
+        literal = ipaddress.ip_address(clean)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        return _is_blocked_ip(literal)
+    try:
+        infos = socket.getaddrinfo(clean, 443)
+    except OSError:
+        return False
+    for info in infos:
+        address = info[4][0] if len(info) > 4 and info[4] else None
+        if not address:
+            continue
+        try:
+            if _is_blocked_ip(ipaddress.ip_address(str(address).split("%")[0])):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def _validate_download_endpoint(endpoint: str) -> str:
+    clean = str(endpoint or "").strip()
+    parsed = urlparse(clean)
+    if parsed.scheme != "https":
+        raise ValueError("HF_ENDPOINT 必须是 https 地址")
+    if not parsed.netloc or not parsed.hostname:
+        raise ValueError("HF_ENDPOINT 缺少有效主机")
+    if parsed.username or parsed.password:
+        raise ValueError("HF_ENDPOINT 不得包含凭据")
+    if parsed.query or parsed.fragment:
+        raise ValueError("HF_ENDPOINT 不得包含查询串或片段")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("HF_ENDPOINT 端口无效") from exc
+    if port not in (None, 443):
+        raise ValueError("HF_ENDPOINT 仅允许默认端口或 443")
+    if _is_blocked_download_host(parsed.hostname):
+        raise ValueError("HF_ENDPOINT 不得指向回环、内网或保留地址")
+    raw_path = parsed.path or ""
+    if ".." in raw_path.split("/") or "//" in raw_path:
+        raise ValueError("HF_ENDPOINT 路径非法")
+    if raw_path and not raw_path.startswith("/"):
+        raise ValueError("HF_ENDPOINT 路径非法")
+    return clean.rstrip("/")
+
+
 def _resolve_onnx_download_bases(mirror: str = "auto") -> list[str]:
     clean = str(mirror or "auto").strip()
     if clean in ONNX_MIRROR_ENDPOINTS:
         return [ONNX_MIRROR_ENDPOINTS[clean]]
-    if clean == "auto":
-        bases: list[str] = []
-        env_endpoint = os.environ.get("HF_ENDPOINT", "").strip().rstrip("/")
-        if env_endpoint:
-            parsed = urlparse(env_endpoint)
-            if parsed.scheme == "https" and parsed.netloc:
-                bases.append(env_endpoint)
-        for key in ("hf-mirror", "huggingface"):
-            url = ONNX_MIRROR_ENDPOINTS[key]
-            if url not in bases:
-                bases.append(url)
-        return bases
-    parsed = urlparse(clean)
-    if parsed.scheme != "https" or not parsed.netloc:
-        raise ValueError("模型下载镜像地址必须是有效的 https URL 或 auto/hf-mirror/huggingface")
-    return [clean.rstrip("/")]
+    if clean != "auto":
+        raise ValueError(
+            "模型下载镜像仅支持 auto、hf-mirror 或 huggingface 受控预设"
+        )
+    bases: list[str] = []
+    env_endpoint = os.environ.get("HF_ENDPOINT", "").strip()
+    if env_endpoint:
+        try:
+            bases.append(_validate_download_endpoint(env_endpoint))
+        except ValueError:
+            pass
+    for key in ("hf-mirror", "huggingface"):
+        url = ONNX_MIRROR_ENDPOINTS[key]
+        if url not in bases:
+            bases.append(url)
+    return bases
+
+
+def _trusted_redirect_hosts(base_url: str) -> set[str]:
+    parsed = urlparse(base_url)
+    hosts = {
+        str(parsed.hostname or "").lower(),
+        "huggingface.co",
+        "hf.co",
+        "hf-mirror.com",
+    }
+    return {host for host in hosts if host}
+
+
+def _is_allowed_redirect_url(location: str, allowed_hosts: set[str]) -> bool:
+    parsed = urlparse(location)
+    if parsed.scheme != "https" or parsed.username or parsed.password:
+        return False
+    host = str(parsed.hostname or "").lower()
+    if not host or _is_blocked_download_host(host):
+        return False
+    if host in allowed_hosts:
+        return True
+    return any(
+        host.endswith(suffix) or host == suffix.lstrip(".")
+        for suffix in ONNX_TRUSTED_REDIRECT_SUFFIXES
+    )
+
+
+def _head_with_redirects(
+    client: Any, url: str, *, allowed_hosts: set[str]
+) -> Any:
+    current = url
+    hops = 0
+    while True:
+        if callable(getattr(client, "head", None)):
+            resp = client.head(
+                current, headers={"User-Agent": ONNX_DOWNLOAD_USER_AGENT}
+            )
+        else:
+            resp = client.request(
+                "HEAD",
+                current,
+                headers={"User-Agent": ONNX_DOWNLOAD_USER_AGENT},
+            )
+        status = int(getattr(resp, "status_code", 0) or 0)
+        if status in (301, 302, 303, 307, 308):
+            headers = getattr(resp, "headers", {}) or {}
+            location = headers.get("location")
+            if not location or hops >= ONNX_DOWNLOAD_MAX_REDIRECTS:
+                raise ModelDownloadError("REDIRECT_BLOCKED")
+            target = urljoin(current, str(location))
+            if not _is_allowed_redirect_url(target, allowed_hosts):
+                raise ModelDownloadError("REDIRECT_BLOCKED")
+            current = target
+            hops += 1
+            continue
+        return resp
+
+
+def _open_stream_with_redirects(
+    client: Any, url: str, *, allowed_hosts: set[str]
+) -> tuple[Any, Any]:
+    current = url
+    hops = 0
+    while True:
+        cm = client.stream(
+            "GET", current, headers={"User-Agent": ONNX_DOWNLOAD_USER_AGENT}
+        )
+        resp = cm.__enter__()
+        status = int(getattr(resp, "status_code", 0) or 0)
+        if status in (301, 302, 303, 307, 308):
+            headers = getattr(resp, "headers", {}) or {}
+            location = headers.get("location")
+            try:
+                if not location or hops >= ONNX_DOWNLOAD_MAX_REDIRECTS:
+                    raise ModelDownloadError("REDIRECT_BLOCKED")
+                target = urljoin(current, str(location))
+                if not _is_allowed_redirect_url(target, allowed_hosts):
+                    raise ModelDownloadError("REDIRECT_BLOCKED")
+            except Exception:
+                cm.__exit__(None, None, None)
+                raise
+            cm.__exit__(None, None, None)
+            current = target
+            hops += 1
+            continue
+        return cm, resp
+
+
+def _map_download_error(exc: BaseException) -> ModelDownloadError:
+    if isinstance(exc, ModelDownloadError):
+        return exc
+    if isinstance(exc, OSError):
+        return ModelDownloadError("DISK_ERROR")
+    name = type(exc).__name__.lower()
+    if "http" in name or "connect" in name or "timeout" in name:
+        return ModelDownloadError("MIRROR_UNREACHABLE")
+    return ModelDownloadError("DOWNLOAD_FAILED")
 
 
 def download_onnx_model_weights(
@@ -808,54 +1207,101 @@ def download_onnx_model_weights(
     cancel_check: Callable[[], None] | None = None,
     http_client: Any = None,
 ) -> dict[str, Any]:
-    """使用 httpx 流式下载 FP16 ONNX Chinese-CLIP 权重至 data 根，原子切换目录。"""
+    """使用 httpx 流式下载 FP16 ONNX Chinese-CLIP 权重至 data 根，原子切换目录。
+
+    安全边界：仅允许受控镜像预设；先 HEAD 预取真实总字节；禁用自动跳转并在
+    受控同源/官方 CDN 上最多手动跟随 2 跳；错误统一脱敏为固定错误码。
+    """
     import httpx
 
     bases = _resolve_onnx_download_bases(mirror)
     cache_root = _model_cache_dir(data_root)
     cache_root.mkdir(parents=True, exist_ok=True)
     target = onnx_model_dir(data_root)
-    last_error: Exception | None = None
+    last_error: ModelDownloadError | None = None
 
     for base_url in bases:
+        allowed_hosts = _trusted_redirect_hosts(base_url)
         with tempfile.TemporaryDirectory(prefix=".onnx-dl-", dir=cache_root) as temp:
             staging = Path(temp) / ONNX_MODEL_DIR_NAME
             staging.mkdir(parents=True, exist_ok=True)
             manifest_files: dict[str, dict[str, Any]] = {}
             downloaded_total = 0
-            known_total = 0
             own_client = http_client is None
             client = (
-                httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0, read=120.0))
+                httpx.Client(
+                    follow_redirects=False,
+                    timeout=httpx.Timeout(30.0, read=120.0),
+                )
                 if own_client
                 else http_client
             )
             try:
-                for index, (remote_rel, local_name) in enumerate(ONNX_DOWNLOAD_FILES):
+                file_totals: list[int | None] = []
+                for remote_rel, _local_name in ONNX_DOWNLOAD_FILES:
+                    if cancel_check is not None:
+                        cancel_check()
+                    url = f"{base_url}/{repo_id}/resolve/{revision}/{remote_rel}"
+                    resp = _head_with_redirects(
+                        client, url, allowed_hosts=allowed_hosts
+                    )
+                    status = int(getattr(resp, "status_code", 0) or 0)
+                    if status != 200:
+                        raise ModelDownloadError("HTTP_STATUS")
+                    headers = getattr(resp, "headers", {}) or {}
+                    content_len = headers.get("content-length")
+                    if (
+                        content_len
+                        and str(content_len).isdigit()
+                        and int(content_len) > 0
+                    ):
+                        file_totals.append(int(content_len))
+                    else:
+                        file_totals.append(None)
+                total_bytes = (
+                    sum(int(value) for value in file_totals)
+                    if all(value is not None for value in file_totals)
+                    else None
+                )
+                for index, (remote_rel, local_name) in enumerate(
+                    ONNX_DOWNLOAD_FILES
+                ):
                     if cancel_check is not None:
                         cancel_check()
                     url = f"{base_url}/{repo_id}/resolve/{revision}/{remote_rel}"
                     dest = staging / local_name
                     digest = hashlib.sha256()
                     file_bytes = 0
-                    with client.stream(
-                        "GET", url, headers={"User-Agent": "Gods-Workbench/1.0"}
-                    ) as resp:
-                        if resp.status_code != 200:
-                            raise EmbeddingUnavailableError(
-                                f"下载 {remote_rel} 失败（HTTP {resp.status_code}）"
-                            )
-                        content_len = resp.headers.get("content-length")
-                        file_total = int(content_len) if content_len and content_len.isdigit() else 0
-                        if file_total > 0:
-                            known_total += file_total
-                        with dest.open("wb") as out:
+                    cm, resp = _open_stream_with_redirects(
+                        client, url, allowed_hosts=allowed_hosts
+                    )
+                    try:
+                        status = int(getattr(resp, "status_code", 0) or 0)
+                        if status != 200:
+                            raise ModelDownloadError("HTTP_STATUS")
+                        headers = getattr(resp, "headers", {}) or {}
+                        resp_len = headers.get("content-length")
+                        expected_file = (
+                            int(resp_len)
+                            if resp_len
+                            and str(resp_len).isdigit()
+                            and int(resp_len) > 0
+                            else file_totals[index]
+                        )
+                        try:
+                            out = dest.open("wb")
+                        except OSError as exc:
+                            raise ModelDownloadError("DISK_ERROR") from exc
+                        try:
                             for chunk in resp.iter_bytes(ONNX_DOWNLOAD_CHUNK_BYTES):
                                 if cancel_check is not None:
                                     cancel_check()
                                 if not chunk:
                                     continue
-                                out.write(chunk)
+                                try:
+                                    out.write(chunk)
+                                except OSError as exc:
+                                    raise ModelDownloadError("DISK_ERROR") from exc
                                 digest.update(chunk)
                                 file_bytes += len(chunk)
                                 downloaded_total += len(chunk)
@@ -866,12 +1312,18 @@ def download_onnx_model_weights(
                                             "file_index": index + 1,
                                             "file_count": len(ONNX_DOWNLOAD_FILES),
                                             "downloaded_bytes": downloaded_total,
-                                            "total_bytes": known_total or None,
+                                            "total_bytes": total_bytes,
                                             "mirror": base_url,
                                         }
                                     )
+                        finally:
+                            out.close()
+                    finally:
+                        cm.__exit__(None, None, None)
                     if file_bytes <= 0:
-                        raise EmbeddingUnavailableError(f"下载文件为空: {remote_rel}")
+                        raise ModelDownloadError("CHECKSUM_MISMATCH")
+                    if expected_file is not None and file_bytes != expected_file:
+                        raise ModelDownloadError("CHECKSUM_MISMATCH")
                     manifest_files[local_name] = {
                         "remote_path": remote_rel,
                         "size_bytes": file_bytes,
@@ -893,21 +1345,32 @@ def download_onnx_model_weights(
                     "mirror": base_url,
                     "files": manifest_files,
                 }
-                (staging / "manifest.json").write_text(
-                    json.dumps(manifest, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
-                backup = Path(temp) / "previous"
-                if target.exists():
-                    target.rename(backup)
                 try:
-                    staging.rename(target)
-                except OSError:
+                    (staging / "manifest.json").write_text(
+                        json.dumps(manifest, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                except OSError as exc:
+                    raise ModelDownloadError("DISK_ERROR") from exc
+                backup = Path(temp) / "previous"
+                try:
+                    if target.exists():
+                        target.rename(backup)
+                    try:
+                        staging.rename(target)
+                    except OSError as exc:
+                        if backup.exists() and not target.exists():
+                            backup.rename(target)
+                        raise ModelDownloadError("DISK_ERROR") from exc
+                    if backup.exists():
+                        shutil.rmtree(backup, ignore_errors=True)
+                except ModelDownloadError:
+                    raise
+                except OSError as exc:
                     if backup.exists() and not target.exists():
                         backup.rename(target)
-                    raise
-                if backup.exists():
-                    shutil.rmtree(backup, ignore_errors=True)
+                    raise ModelDownloadError("DISK_ERROR") from exc
+                reset_onnx_probe_cache(data_root)
                 return {
                     "model_id": DEFAULT_MODEL_ID,
                     "source_repo": repo_id,
@@ -915,18 +1378,18 @@ def download_onnx_model_weights(
                     "version": version,
                     "mirror": base_url,
                     "downloaded_bytes": downloaded_total,
-                    "path": str(target),
+                    "total_bytes": total_bytes,
                 }
+            except ModelDownloadCancelled:
+                raise
             except Exception as exc:
-                last_error = exc
+                last_error = _map_download_error(exc)
                 if mirror != "auto":
                     break
             finally:
                 if own_client:
                     client.close()
-    raise EmbeddingUnavailableError(
-        f"FP16 ONNX 模型权重下载失败：{last_error}"
-    ) from last_error
+    raise last_error or ModelDownloadError("DOWNLOAD_FAILED")
 
 
 def download_model_weights(
@@ -995,8 +1458,18 @@ class LocalMultimodalEmbedder:
         self._data_root = data_root
         self._backend = backend
         self.batch_size = batch_size
+        self.resolved_dimensions = self.dimensions
+        self.resolved_model_version = revision
+        if model_id == DEFAULT_MODEL_ID:
+            resolved_target = resolve_onnx_model_target(data_root)
+            if resolved_target:
+                self.resolved_model_version = resolved_target
         if backend is not None and backend.model_version:
             self.model_version = backend.model_version
+            self.resolved_model_version = backend.model_version
+            backend_dims = getattr(backend, "dimensions", None)
+            if isinstance(backend_dims, int) and backend_dims > 0:
+                self.resolved_dimensions = backend_dims
 
     def _load_onnx_backend(self) -> _EmbeddingBackend | None:
         if self.model_id != DEFAULT_MODEL_ID:
@@ -1018,12 +1491,14 @@ class LocalMultimodalEmbedder:
         backend = _OnnxChineseClipBackend(
             model_dir=model_dir,
             files=files,
-            device=self.device,
+            device="cpu",
             ort=ort,
             np=np,
         )
         self.model_version = backend.model_version
-        self.device = backend.device
+        self.resolved_model_version = backend.model_version
+        self.resolved_dimensions = self.dimensions
+        self.device = "cpu"
         return backend
 
     def _load_backend(self) -> _EmbeddingBackend:
@@ -1076,10 +1551,11 @@ class LocalMultimodalEmbedder:
         if self._backend is None:
             self._backend = self._load_backend()
             self.model_version = self._backend.model_version
+            self.resolved_model_version = self._backend.model_version
         return self._backend
 
     def release_vision_session(self) -> None:
-        """释放后台批量图像编码使用的临时视觉会话（如 GPU 显存）。"""
+        """释放后台批量图像编码使用的视觉会话资源。"""
         releaser = getattr(self._backend, "release_vision_session", None)
         if callable(releaser):
             releaser()
@@ -1134,7 +1610,23 @@ class LocalMultimodalEmbedder:
         content: str,
         image: Any | None = None,
     ) -> bool:
-        """写入 FTS 文档和本地向量；嵌入缺失时只写 FTS5。"""
+        """写入 FTS 文档和本地向量；嵌入缺失时只写 FTS5。
+
+        图片自有向量槽受保护：普通文档写入只刷新 FTS 文本，不覆盖画面向量，
+        也不在单条文档写入内部触发全表清空的版本迁移。
+        """
+        if image is None:
+            checker = getattr(engine, "is_image_owned_slot", None)
+            if callable(checker):
+                try:
+                    if checker(asset_id):
+                        return engine.upsert_document(
+                            asset_id=asset_id,
+                            title=title,
+                            content=content,
+                        )
+                except Exception:
+                    pass
         try:
             embedding = (
                 self.encode_image(image)
@@ -1147,11 +1639,21 @@ class LocalMultimodalEmbedder:
                 title=title,
                 content=content,
             )
-        engine.switch_embedding_model(
-            model_id=self.model_id,
-            model_version=self.model_version,
-            dimensions=self.dimensions,
+        target_version = self.resolved_model_version or self.model_version
+        metadata_reader = getattr(engine, "index_metadata", None)
+        metadata = metadata_reader() if callable(metadata_reader) else None
+        metadata_matches = (
+            metadata is not None
+            and metadata.model_id == self.model_id
+            and metadata.model_version == target_version
+            and int(getattr(metadata, "dimensions", 0) or 0) == self.dimensions
         )
+        if not metadata_matches:
+            engine.switch_embedding_model(
+                model_id=self.model_id,
+                model_version=target_version,
+                dimensions=self.dimensions,
+            )
         return engine.upsert_document(
             asset_id=asset_id,
             title=title,

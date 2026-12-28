@@ -1513,8 +1513,12 @@ def set_shot_vector_enabled(enabled: bool) -> bool:
 
 
 def shot_vector_model_status() -> Dict[str, Any]:
-    """检测本地轻量 ONNX（FP16）或可选 PyTorch 嵌入依赖与 data 根权重缓存。"""
-    from gw.asset_registry.embedder import DEFAULT_MODEL_ID, onnx_model_status
+    """检测本地轻量 ONNX（FP16）或可选 PyTorch 嵌入依赖、权重缓存与真实探针状态。"""
+    from gw.asset_registry.embedder import (
+        DEFAULT_MODEL_ID,
+        onnx_model_status,
+        probe_onnx_runtime,
+    )
 
     onnx_missing = []
     for name in ("onnxruntime", "numpy"):
@@ -1527,7 +1531,18 @@ def shot_vector_model_status() -> Dict[str, Any]:
     onnx_info = onnx_model_status(storage.data_root())
     onnx_deps_ready = not onnx_missing
     onnx_cached = bool(onnx_info.get("weights_cached"))
-    onnx_ready = onnx_deps_ready and onnx_cached
+    probe = (
+        probe_onnx_runtime(storage.data_root())
+        if onnx_deps_ready and onnx_cached
+        else None
+    )
+    probe_ok = bool(probe and probe.get("ok"))
+    onnx_ready = onnx_deps_ready and onnx_cached and probe_ok
+    onnx_error_code = (
+        probe.get("error_code") if isinstance(probe, dict) else None
+    )
+    if onnx_deps_ready and onnx_cached and onnx_error_code is None and not probe_ok:
+        onnx_error_code = "ONNX_PROBE_FAILED"
 
     torch_dependencies = ("torch", "transformers", "huggingface_hub")
     torch_missing = []
@@ -1571,6 +1586,7 @@ def shot_vector_model_status() -> Dict[str, Any]:
     weights_cached = onnx_cached or torch_cached
     ready = onnx_ready or torch_ready
     runtime_backend = "onnx" if onnx_ready else "torch" if torch_ready else "none"
+    device = "cpu" if onnx_ready else ("cpu" if torch_ready else None)
     missing_dependencies = [] if dependencies_ready else torch_missing
     return {
         "model_id": DEFAULT_MODEL_ID,
@@ -1579,10 +1595,12 @@ def shot_vector_model_status() -> Dict[str, Any]:
         "weights_cached": weights_cached,
         "ready": ready,
         "runtime_backend": runtime_backend,
+        "device": device,
         "onnx_dependencies_ready": onnx_deps_ready,
         "onnx_missing_dependencies": onnx_missing,
         "onnx_weights_cached": onnx_cached,
         "onnx_ready": onnx_ready,
+        "onnx_error_code": onnx_error_code,
         "model_precision": onnx_info.get("precision") if onnx_cached else None,
         "model_version": onnx_info.get("version") if onnx_cached else None,
     }
@@ -1614,25 +1632,106 @@ def _asset_local_video_path(asset: Dict[str, Any]) -> Optional[Path]:
     return None
 
 
+class EmbeddingModelChangedMidBatchError(RuntimeError):
+    """向量批次执行期间检测到模型版本变化，必须中止且不得清表。"""
+
+
 def _shot_embedding_model_compatible(
     metadata: Any,
     *,
     model_id: str | None = None,
     model_version: str | None = None,
+    dimensions: int | None = None,
 ) -> bool:
-    """判断已有镜头向量索引元数据是否与当前目标模型兼容。"""
-    if metadata is None or metadata.model_id is None:
+    """判断已有镜头/图片向量索引元数据是否与当前目标模型兼容。
+
+    - 旧 PyTorch 路径 ``model_version="main"`` 保留通配语义；
+    - ONNX 等真实版本按严格相等比较（缺失版本视为不兼容）。
+    """
+    if metadata is None:
         return True
-    if model_id is not None and metadata.model_id != model_id:
-        return False
-    if (
-        model_version is not None
-        and model_version != "main"
-        and metadata.model_version is not None
-        and metadata.model_version != model_version
-    ):
-        return False
+    if model_id is not None:
+        current_model_id = getattr(metadata, "model_id", None)
+        if current_model_id is not None and current_model_id != model_id:
+            return False
+        if current_model_id is None and model_version not in (None, "main"):
+            return False
+    if dimensions is not None:
+        try:
+            if int(getattr(metadata, "dimensions", 0) or 0) != int(dimensions):
+                return False
+        except (TypeError, ValueError):
+            return False
+    if model_version is not None:
+        if model_version == "main":
+            return True
+        current_version = getattr(metadata, "model_version", None)
+        if current_version is None:
+            return False
+        return str(current_version) == str(model_version)
     return True
+
+
+def _resolve_encoder_target(
+    embedder: Any = None, *, model_id: str | None = None
+) -> tuple[str, str | None, int]:
+    """解析编码器的真实目标模型 id/版本/维度（不触发后端加载）。"""
+    from gw.asset_registry.embedder import DEFAULT_MODEL_ID, MODEL_SPECS
+
+    target_model_id = (
+        getattr(embedder, "model_id", None) or model_id or DEFAULT_MODEL_ID
+    )
+    version = getattr(embedder, "resolved_model_version", None)
+    if not version:
+        version = getattr(embedder, "model_version", None)
+    dims = getattr(embedder, "resolved_dimensions", None)
+    if not isinstance(dims, int) or dims <= 0:
+        dims = getattr(embedder, "dimensions", None)
+    if not isinstance(dims, int) or dims <= 0:
+        dims = MODEL_SPECS.get(target_model_id, 512)
+    return str(target_model_id), (str(version) if version else None), int(dims)
+
+
+def prepare_embedding_model(
+    engine: Any,
+    *,
+    model_id: str,
+    model_version: str,
+    dimensions: int,
+    quantization: str = "float32",
+    verify: Any = None,
+) -> str:
+    """批首统一模型准备入口：返回 unchanged / migrated / unavailable。
+
+    在任何 covered/skipped/复用/写入前完成校验；需要迁移时先通过 ``verify``
+    验证至少一次真实编码成功，随后由 ``switch_embedding_model`` 单事务原子迁移。
+    验证失败时不清表，返回 ``unavailable``。
+    """
+    metadata_reader = getattr(engine, "index_metadata", None)
+    metadata = metadata_reader() if callable(metadata_reader) else None
+    stored_quantization = (
+        str(metadata.quantization or "float32") if metadata is not None else None
+    )
+    if (
+        metadata is not None
+        and metadata.model_id == model_id
+        and metadata.model_version == model_version
+        and int(getattr(metadata, "dimensions", 0) or 0) == int(dimensions)
+        and stored_quantization == quantization
+    ):
+        return "unchanged"
+    if verify is not None:
+        try:
+            verify()
+        except Exception:
+            return "unavailable"
+    engine.switch_embedding_model(
+        model_id=model_id,
+        model_version=model_version,
+        dimensions=dimensions,
+        quantization=quantization,
+    )
+    return "migrated"
 
 
 def _covered_shot_hashes(
@@ -1641,6 +1740,7 @@ def _covered_shot_hashes(
     *,
     model_id: str | None = None,
     model_version: str | None = None,
+    dimensions: int | None = None,
 ) -> set[tuple[int, str]]:
     """返回指定资产在 SQLite 中已拥有匹配模型向量的 (shot_index, content_hash) 集合。"""
     db = getattr(engine, "_db", None)
@@ -1651,7 +1751,10 @@ def _covered_shot_hashes(
     if callable(index_meta_fn):
         metadata = index_meta_fn()
         if not _shot_embedding_model_compatible(
-            metadata, model_id=model_id, model_version=model_version
+            metadata,
+            model_id=model_id,
+            model_version=model_version,
+            dimensions=dimensions,
         ):
             return set()
     try:
@@ -1678,6 +1781,7 @@ def _reuse_shot_embeddings_by_content_hash(
     *,
     model_id: str | None = None,
     model_version: str | None = None,
+    dimensions: int | None = None,
 ) -> tuple[List[Dict[str, Any]], int, int]:
     """QIN-721：按镜头内容哈希复刻其他资产既有向量，零抽帧零编码。
 
@@ -1701,7 +1805,10 @@ def _reuse_shot_embeddings_by_content_hash(
     if metadata is None or getattr(metadata, "model_id", None) is None:
         return pending_rows, 0, 0
     if not _shot_embedding_model_compatible(
-        metadata, model_id=model_id, model_version=model_version
+        metadata,
+        model_id=model_id,
+        model_version=model_version,
+        dimensions=dimensions,
     ):
         return pending_rows, 0, 0
     dimensions = int(getattr(metadata, "dimensions", 0) or 0)
@@ -1883,20 +1990,24 @@ def refresh_asset_shot_vectors(
 
     from gw.asset_registry.embedder import (
         DEFAULT_MODEL_ID,
-        MODEL_SPECS,
         LocalMultimodalEmbedder,
         resolve_image_batch_size,
     )
 
     asset_id = str(asset.get("asset_id") or asset.get("id") or "")
     rows, _skipped = _asset_shot_rows(asset)
-    target_model_id = getattr(embedder, "model_id", None) or DEFAULT_MODEL_ID
-    target_model_version = getattr(embedder, "model_version", None)
+    resolver = embedder or LocalMultimodalEmbedder(
+        DEFAULT_MODEL_ID, data_root=storage.data_root()
+    )
+    target_model_id, target_model_version, target_dimensions = _resolve_encoder_target(
+        resolver
+    )
     covered = _covered_shot_hashes(
         engine,
         asset_id,
         model_id=target_model_id,
         model_version=target_model_version,
+        dimensions=target_dimensions,
     )
     pending_rows = [
         row for row in rows if (row["shot_index"], row["content_hash"]) not in covered
@@ -1912,6 +2023,7 @@ def refresh_asset_shot_vectors(
             pending_rows,
             model_id=target_model_id,
             model_version=target_model_version,
+            dimensions=target_dimensions,
         )
     )
     if not pending_rows:
@@ -1927,11 +2039,9 @@ def refresh_asset_shot_vectors(
 
     from PIL import Image
 
-    encoder = embedder or LocalMultimodalEmbedder(
-        DEFAULT_MODEL_ID, data_root=storage.data_root()
-    )
+    encoder = embedder or resolver
     result = {"shots": reused_shots, "frames": reused_frames, "failed": 0}
-    model_switched = False
+    model_prepared = False
     # QIN-716：镜头帧先按窗口缓冲、再批量编码（同尺寸分组在 embedder 内完成），
     # 批量不可用或失败时逐帧回退，保持单帧失败隔离与既有输出语义。
     batch_encoder = getattr(encoder, "encode_images", None)
@@ -1939,8 +2049,32 @@ def refresh_asset_shot_vectors(
     pending: list[dict[str, Any]] = []
     buffered_frames = 0
 
+    def ensure_model_metadata() -> None:
+        nonlocal model_prepared
+        metadata_reader = getattr(engine, "index_metadata", None)
+        current_meta = metadata_reader() if callable(metadata_reader) else None
+        if model_prepared:
+            if (
+                current_meta is not None
+                and target_model_version is not None
+                and str(current_meta.model_version or "") != str(target_model_version)
+            ):
+                raise EmbeddingModelChangedMidBatchError(
+                    "模型版本在批次中途发生变化"
+                )
+            return
+        switch_version = target_model_version or getattr(
+            encoder, "model_version", None
+        )
+        engine.switch_embedding_model(
+            model_id=target_model_id,
+            model_version=str(switch_version),
+            dimensions=target_dimensions,
+        )
+        model_prepared = True
+
     def flush_pending() -> None:
-        nonlocal model_switched, buffered_frames
+        nonlocal buffered_frames
         if not pending:
             return
         frames = [
@@ -1981,13 +2115,7 @@ def refresh_asset_shot_vectors(
                     if embedding is None:
                         result["failed"] += 1
                         continue
-                    if not model_switched:
-                        engine.switch_embedding_model(
-                            model_id=encoder.model_id,
-                            model_version=encoder.model_version,
-                            dimensions=MODEL_SPECS[encoder.model_id],
-                        )
-                        model_switched = True
+                    ensure_model_metadata()
                     samples.append(
                         {
                             "sample_index": sample_index,
@@ -2003,6 +2131,8 @@ def refresh_asset_shot_vectors(
                 ):
                     result["shots"] += 1
                     result["frames"] += len(samples)
+            except EmbeddingModelChangedMidBatchError:
+                raise
             except Exception:  # noqa: BLE001 - 单镜头写失败只记一次
                 result["failed"] += 1
         pending.clear()
@@ -2041,6 +2171,10 @@ def refresh_asset_shot_vectors(
         if buffered_frames >= window_limit:
             flush_pending()
     flush_pending()
+    if embedder is None:
+        closer = getattr(encoder, "close", None)
+        if callable(closer):
+            closer()
     return result
 
 
@@ -2080,20 +2214,25 @@ def refresh_missing_shot_vectors(
         encoder = LocalMultimodalEmbedder(
             DEFAULT_MODEL_ID, data_root=storage.data_root()
         )
-        for asset in candidates:
-            if checkpoint is not None:
-                checkpoint()
-            res = refresh_asset_shot_vectors(
-                engine,
-                asset,
-                embedder=encoder,
-                frame_decoder=frame_decoder,
-                checkpoint=checkpoint,
-            )
-            summary["assets"] += 1
-            summary["shots"] += int(res.get("shots") or 0)
-            summary["frames"] += int(res.get("frames") or 0)
-            summary["failed"] += int(res.get("failed") or 0)
+        try:
+            for asset in candidates:
+                if checkpoint is not None:
+                    checkpoint()
+                res = refresh_asset_shot_vectors(
+                    engine,
+                    asset,
+                    embedder=encoder,
+                    frame_decoder=frame_decoder,
+                    checkpoint=checkpoint,
+                )
+                summary["assets"] += 1
+                summary["shots"] += int(res.get("shots") or 0)
+                summary["frames"] += int(res.get("frames") or 0)
+                summary["failed"] += int(res.get("failed") or 0)
+        finally:
+            closer = getattr(encoder, "close", None)
+            if callable(closer):
+                closer()
     return summary
 
 
@@ -2168,66 +2307,88 @@ def refresh_asset_image_vectors(
 ) -> Dict[str, int]:
     """批量补跑静态图片视觉向量并原子写入 c18_vectors（float32 存储）。
 
-    - 已存在匹配内容哈希的资产直接跳过；
-    - 不同资产但内容哈希一致时直接复刻既有向量，零推理；
+    - 批前解析真实目标模型版本并做单次兼容性判定，不在任何 skipped/复用前
+      以占位版本误判；版本不一致时仅在首次真实编码成功后才单事务迁移；
+    - 已存在匹配内容哈希的资产直接跳过；跨资产同哈希复用向量；
     - 单张图片损坏或缺失仅记为 failed，不中断整批任务；
-    - 结束时调用 ``release_vision_session()`` 释放后台临时视觉会话显存。
+    - 结束时释放后台临时视觉会话资源。
     """
+    asset_list = list(assets)
     result = {"images": 0, "reused": 0, "skipped": 0, "failed": 0}
-    if not assets or not getattr(engine, "vector_enabled", False):
+    if not asset_list or not getattr(engine, "vector_enabled", False):
         return result
     if embedder is None and not shot_vector_model_status()["ready"]:
-        return {"images": 0, "reused": 0, "skipped": 0, "failed": len(assets)}
+        return {"images": 0, "reused": 0, "skipped": 0, "failed": len(asset_list)}
 
     from gw.asset_registry.embedder import (
         DEFAULT_MODEL_ID,
-        MODEL_SPECS,
         LocalMultimodalEmbedder,
         resolve_image_batch_size,
     )
 
-    candidates = [a for a in assets if is_vectorizable_image_asset(a)]
+    candidates = [a for a in asset_list if is_vectorizable_image_asset(a)]
     if not candidates:
         return result
-
-    target_model_id = getattr(embedder, "model_id", None) or DEFAULT_MODEL_ID
-    target_model_version = getattr(embedder, "model_version", None)
-    meta = engine.index_metadata()
-    model_compatible = _shot_embedding_model_compatible(
-        meta, model_id=target_model_id, model_version=target_model_version
-    )
-    asset_ids = [str(a.get("asset_id") or a.get("id") or "") for a in candidates]
-    covered = (
-        engine.covered_image_hashes(asset_ids)
-        if model_compatible and hasattr(engine, "covered_image_hashes")
-        else {}
-    )
 
     encoder = embedder or LocalMultimodalEmbedder(
         DEFAULT_MODEL_ID, data_root=storage.data_root()
     )
+    target_model_id, target_model_version, target_dimensions = _resolve_encoder_target(
+        encoder
+    )
+    metadata_reader = getattr(engine, "index_metadata", None)
+    meta = metadata_reader() if callable(metadata_reader) else None
+    model_compatible = _shot_embedding_model_compatible(
+        meta,
+        model_id=target_model_id,
+        model_version=target_model_version,
+        dimensions=target_dimensions,
+    )
+    asset_ids = [str(a.get("asset_id") or a.get("id") or "") for a in candidates]
+    covered: Dict[str, str] = {}
+    if (
+        model_compatible
+        and meta is not None
+        and hasattr(engine, "covered_image_hashes")
+    ):
+        try:
+            covered = engine.covered_image_hashes(
+                asset_ids,
+                expected_model_id=target_model_id,
+                expected_model_version=target_model_version,
+                expected_dimensions=target_dimensions,
+            )
+        except TypeError:
+            covered = engine.covered_image_hashes(asset_ids)
     batch_size = resolve_image_batch_size(getattr(encoder, "batch_size", None))
-    model_switched = False
+    model_prepared = False
     pending_batch: List[Dict[str, Any]] = []
     pending_by_hash: Dict[str, List[Dict[str, Any]]] = {}
     batch_hash_cache: Dict[str, Any] = {}
 
     def ensure_model_metadata() -> None:
-        nonlocal model_switched
-        if model_switched:
-            return
-        resolved_version = str(getattr(encoder, "model_version", None) or "main")
-        dims = int(
-            getattr(encoder, "dimensions", None)
-            or MODEL_SPECS.get(target_model_id, 512)
+        nonlocal model_prepared
+        metadata_reader_local = getattr(engine, "index_metadata", None)
+        current_meta = (
+            metadata_reader_local() if callable(metadata_reader_local) else None
         )
+        if model_prepared:
+            if (
+                current_meta is not None
+                and target_model_version is not None
+                and str(current_meta.model_version or "") != str(target_model_version)
+            ):
+                raise EmbeddingModelChangedMidBatchError(
+                    "模型版本在批次中途发生变化"
+                )
+            return
         engine.switch_embedding_model(
             model_id=target_model_id,
-            model_version=resolved_version,
-            dimensions=dims,
+            model_version=str(target_model_version or "main"),
+            dimensions=target_dimensions,
             quantization="float32",
         )
-        model_switched = True
+        model_prepared = True
 
     def _expand_batch_rows(
         entry: Dict[str, Any], vec: Any
@@ -2292,6 +2453,8 @@ def refresh_asset_image_vectors(
                     result["images"] += written
                     result["reused"] += min(dup_cnt, written)
                     result["failed"] += max(0, len(expanded) - written)
+                except EmbeddingModelChangedMidBatchError:
+                    raise
                 except Exception:
                     dups = pending_by_hash.pop(entry["content_hash"], [])
                     result["failed"] += 1 + len(dups)
@@ -2318,9 +2481,18 @@ def refresh_asset_image_vectors(
             if (
                 reused_vec is None
                 and model_compatible
+                and meta is not None
                 and hasattr(engine, "find_reusable_image_embedding")
             ):
-                reused_vec = engine.find_reusable_image_embedding(content_hash)
+                try:
+                    reused_vec = engine.find_reusable_image_embedding(
+                        content_hash,
+                        expected_model_id=target_model_id,
+                        expected_model_version=target_model_version,
+                        expected_dimensions=target_dimensions,
+                    )
+                except TypeError:
+                    reused_vec = engine.find_reusable_image_embedding(content_hash)
             if reused_vec is not None:
                 batch_hash_cache[content_hash] = reused_vec
                 written = engine.upsert_image_embeddings(
@@ -2386,6 +2558,13 @@ def refresh_missing_image_vectors(
     candidates = [a for a in assets if is_vectorizable_image_asset(a)]
     if not candidates:
         return summary
+    if tags_map is None:
+        try:
+            snapshot = readonly_registry_snapshot()
+            if isinstance(snapshot, dict) and isinstance(snapshot.get("tags"), dict):
+                tags_map = snapshot["tags"]
+        except Exception:
+            tags_map = None
 
     from gw.core.sqlite_vec_engine import SQLiteVecEngine
 
@@ -2429,7 +2608,21 @@ def _write_asset_search_documents_with_engine(
 ) -> List[bool]:
     """用已打开的检索索引连接写入文档、镜头行与索引元数据。"""
     _configure_search_index_engine(engine)
-    results = engine.batch_upsert_documents(list(documents.values()))
+    image_hashes: Dict[str, str] = {}
+    for asset in records:
+        if not is_vectorizable_image_asset(asset):
+            continue
+        aid = str(asset.get("asset_id") or asset.get("id") or "").strip()
+        if not aid:
+            continue
+        try:
+            source = _asset_local_image_path(asset)
+            image_hashes[aid] = _image_content_hash(asset, source)
+        except Exception:
+            continue
+    results = engine.batch_upsert_documents(
+        list(documents.values()), image_hashes=image_hashes or None
+    )
     vector_ready = (
         frame_decoder is not None
         and shot_vector_enabled()
@@ -6500,7 +6693,11 @@ def index_sync() -> Dict[str, Any]:
 
 
 def _load_reusable_shot_embeddings(
-    db_path: Path, *, expected_model_id: str | None = None
+    db_path: Path,
+    *,
+    expected_model_id: str | None = None,
+    expected_model_version: str | None = None,
+    expected_dimensions: int | None = None,
 ) -> tuple[Any, Dict[Tuple[str, int, str], List[Dict[str, Any]]]]:
     """从现有 SQLite 索引只读提取与当前模型兼容的镜头帧向量（rebuild 前安全复刻）。"""
     if not db_path.is_file():
@@ -6513,7 +6710,10 @@ def _load_reusable_shot_embeddings(
                 return None, {}
             old_meta = old_engine.index_metadata()
             if old_meta is None or not _shot_embedding_model_compatible(
-                old_meta, model_id=expected_model_id
+                old_meta,
+                model_id=expected_model_id,
+                model_version=expected_model_version,
+                dimensions=expected_dimensions,
             ):
                 return None, {}
             dims = int(old_engine.dimensions)
@@ -6551,7 +6751,11 @@ def _load_reusable_shot_embeddings(
 
 
 def _load_reusable_image_embeddings(
-    db_path: Path, *, expected_model_id: str | None = None
+    db_path: Path,
+    *,
+    expected_model_id: str | None = None,
+    expected_model_version: str | None = None,
+    expected_dimensions: int | None = None,
 ) -> tuple[Any, Dict[str, Dict[str, Any]]]:
     """从现有 SQLite 索引只读提取与当前模型兼容的静态图片视觉向量（rebuild 前安全复刻）。"""
     if not db_path.is_file():
@@ -6564,10 +6768,17 @@ def _load_reusable_image_embeddings(
                 return None, {}
             old_meta = old_engine.index_metadata()
             if old_meta is None or not _shot_embedding_model_compatible(
-                old_meta, model_id=expected_model_id
+                old_meta,
+                model_id=expected_model_id,
+                model_version=expected_model_version,
+                dimensions=expected_dimensions,
             ):
                 return None, {}
-            exported = old_engine.export_image_embeddings()
+            exported = old_engine.export_image_embeddings(
+                expected_model_id=expected_model_id,
+                expected_model_version=expected_model_version,
+                expected_dimensions=expected_dimensions,
+            )
     except Exception:
         return None, {}
     by_asset = {entry["asset_id"]: entry for entry in exported}
@@ -6614,11 +6825,26 @@ def rebuild_search_index(
 
     vector_track_active = shot_vector_enabled() and shot_vector_model_status()["ready"]
     expected_model_id = DEFAULT_MODEL_ID if vector_track_active else None
+    expected_model_version = None
+    expected_dimensions = None
+    if vector_track_active:
+        resolver = LocalMultimodalEmbedder(
+            DEFAULT_MODEL_ID, data_root=storage.data_root()
+        )
+        _, resolved_version, resolved_dims = _resolve_encoder_target(resolver)
+        expected_model_version = resolved_version
+        expected_dimensions = resolved_dims
     old_meta, reused_embeddings = _load_reusable_shot_embeddings(
-        db_path, expected_model_id=expected_model_id
+        db_path,
+        expected_model_id=expected_model_id,
+        expected_model_version=expected_model_version,
+        expected_dimensions=expected_dimensions,
     )
     old_img_meta, reused_image_embeddings = _load_reusable_image_embeddings(
-        db_path, expected_model_id=expected_model_id
+        db_path,
+        expected_model_id=expected_model_id,
+        expected_model_version=expected_model_version,
+        expected_dimensions=expected_dimensions,
     )
     effective_old_meta = old_meta or old_img_meta
     engine_kwargs: Dict[str, Any] = {}
