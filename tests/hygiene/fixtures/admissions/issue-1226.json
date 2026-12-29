@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1226,
+  "authorization_basis": "GitHub Issue #1226 (QIN-842), 代码健康规模棘轮、注释信噪比、反假测/死链/同名模型门禁与巡检工具",
+  "files": [
+    "tests/hygiene/code_health_metrics.py",
+    "tests/hygiene/test_code_health_ratchet.py",
+    "tests/hygiene/test_comment_policy.py",
+    "tests/hygiene/fixtures/code_health_baseline.json",
+    "tests/hygiene/fixtures/comment_debt_baseline.json",
+    "tools/repo_health_audit.py",
+    "tests/hygiene/fixtures/admissions/issue-1226.json"
+  ],
+  "notes": "Wave 1 防反弹机械门禁底座（W1-T2a）：落地文件/函数/CSS !important 只减不增棘轮、跨包同名模型防重复、公开文档防死链、注释信噪比、反源码切片假测试门禁，以及周期性只读健康巡检脚本 tools/repo_health_audit.py。"
+}
