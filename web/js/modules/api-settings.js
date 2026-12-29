@@ -4212,6 +4212,7 @@ const KLING_SHORT_TIMEOUT_MS = 30000;
 const KLING_SLOW_HINT_MS = 3000;
 const KLING_LONG_HINT_MS = 20000;
 const KLING_POLL_INTERVAL_MS = 1500;
+const KLING_SELECTED_PROFILE_KEY = 'gw.kling.selected_profile_id';
 const klingState = {
     initialized: false,
     readonly: false,
@@ -4230,6 +4231,8 @@ const klingState = {
     installSubmitting: false,
     envGen: 0,
     envAbort: null,
+    envPromise: null,
+    envProfileId: null,
     profilesGen: 0,
     profilesAbort: null,
     modelsGen: 0,
@@ -4248,6 +4251,23 @@ const klingState = {
     activeOauthUrl: null,
     lastStatus: null,
 };
+
+function klingReadStoredProfileId(){
+    try{
+        const val = window.localStorage?.getItem(KLING_SELECTED_PROFILE_KEY);
+        return (typeof val === 'string' && val.trim()) ? val.trim() : null;
+    }catch(_e){ return null; }
+}
+
+function klingWriteStoredProfileId(profileId){
+    try{
+        if(profileId && typeof profileId === 'string'){
+            window.localStorage?.setItem(KLING_SELECTED_PROFILE_KEY, profileId);
+        } else {
+            window.localStorage?.removeItem(KLING_SELECTED_PROFILE_KEY);
+        }
+    }catch(_e){}
+}
 
 function klingEl(id){ return document.getElementById(id); }
 
@@ -4478,9 +4498,8 @@ function initKlingPanel(){
     if(!klingState.initialized){
         klingState.initialized = true;
     }
-    loadKlingProfiles();
-    loadKlingStatus();
     loadKlingInstallPlan({ silent: true });
+    loadKlingProfiles().then(() => loadKlingStatus(klingState.profileId));
 }
 
 async function discoverKling(){
@@ -4506,10 +4525,11 @@ async function loadKlingStatus(profileIdOverride){
     const timed = klingCreateTimedController(KLING_SHORT_TIMEOUT_MS);
     klingState.envAbort = timed;
     const pid = profileIdOverride || klingState.profileId || 'default';
+    klingState.envProfileId = pid;
     const statusEl = klingEl('klingDiscoveryStatus');
     klingSetButtonsDisabled(['klingRefreshStatusBtn'], true);
     if(statusEl) statusEl.textContent = '正在探测服务器环境、Node 与登录状态…';
-    return klingWithSlowHints(klingEl('klingSlowHint'), async () => {
+    const task = klingWithSlowHints(klingEl('klingSlowHint'), async () => {
         try{
             const { data } = await klingFetchJson(
                 `/api/cli/kling/status?profile_id=${encodeURIComponent(pid)}`,
@@ -4555,10 +4575,14 @@ async function loadKlingStatus(profileIdOverride){
             timed.cleanup();
             if(gen === klingState.envGen){
                 klingState.envAbort = null;
+                klingState.envPromise = null;
+                klingState.envProfileId = null;
                 klingSetButtonsDisabled(['klingRefreshStatusBtn'], false);
             }
         }
     });
+    klingState.envPromise = task;
+    return task;
 }
 
 function klingRenderInstallPlan(data){
@@ -4601,13 +4625,18 @@ function klingRenderInstallPlan(data){
     const job = activeRegionInfo?.task || (anyRunningRegion ? regions[anyRunningRegion]?.task : null);
     if(anyRunningRegion){
         klingSetBadge('klingInstallStateBadge', `安装中 (${anyRunningRegion})`, 'warn');
-        if(progressEl) progressEl.textContent = job?.message || `正在执行 ${anyRunningRegion} 区域安装任务…`;
+        if(progressEl) progressEl.textContent = job?.stage_message || job?.message || `正在执行 ${anyRunningRegion} 区域安装任务…`;
         if(installBtn) installBtn.hidden = true;
         if(upgradeBtn) upgradeBtn.hidden = true;
         if(cancelBtn) cancelBtn.hidden = false;
     } else if(selected && activeRegionInfo){
         if(cancelBtn) cancelBtn.hidden = true;
-        if(activeRegionInfo.installed && !activeRegionInfo.upgrade_available){
+        if(activeRegionInfo.installability === 'unsupported' || data?.installability === 'unsupported'){
+            klingSetBadge('klingInstallStateBadge', '仅支持手动安装', 'failed');
+            if(installBtn) installBtn.hidden = true;
+            if(upgradeBtn) upgradeBtn.hidden = true;
+            if(progressEl) progressEl.textContent = activeRegionInfo.manual_guide || data?.manual_guide || '官方发行包存在未固定运行依赖，请按手动指引安装。';
+        } else if(activeRegionInfo.installed && !activeRegionInfo.upgrade_available){
             klingSetBadge('klingInstallStateBadge', '已是最新', 'done');
             if(installBtn) installBtn.hidden = true;
             if(upgradeBtn) upgradeBtn.hidden = true;
@@ -4619,10 +4648,23 @@ function klingRenderInstallPlan(data){
             if(progressEl) progressEl.textContent = `${selected} 区域可从 ${activeRegionInfo.installed_version} 升级至 ${activeRegionInfo.version}。`;
         } else {
             const st = job?.state || 'idle';
-            klingSetBadge('klingInstallStateBadge', st === 'failed' ? '上次失败' : (st === 'canceled' ? '已取消' : '待安装'), st === 'failed' ? 'failed' : 'idle');
+            const isFailed = st === 'failed' || st === 'interrupted';
+            const badgeText = st === 'failed' ? '上次失败' : (st === 'interrupted' ? '上次中断' : (st === 'canceled' ? '已取消' : '待安装'));
+            klingSetBadge('klingInstallStateBadge', badgeText, isFailed ? 'failed' : 'idle');
             if(installBtn) installBtn.hidden = false;
             if(upgradeBtn) upgradeBtn.hidden = true;
-            if(progressEl) progressEl.textContent = job?.message || `已就绪，点击“确认安装 ${activeRegionInfo.version || '0.5.13'}”开始受控安装。`;
+            if(progressEl){
+                if(isFailed){
+                    const errDetail = job?.error_message || job?.stage_message || (job?.error_code ? `安装失败（${job.error_code}）` : '上次安装未完成，请重试。');
+                    progressEl.textContent = job?.error_code && !String(errDetail).includes(job.error_code)
+                        ? `${errDetail}（${job.error_code}）`
+                        : errDetail;
+                } else if(st === 'canceled'){
+                    progressEl.textContent = job?.stage_message || '上次安装已取消，可重新点击确认安装。';
+                } else {
+                    progressEl.textContent = job?.stage_message || job?.message || `已就绪，点击“确认安装 ${activeRegionInfo.version || '0.5.13'}”开始受控安装。`;
+                }
+            }
         }
     } else {
         if(installBtn) installBtn.hidden = true;
@@ -4781,6 +4823,7 @@ function klingRenderProfiles(){
 function selectKlingProfile(profileId){
     if(!profileId || profileId === klingState.profileId) return;
     klingState.profileId = profileId;
+    klingWriteStoredProfileId(profileId);
     klingStopLoginPoll();
     klingState.activeOauthUrl = null;
     const oauthBox = klingEl('klingOauthLinkBox');
@@ -4808,9 +4851,13 @@ async function loadKlingProfiles(){
         if(typeof data?.managed_profiles_supported === 'boolean'){
             klingState.managedProfilesSupported = data.managed_profiles_supported;
         }
-        if(!klingState.profiles.some(p => p.profile_id === klingState.profileId)){
+        const stored = klingReadStoredProfileId();
+        if(klingState.profileId === 'default' && stored && klingState.profiles.some(p => p.profile_id === stored)){
+            klingState.profileId = stored;
+        } else if(!klingState.profiles.some(p => p.profile_id === klingState.profileId)){
             klingState.profileId = klingState.defaultProfileId || 'default';
         }
+        klingWriteStoredProfileId(klingState.profileId);
         klingRenderProfiles();
     }catch(error){
         if(gen !== klingState.profilesGen || (error?.name === 'AbortError' && !timed.isTimedOut())) return;
@@ -4855,7 +4902,10 @@ async function createKlingProfile(){
         klingState.profiles = Array.isArray(data?.profiles) ? data.profiles : [];
         klingState.defaultProfileId = data?.default_profile_id || klingState.defaultProfileId;
         const created = klingState.profiles[klingState.profiles.length - 1];
-        if(created?.profile_id) klingState.profileId = created.profile_id;
+        if(created?.profile_id){
+            klingState.profileId = created.profile_id;
+            klingWriteStoredProfileId(created.profile_id);
+        }
         klingRenderProfiles();
         if(st) st.textContent = `已创建 ${region} 区域托管档案“${label}”。`;
         loadKlingStatus(klingState.profileId);
@@ -4935,6 +4985,7 @@ async function deleteActiveKlingProfile(){
         klingState.defaultProfileId = data?.default_profile_id || 'default';
         klingState.profiles = Array.isArray(data?.profiles) ? data.profiles : [];
         klingState.profileId = klingState.defaultProfileId;
+        klingWriteStoredProfileId(klingState.profileId);
         klingRenderProfiles();
         if(st) st.textContent = '已删除托管档案。';
         loadKlingStatus(klingState.profileId);
@@ -4974,6 +5025,11 @@ async function startKlingLogin(){
     klingSyncButtonStates();
     if(statusEl) statusEl.textContent = '正在启动浏览器 OAuth 登录…';
     try{
+        if(klingState.envPromise && klingState.envProfileId === current.profile_id){
+            if(statusEl) statusEl.textContent = '正在等待当前档案状态探测完成，随后发起 OAuth 登录…';
+            await klingState.envPromise.catch(() => {});
+            if(gen !== klingState.loginGen) return;
+        }
         const { data } = await klingFetchJson(
             '/api/cli/kling/login/start',
             {
@@ -5021,7 +5077,7 @@ function klingPollLoginStatus(gen, profileId){
                 klingRenderOauthBox(data.oauth_url, data.remote_hint);
             }
             const st = String(data?.state || 'idle');
-            const terminal = new Set(['logged_in', 'failed', 'canceled', 'timeout', 'unknown', 'interrupted']);
+            const terminal = new Set(['logged_in', 'logged_out', 'failed', 'canceled', 'timeout', 'unknown', 'interrupted']);
             if(terminal.has(st) || !data?.running){
                 klingState.activeLoginJobId = null;
                 klingState.activeLoginProfileId = null;
@@ -5215,11 +5271,20 @@ async function loadKlingModels(){
             if(listEl){
                 listEl.innerHTML = entries.map(([cmd, spec]) => {
                     const models = Array.isArray(spec?.models) ? spec.models : [];
-                    const modes = Array.isArray(spec?.modes) ? spec.modes : [];
-                    const aspects = Array.isArray(spec?.aspect_ratios) ? spec.aspect_ratios : [];
+                    const params = (spec?.params && typeof spec.params === 'object') ? spec.params : {};
+                    const modes = Array.isArray(spec?.modes) ? spec.modes : (Array.isArray(params.modes) ? params.modes : []);
+                    const aspects = Array.isArray(spec?.aspect_ratios) ? spec.aspect_ratios : (Array.isArray(params.aspect_ratios) ? params.aspect_ratios : []);
+                    const durations = Array.isArray(spec?.durations) ? spec.durations : (Array.isArray(params.durations) ? params.durations : []);
                     const summaryParts = [];
                     if(modes.length) summaryParts.push(`模式: ${modes.join(', ')}`);
                     if(aspects.length) summaryParts.push(`比例: ${aspects.join(', ')}`);
+                    if(durations.length) summaryParts.push(`时长: ${durations.join(', ')}`);
+                    for(const [pk, pv] of Object.entries(params)){
+                        if(pk === 'modes' || pk === 'aspect_ratios' || pk === 'durations') continue;
+                        if(pv === null || pv === undefined) continue;
+                        const text = Array.isArray(pv) ? pv.join(', ') : (typeof pv === 'object' ? JSON.stringify(pv) : String(pv));
+                        if(text) summaryParts.push(`${pk}: ${text}`);
+                    }
                     return `
                         <div class="kling-model-item">
                             <div class="kling-model-name">${escapeHtml(cmd)}</div>

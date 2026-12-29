@@ -612,11 +612,28 @@ def test_oauth_login_oneshot_actor_isolation_models_account_and_logout(kling_env
     assert final_state["logged_in"] is True
     assert final_state["masked_account"] and "***" in final_state["masked_account"]
 
-    # 查询 models（供 QIN-827 复用）与 account（白名单脱敏）
+    # 查询 models（供 QIN-827 复用）与参数规格（B4 严检 params/modes/aspect_ratios 不可为空）
     models = client.get(f"/api/cli/kling/models?profile_id={pid}", headers=ADMIN_HEADERS)
     assert models.status_code == 200
-    assert "text2video" in models.json()["commands"]
-    assert "kling-v2-master" in models.json()["commands"]["text2video"]["models"]
+    t2v = models.json()["commands"]["text2video"]
+    assert "kling-v2-master" in t2v["models"]
+    assert t2v["params"]["modes"] == ["std", "pro"]
+    assert t2v["params"]["aspect_ratios"] == ["16:9", "9:16"]
+    assert t2v["modes"] == ["std", "pro"]
+    assert t2v["aspect_ratios"] == ["16:9", "9:16"]
+    # 验证嵌套 params 形态同样被完整提取
+    nested_catalog = cli_kling._extract_model_catalog(
+        {
+            "commands": {
+                "text_to_video": {
+                    "models": ["kling-v2-master"],
+                    "params": {"modes": ["std", "pro"], "aspect_ratios": ["16:9"]},
+                }
+            }
+        }
+    )
+    assert nested_catalog["text_to_video"]["params"]["modes"] == ["std", "pro"]
+    assert nested_catalog["text_to_video"]["aspect_ratios"] == ["16:9"]
 
     acc = client.get(f"/api/cli/kling/account?profile_id={pid}", headers=ADMIN_HEADERS)
     assert acc.status_code == 200
@@ -635,7 +652,7 @@ def test_oauth_login_oneshot_actor_isolation_models_account_and_logout(kling_env
     )
     assert bad_logout.status_code == 503
 
-    # 移除保留标志后正常退登
+    # 移除保留标志后正常退登，并验证冷读 login/status 与磁盘 login_state.json 一致为 logged_out（B3）
     (home_dir / "keep_cred.flag").unlink()
     ok_logout = client.post(
         "/api/cli/kling/logout",
@@ -644,7 +661,17 @@ def test_oauth_login_oneshot_actor_isolation_models_account_and_logout(kling_env
     )
     assert ok_logout.status_code == 200
     assert ok_logout.json()["logged_in"] is False
+    assert ok_logout.json()["credentials_present"] is False
     assert ok_logout.json()["verified"] is True
+    after_logout_status = client.get(
+        f"/api/cli/kling/login/status?profile_id={pid}", headers=ADMIN_HEADERS
+    )
+    assert after_logout_status.status_code == 200
+    assert after_logout_status.json()["logged_in"] is False
+    assert after_logout_status.json()["state"] == "logged_out"
+    disk_after = json.loads(state_file.read_text(encoding="utf-8"))
+    assert disk_after["state"] == "logged_out"
+    assert disk_after["logged_in"] is False
 
 
 def test_startup_recovery_cleans_stage_and_marks_interrupted(kling_env):
@@ -665,3 +692,216 @@ def test_startup_recovery_cleans_stage_and_marks_interrupted(kling_env):
     assert not stage_dir.exists()
     assert not node_stage.exists()
     assert json.loads(inst_state.read_text(encoding="utf-8"))["state"] == "interrupted"
+
+
+def test_b1_state_write_oserror_releases_locks_and_allows_retry(kling_env, monkeypatch):
+    """B1 回归：安装/登录状态首次写盘抛 OSError 时必须释放 L1/L2 锁并转受控 503，重试不 409 锁死。"""
+    client = kling_env["client"]
+    data_dir = kling_env["data_dir"]
+    _write_fake_kling_cli(data_dir, monkeypatch, region="cn")
+
+    created = client.post(
+        "/api/cli/kling/profiles",
+        json={"expected_version": 0, "label": "故障注入账号", "region": "cn"},
+        headers=ADMIN_HEADERS,
+    )
+    assert created.status_code == 201
+    pid = [p["profile_id"] for p in created.json()["profiles"] if p["profile_id"] != "default"][0]
+
+    orig_write_login = cli_kling._write_login_state
+    calls = {"login": 0, "install": 0}
+
+    def _fail_once_login(profile_id, state):
+        calls["login"] += 1
+        if calls["login"] == 1:
+            raise OSError("simulated disk full")
+        return orig_write_login(profile_id, state)
+
+    monkeypatch.setattr(cli_kling, "_write_login_state", _fail_once_login)
+    r_fail = client.post(
+        "/api/cli/kling/login/start",
+        json={"profile_id": pid},
+        headers=ADMIN_HEADERS,
+    )
+    assert r_fail.status_code == 503
+    assert r_fail.json()["detail"]["code"] == "CLI_STATE_WRITE_FAILED"
+    l2_lock, l2_gate = cli_profiles.profile_lock_paths("kling", pid)
+    assert cli_profiles.is_lock_held_alive(l2_lock, l2_gate) is False
+
+    # 立即重试必须成功（不得 409 永久锁死）
+    r_retry = client.post(
+        "/api/cli/kling/login/start",
+        json={"profile_id": pid},
+        headers=ADMIN_HEADERS,
+    )
+    assert r_retry.status_code == 200
+    client.post(
+        "/api/cli/kling/login/cancel",
+        json={"profile_id": pid, "job_id": r_retry.json()["job_id"]},
+        headers=ADMIN_HEADERS,
+    )
+    cli_kling.shutdown()
+
+    # 同理测试未安装 global 区的 L1 写盘失败不泄漏锁
+    orig_write_install = cli_kling._write_install_state
+
+    def _fail_once_install(region, state):
+        calls["install"] += 1
+        if calls["install"] == 1:
+            raise OSError("simulated disk full")
+        return orig_write_install(region, state)
+
+    monkeypatch.setattr(cli_kling, "_write_install_state", _fail_once_install)
+    r_inst_fail = client.post(
+        "/api/cli/kling/install",
+        json={"region": "global", "action": "install", "confirmed": True},
+        headers=ADMIN_HEADERS,
+    )
+    assert r_inst_fail.status_code == 503
+    assert r_inst_fail.json()["detail"]["code"] == "CLI_STATE_WRITE_FAILED"
+    assert cli_profiles.is_provider_lock_held("kling", scope="global") is False
+
+
+def test_b2_cancel_login_never_overwrites_concurrent_terminal_state(kling_env, monkeypatch):
+    """B2 回归：分支 B 须在持 L2 锁内重读并复核终态与 job_id，严禁陈旧快照覆盖并发已提交的 logged_in。"""
+    client = kling_env["client"]
+    data_dir = kling_env["data_dir"]
+    _write_fake_kling_cli(data_dir, monkeypatch, region="cn")
+
+    created = client.post(
+        "/api/cli/kling/profiles",
+        json={"expected_version": 0, "label": "并发取消账号", "region": "cn"},
+        headers=ADMIN_HEADERS,
+    )
+    pid = [p["profile_id"] for p in created.json()["profiles"] if p["profile_id"] != "default"][0]
+    from gw.api.routes_ai import require_governance_access
+    from gw.core import cli_runtime
+
+    actor_hash = cli_runtime.stable_cli_actor_key(
+        require_governance_access(
+            ADMIN_HEADERS.get("Authorization"),
+            ADMIN_HEADERS.get("X-User-Role", "editor"),
+        )
+    )
+
+    cli_kling._write_login_state(
+        pid,
+        {
+            "job_id": "old_job_111",
+            "profile_id": pid,
+            "region": "cn",
+            "state": "awaiting_auth",
+            "actor_hash": actor_hash,
+            "logged_in": None,
+        },
+    )
+    orig_acquire = cli_profiles.acquire_profile_lock
+
+    def _acquire_after_concurrent_commit(provider, profile_id, **kwargs):
+        # 模拟抢锁前另一并发登录已完成并提交终态 new_job_222
+        cli_kling._write_login_state(
+            profile_id,
+            {
+                "job_id": "new_job_222",
+                "profile_id": profile_id,
+                "region": "cn",
+                "state": "logged_in",
+                "actor_hash": actor_hash,
+                "logged_in": True,
+            },
+        )
+        return orig_acquire(provider, profile_id, **kwargs)
+
+    monkeypatch.setattr(cli_profiles, "acquire_profile_lock", _acquire_after_concurrent_commit)
+    resp = client.post(
+        "/api/cli/kling/login/cancel",
+        json={"profile_id": pid, "job_id": "old_job_111"},
+        headers=ADMIN_HEADERS,
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["canceled"] is False
+    assert body["state"] == "logged_in"
+    assert body["job_id"] == "new_job_222"
+    disk = cli_kling._read_login_state(pid)
+    assert disk["state"] == "logged_in"
+    assert disk["job_id"] == "new_job_222"
+
+
+def test_b3_logout_rejects_lingering_credentials_even_when_who_am_i_logged_out(kling_env, monkeypatch):
+    """B3 回归：who_am_i 报未登录但托管 .credentials 仍残留磁盘时，退登必须返 503 CLI_LOGOUT_INCOMPLETE。"""
+    client = kling_env["client"]
+    data_dir = kling_env["data_dir"]
+    _write_fake_kling_cli(data_dir, monkeypatch, region="cn")
+
+    created = client.post(
+        "/api/cli/kling/profiles",
+        json={"expected_version": 0, "label": "残留凭据账号", "region": "cn"},
+        headers=ADMIN_HEADERS,
+    )
+    pid = [p["profile_id"] for p in created.json()["profiles"] if p["profile_id"] != "default"][0]
+    home_dir, _ = cli_profiles.ensure_managed_profile_dirs("kling", pid)
+    cred_file = home_dir / ".kling" / ".credentials"
+    cred_file.parent.mkdir(parents=True, exist_ok=True)
+    cred_file.write_text(json.dumps({"nickname": "residual"}), encoding="utf-8")
+
+    # 模拟 logout 退出码 0、who_am_i 报未登录，但 .credentials 仍残留在磁盘
+    monkeypatch.setattr(
+        cli_kling,
+        "_run_kling_command",
+        lambda *a, **kw: (0, "", "", None),
+    )
+    monkeypatch.setattr(
+        cli_kling,
+        "_run_who_am_i_unlocked",
+        lambda ctx: {"logged_in": False, "login_reason": "not_logged_in", "masked_account": None, "payload": None, "commands": {}},
+    )
+    resp = client.post(
+        "/api/cli/kling/logout",
+        json={"profile_id": pid, "confirmed": True},
+        headers=ADMIN_HEADERS,
+    )
+    assert resp.status_code == 503
+    assert resp.json()["detail"]["code"] == "CLI_LOGOUT_INCOMPLETE"
+    assert cred_file.exists()
+
+
+def test_b6_unpinned_dependencies_degrades_synchronously_and_accepts_pinned(kling_env, monkeypatch, tmp_path):
+    """B6 回归：精确固定 semver 依赖允许安装；未固定依赖在 GET/POST 前置同步降级 unsupported / 409。"""
+    client = kling_env["client"]
+    # 1. 精确固定依赖被 _check_tarball_dependencies 接受
+    pinned_stage = tmp_path / "pinned_stage"
+    (pinned_stage / "package").mkdir(parents=True)
+    (pinned_stage / "package" / "package.json").write_text(
+        json.dumps({"name": "@klingai/cli-cn", "version": "0.5.13", "dependencies": {"zod": "3.23.8"}}),
+        encoding="utf-8",
+    )
+    cli_kling._check_tarball_dependencies(pinned_stage)
+
+    # 2. 未固定依赖被拒绝并写入预检缓存 -> GET /install 报 unsupported + POST /install 同步 409
+    unpinned_stage = tmp_path / "unpinned_stage"
+    (unpinned_stage / "package").mkdir(parents=True)
+    (unpinned_stage / "package" / "package.json").write_text(
+        json.dumps({"name": "@klingai/cli-global", "version": "0.5.13", "dependencies": {"axios": "^1.7.0"}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(CleanroomException) as exc:
+        cli_kling._check_tarball_dependencies(unpinned_stage, region="global")
+    assert exc.value.code == "CLI_INSTALL_UNSUPPORTED"
+
+    plan = client.get("/api/cli/kling/install", headers=ADMIN_HEADERS)
+    assert plan.status_code == 200
+    body = plan.json()
+    assert body["installability"] == "unsupported"
+    assert body["block_reason"] == "unpinned_dependencies"
+    assert body["regions"]["global"]["installability"] == "unsupported"
+    assert body["regions"]["global"]["block_reason"] == "unpinned_dependencies"
+    assert body["regions"]["global"]["manual_guide"]
+
+    post_resp = client.post(
+        "/api/cli/kling/install",
+        json={"region": "global", "action": "install", "confirmed": True},
+        headers=ADMIN_HEADERS,
+    )
+    assert post_resp.status_code == 409
+    assert post_resp.json()["detail"]["code"] == "CLI_INSTALL_UNSUPPORTED"

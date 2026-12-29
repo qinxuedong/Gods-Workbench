@@ -513,11 +513,7 @@ def update_profile(
     """在单次 L3 CAS 临界段内更新档案名称与/或默认指向，版本精确递增 1。"""
     provider_name = _validate_provider(provider)
     pid = validate_profile_id(profile_id)
-    if region is not None:
-        raise CleanroomException(
-            400, "CLI_PROFILE_REGION_IMMUTABLE", "CLI 档案区域创建后不可修改"
-        )
-    if label is None and not set_default:
+    if label is None and not set_default and region is None:
         raise CleanroomException(
             400, "CLI_PROFILE_UPDATE_EMPTY", "至少提供一项档案更新字段"
         )
@@ -533,6 +529,15 @@ def update_profile(
         assert record is not None
         if record["status"] == "deleting":
             raise CleanroomException(409, "CLI_PROFILE_DELETING", "CLI 档案正在删除中")
+        if region is not None:
+            if str(region).strip().lower() != str(record.get("region") or "").strip().lower():
+                raise CleanroomException(
+                    400, "CLI_PROFILE_REGION_IMMUTABLE", "CLI 档案区域创建后不可修改"
+                )
+            if clean_label is None and not set_default:
+                raise CleanroomException(
+                    400, "CLI_PROFILE_UPDATE_EMPTY", "至少提供一项档案更新字段"
+                )
         if clean_label is not None:
             record["label"] = clean_label
         if set_default:

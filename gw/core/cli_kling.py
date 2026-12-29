@@ -140,6 +140,7 @@ class _ActiveLogin:
     cancel_event: threading.Event
     process: subprocess.Popen[bytes] | None = None
     thread: threading.Thread | None = None
+    state_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
 
 
 _install_control = threading.Lock()
@@ -336,7 +337,10 @@ def extract_oauth_url(text: str) -> str | None:
     cleaned = re.sub(r"\x1b\[[0-9;]*m", "", text or "")
     for match in _URL_RE.finditer(cleaned):
         candidate = match.group(0).rstrip(".,;:")
-        if _is_official_oauth_url(candidate) and "/auth/" in candidate:
+        if not _is_official_oauth_url(candidate):
+            continue
+        parsed = urlparse(candidate)
+        if parsed.path and parsed.path != "/":
             return candidate
     return None
 
@@ -841,7 +845,67 @@ def _write_install_state(region: str, state: dict[str, Any]) -> None:
     _atomic_write_json(_install_state_path(region), state)
 
 
-def _check_tarball_dependencies(stage: Path) -> None:
+_EXACT_SEMVER_RE = re.compile(
+    r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$"
+)
+_MANUAL_INSTALL_GUIDE = (
+    "官方发行包存在未精确固定版本的第三方运行依赖，工作台已按安全策略降级为手动安装指引："
+    "请在宿主机终端确认官方发行包依赖后手动安装 @klingai/cli-cn 或 @klingai/cli-global，再回到本页通过默认档案复用。"
+)
+
+
+def _find_unpinned_dependencies(pkg: dict[str, Any]) -> list[str]:
+    unpinned: list[str] = []
+    for field in ("dependencies", "optionalDependencies"):
+        raw = pkg.get(field)
+        if not isinstance(raw, dict):
+            continue
+        for dep_name, dep_spec in raw.items():
+            spec_text = str(dep_spec).strip() if isinstance(dep_spec, str) else ""
+            if not spec_text or not _EXACT_SEMVER_RE.fullmatch(spec_text):
+                unpinned.append(f"{dep_name}@{spec_text or 'invalid'}")
+    return sorted(unpinned)
+
+
+def _install_preflight_path(region: str) -> Path:
+    return _kling_tools_root() / f"install_{region}_preflight.json"
+
+
+def _inspect_manifest_unpinned_dependencies(
+    region: str, manifest: dict[str, Any]
+) -> list[str]:
+    """前置依赖固定性检查：结合清单元数据与本地同版本预检缓存，返回未精确固定依赖列表。"""
+    unpinned = _find_unpinned_dependencies(manifest)
+    if unpinned:
+        return unpinned
+    cached = _read_json_safe(_install_preflight_path(region))
+    if (
+        cached
+        and cached.get("version") == manifest.get("version")
+        and isinstance(cached.get("unpinned_dependencies"), list)
+    ):
+        return [
+            str(item)
+            for item in cached["unpinned_dependencies"]
+            if isinstance(item, str) and item.strip()
+        ]
+    return []
+
+
+def _record_unpinned_preflight(region: str, version: str, unpinned: list[str]) -> None:
+    with contextlib.suppress(OSError):
+        _atomic_write_json(
+            _install_preflight_path(region),
+            {
+                "region": region,
+                "version": version,
+                "unpinned_dependencies": list(unpinned),
+                "updated_at": _now_iso(),
+            },
+        )
+
+
+def _check_tarball_dependencies(stage: Path, *, region: str | None = None) -> None:
     pkg_path = stage / "package" / "package.json"
     if not pkg_path.is_file() or _is_link(pkg_path):
         raise CleanroomException(
@@ -853,15 +917,16 @@ def _check_tarball_dependencies(stage: Path) -> None:
         raise CleanroomException(
             409, "CLI_INSTALL_UNSUPPORTED", "发行包元数据损坏，已降级为手动指引"
         ) from exc
-    deps = pkg.get("dependencies")
-    opt_deps = pkg.get("optionalDependencies")
-    if (isinstance(deps, dict) and len(deps) > 0) or (
-        isinstance(opt_deps, dict) and len(opt_deps) > 0
-    ):
+    unpinned = _find_unpinned_dependencies(pkg)
+    if unpinned:
+        if region in KLING_MANIFESTS:
+            _record_unpinned_preflight(
+                region, str(KLING_MANIFESTS[region]["version"]), unpinned
+            )
         raise CleanroomException(
             409,
             "CLI_INSTALL_UNSUPPORTED",
-            "官方发行包包含未固定第三方运行依赖，已降级为手动安装指引",
+            f"官方发行包包含未固定第三方运行依赖（{', '.join(unpinned[:5])}），已降级为手动安装指引",
         )
 
 
@@ -869,20 +934,24 @@ def install_plan() -> dict[str, Any]:
     """返回安装计划、两区状态、Node 运行时状态与可安装性。"""
     node_info = resolve_node_runtime()
     can_install_node = bool(node_info["can_auto_install_node"])
-    if node_info["available"]:
-        installability = "available"
-        block_reason = None
-    elif can_install_node:
-        installability = "available"
-        block_reason = None
-    else:
-        installability = "missing_node"
-        block_reason = "missing_node"
+    node_ok = bool(node_info["available"] or can_install_node)
     regions_info: dict[str, Any] = {}
+    any_unsupported = False
     for region in KLING_REGIONS:
         manifest = KLING_MANIFESTS[region]
         entry = managed_installed_entry(region)
         state = _read_install_state(region)
+        unpinned = _inspect_manifest_unpinned_dependencies(region, manifest)
+        if unpinned:
+            region_installability = "unsupported"
+            region_block_reason: str | None = "unpinned_dependencies"
+            any_unsupported = True
+        elif node_ok:
+            region_installability = "available"
+            region_block_reason = None
+        else:
+            region_installability = "missing_node"
+            region_block_reason = "missing_node"
         with _install_control:
             running = region in _active_installs
         regions_info[region] = {
@@ -898,15 +967,29 @@ def install_plan() -> dict[str, Any]:
             "installed": entry is not None,
             "installed_version": manifest["version"] if entry is not None else None,
             "upgrade_available": False,
+            "installability": region_installability,
+            "block_reason": region_block_reason,
+            "unpinned_dependencies": unpinned,
+            "manual_guide": _MANUAL_INSTALL_GUIDE if unpinned else None,
             "running": running,
             "task": state,
         }
+    if any_unsupported:
+        installability = "unsupported"
+        block_reason: str | None = "unpinned_dependencies"
+    elif node_ok:
+        installability = "available"
+        block_reason = None
+    else:
+        installability = "missing_node"
+        block_reason = "missing_node"
     return {
         "provider": PROVIDER,
         "platform": sys.platform,
         "arch": platform.machine().lower(),
         "installability": installability,
         "block_reason": block_reason,
+        "manual_guide": _MANUAL_INSTALL_GUIDE if any_unsupported else None,
         "node": {
             "available": node_info["available"],
             "source": node_info["source"],
@@ -990,7 +1073,7 @@ def _install_worker(
             max_ratio=100.0,
             required_top_dir="package",
         )
-        _check_tarball_dependencies(stage)
+        _check_tarball_dependencies(stage, region=region)
         if _canceled():
             _update("canceled", "安装已取消")
             return
@@ -1049,6 +1132,14 @@ def start_install(region: str, action: str = "install") -> dict[str, Any]:
     clean = validate_region(region)
     if action not in {"install", "upgrade"}:
         raise CleanroomException(400, "CLI_INSTALL_ACTION_INVALID", "不支持的安装操作")
+    # 未固定第三方运行依赖前置同步拒装（降级手动指引）
+    unpinned = _inspect_manifest_unpinned_dependencies(clean, KLING_MANIFESTS[clean])
+    if unpinned:
+        raise CleanroomException(
+            409,
+            "CLI_INSTALL_UNSUPPORTED",
+            f"官方发行包包含未固定第三方运行依赖（{', '.join(unpinned[:5])}），已降级为手动安装指引",
+        )
     # 非 win-x64 且缺少合规 Node 直接拒装
     node_info = resolve_node_runtime()
     if not node_info["available"] and not node_info["can_auto_install_node"]:
@@ -1114,23 +1205,39 @@ def start_install(region: str, action: str = "install") -> dict[str, Any]:
         "error_code": None,
         "error_message": None,
     }
-    _write_install_state(clean, state)
     active = _ActiveInstall(
         job_id=job_id,
         region=clean,
         action=action,
         cancel_event=threading.Event(),
     )
-    with _install_control:
-        _active_installs[clean] = active
-    thread = threading.Thread(
-        target=_install_worker,
-        args=(active, lease),
-        name=f"gw-kling-install-{clean}",
-        daemon=True,
-    )
-    active.thread = thread
-    thread.start()
+    handed_off = False
+    try:
+        _write_install_state(clean, state)
+        with _install_control:
+            _active_installs[clean] = active
+        thread = threading.Thread(
+            target=_install_worker,
+            args=(active, lease),
+            name=f"gw-kling-install-{clean}",
+            daemon=True,
+        )
+        active.thread = thread
+        thread.start()
+        handed_off = True
+    except BaseException as exc:
+        if not handed_off:
+            with _install_control:
+                if _active_installs.get(clean) is active:
+                    _active_installs.pop(clean, None)
+            lease.release()
+        if isinstance(exc, CleanroomException):
+            raise
+        if isinstance(exc, OSError):
+            raise CleanroomException(
+                503, "CLI_STATE_WRITE_FAILED", f"安装状态落盘失败：{exc}"
+            ) from exc
+        raise
     return {
         "region": clean,
         "action": action,
@@ -1173,6 +1280,28 @@ def cancel_install(region: str, job_id: str | None = None) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _read_stream_bounded(stream: Any, limit: int, out_buf: bytearray, flag: list[bool]) -> None:
+    if stream is None:
+        return
+    try:
+        while True:
+            chunk = stream.read(8192)
+            if not chunk:
+                break
+            remaining = limit - len(out_buf)
+            if remaining > 0:
+                out_buf.extend(chunk[:remaining])
+                if len(chunk) > remaining:
+                    flag[0] = True
+            else:
+                flag[0] = True
+    except OSError:
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            stream.close()
+
+
 def _run_kling_command(
     argv_prefix: list[str],
     args: list[str],
@@ -1182,20 +1311,40 @@ def _run_kling_command(
     timeout_seconds: int,
     max_bytes: int,
 ) -> tuple[int, str, str, str | None]:
-    """执行固定参数可灵命令，返回 (returncode, stdout, stderr, limit_reason)。"""
+    """执行固定参数可灵命令（有界流式读取），返回 (returncode, stdout, stderr, limit_reason)。"""
     proc = subprocess.Popen(
         [*argv_prefix, *args],
         **_popen_kwargs(env, cwd=cwd),
     )
+    out_buf = bytearray()
+    err_buf = bytearray()
+    out_trunc = [False]
+    err_trunc = [False]
+    t_out = threading.Thread(
+        target=_read_stream_bounded,
+        args=(proc.stdout, max_bytes, out_buf, out_trunc),
+        daemon=True,
+    )
+    t_err = threading.Thread(
+        target=_read_stream_bounded,
+        args=(proc.stderr, max_bytes, err_buf, err_trunc),
+        daemon=True,
+    )
+    t_out.start()
+    t_err.start()
     try:
-        out_raw, err_raw = proc.communicate(timeout=timeout_seconds)
+        proc.wait(timeout=timeout_seconds)
+        t_out.join(timeout=2)
+        t_err.join(timeout=2)
         rc = proc.returncode if proc.returncode is not None else 1
-        truncated = len(out_raw) > max_bytes or len(err_raw) > max_bytes
-        out_text = out_raw[:max_bytes].decode("utf-8", errors="replace")
-        err_text = err_raw[:max_bytes].decode("utf-8", errors="replace")
+        truncated = out_trunc[0] or err_trunc[0]
+        out_text = out_buf.decode("utf-8", errors="replace")
+        err_text = err_buf.decode("utf-8", errors="replace")
         return rc, out_text, err_text, ("output_truncated" if truncated else None)
     except subprocess.TimeoutExpired:
         _terminate_process_tree(proc)
+        t_out.join(timeout=1)
+        t_err.join(timeout=1)
         return -1, "", "", "timeout"
 
 
@@ -1290,6 +1439,36 @@ def _sanitize_who_am_i_identity(payload: dict[str, Any]) -> str | None:
     return None
 
 
+def _normalize_command_spec(spec: Any) -> dict[str, Any] | None:
+    """将单条命令规格统一为含 models 与 params（并保留常见顶层参数键）的结构化字典。"""
+    if isinstance(spec, list):
+        return {"models": list(spec), "params": {}}
+    if not isinstance(spec, dict):
+        return None
+    models = spec.get("models")
+    params: dict[str, Any] = {}
+    nested = spec.get("params") or spec.get("parameters")
+    if isinstance(nested, dict):
+        for k, v in nested.items():
+            if isinstance(k, str):
+                params[k] = v
+    for k, v in spec.items():
+        if k in {"models", "params", "parameters"} or not isinstance(k, str):
+            continue
+        if k not in params:
+            params[k] = v
+    if not isinstance(models, list) and not params:
+        return None
+    entry: dict[str, Any] = {
+        "models": list(models) if isinstance(models, list) else [],
+        "params": params,
+    }
+    for common_key in ("modes", "aspect_ratios", "durations"):
+        if common_key in params:
+            entry[common_key] = params[common_key]
+    return entry
+
+
 def _extract_model_catalog(payload: dict[str, Any]) -> dict[str, Any]:
     """从 who_am_i 结构化提取各生成命令的模型与参数规格（不硬编码模型名）。"""
     commands_out: dict[str, Any] = {}
@@ -1304,24 +1483,15 @@ def _extract_model_catalog(payload: dict[str, Any]) -> dict[str, Any]:
             for cmd_name, spec in src.items():
                 if not isinstance(cmd_name, str):
                     continue
-                if isinstance(spec, dict):
-                    models = spec.get("models")
-                    params = spec.get("params") or spec.get("parameters") or {}
-                    if isinstance(models, list) or isinstance(params, dict):
-                        commands_out[cmd_name] = {
-                            "models": models if isinstance(models, list) else [],
-                            "params": params if isinstance(params, dict) else {},
-                        }
-                elif isinstance(spec, list):
-                    commands_out[cmd_name] = {"models": spec, "params": {}}
+                normalized = _normalize_command_spec(spec)
+                if normalized is not None:
+                    commands_out[cmd_name] = normalized
     # 也检查顶层直接以命令名作为键的结构
     for cmd_name in _EXPECTED_COMMANDS:
         if cmd_name not in commands_out and isinstance(payload.get(cmd_name), dict):
-            spec = payload[cmd_name]
-            commands_out[cmd_name] = {
-                "models": spec.get("models") if isinstance(spec.get("models"), list) else [],
-                "params": spec.get("params") if isinstance(spec.get("params"), dict) else {},
-            }
+            normalized = _normalize_command_spec(payload[cmd_name])
+            if normalized is not None:
+                commands_out[cmd_name] = normalized
     return commands_out
 
 
@@ -1645,9 +1815,10 @@ def _login_worker(
     state = _read_login_state(pid)
 
     def _save() -> None:
-        state["updated_at"] = _now_iso()
-        with contextlib.suppress(OSError):
-            _write_login_state(pid, state)
+        with active.state_lock:
+            state["updated_at"] = _now_iso()
+            with contextlib.suppress(OSError):
+                _write_login_state(pid, state)
 
     env = dict(ctx["env"])
     # 登录过程需允许官方 CLI 打印 OAuth 授权链接并等待回调
@@ -1691,6 +1862,8 @@ def _login_worker(
                         found = extract_oauth_url(text)
                         if found:
                             url_found = True
+                            if active.cancel_event.is_set():
+                                continue
                             with _login_control:
                                 _oauth_links[pid] = (
                                     active.actor_hash,
@@ -1698,8 +1871,12 @@ def _login_worker(
                                     found,
                                     time.monotonic() + OAUTH_URL_TTL_SECONDS,
                                 )
-                            state["state"] = "awaiting_auth"
-                            _save()
+                            with active.state_lock:
+                                if not active.cancel_event.is_set():
+                                    state["state"] = "awaiting_auth"
+                                    state["updated_at"] = _now_iso()
+                                    with contextlib.suppress(OSError):
+                                        _write_login_state(pid, state)
 
         reader = threading.Thread(target=_reader, daemon=True)
         reader.start()
@@ -1728,30 +1905,49 @@ def _login_worker(
             _oauth_links.pop(pid, None)
 
         if active.cancel_event.is_set():
-            state["state"] = "canceled"
-            state["login_reason"] = "canceled"
-            _save()
+            with active.state_lock:
+                state["state"] = "canceled"
+                state["logged_in"] = False
+                state["login_reason"] = "canceled"
+                state["updated_at"] = _now_iso()
+                with contextlib.suppress(OSError):
+                    _write_login_state(pid, state)
             return
         if timed_out:
-            state["state"] = "timeout"
-            state["logged_in"] = None
-            state["login_reason"] = "timeout"
-            _save()
+            with active.state_lock:
+                state["state"] = "timeout"
+                state["logged_in"] = None
+                state["login_reason"] = "timeout"
+                state["updated_at"] = _now_iso()
+                with contextlib.suppress(OSError):
+                    _write_login_state(pid, state)
             return
 
         # 退出后、释放 L2 锁之前串行执行 who_am_i 复检（绝不仅凭退出码判成功）
         lease.heartbeat()
         who = _run_who_am_i_unlocked(ctx)
-        state["logged_in"] = who["logged_in"]
-        state["login_reason"] = who["login_reason"]
-        state["masked_account"] = who["masked_account"]
-        if who["logged_in"] is True:
-            state["state"] = "logged_in"
-        elif who["logged_in"] is False:
-            state["state"] = "failed"
-        else:
-            state["state"] = "unknown"
-        _save()
+        # 复检期间若已收到取消信号，取消态严格优先于 logged_in 落盘
+        with active.state_lock:
+            if active.cancel_event.is_set():
+                state["state"] = "canceled"
+                state["logged_in"] = False
+                state["login_reason"] = "canceled"
+                state["updated_at"] = _now_iso()
+                with contextlib.suppress(OSError):
+                    _write_login_state(pid, state)
+                return
+            state["logged_in"] = who["logged_in"]
+            state["login_reason"] = who["login_reason"]
+            state["masked_account"] = who["masked_account"]
+            if who["logged_in"] is True:
+                state["state"] = "logged_in"
+            elif who["logged_in"] is False:
+                state["state"] = "failed"
+            else:
+                state["state"] = "unknown"
+            state["updated_at"] = _now_iso()
+            with contextlib.suppress(OSError):
+                _write_login_state(pid, state)
         status_label = (
             "logged_in"
             if who["logged_in"] is True
@@ -1830,7 +2026,6 @@ def start_login(profile_id: str, actor_hash: str) -> dict[str, Any]:
         "masked_account": None,
         "remote_hint": _REMOTE_OAUTH_HINT,
     }
-    _write_login_state(pid, state)
     active = _ActiveLogin(
         job_id=job_id,
         profile_id=pid,
@@ -1838,16 +2033,34 @@ def start_login(profile_id: str, actor_hash: str) -> dict[str, Any]:
         actor_hash=actor_hash,
         cancel_event=threading.Event(),
     )
-    with _login_control:
-        _active_logins[pid] = active
-    thread = threading.Thread(
-        target=_login_worker,
-        args=(active, ctx, lease),
-        name=f"gw-kling-login-{pid}",
-        daemon=True,
-    )
-    active.thread = thread
-    thread.start()
+    handed_off = False
+    try:
+        _write_login_state(pid, state)
+        with _login_control:
+            _active_logins[pid] = active
+        thread = threading.Thread(
+            target=_login_worker,
+            args=(active, ctx, lease),
+            name=f"gw-kling-login-{pid}",
+            daemon=True,
+        )
+        active.thread = thread
+        thread.start()
+        handed_off = True
+    except BaseException as exc:
+        if not handed_off:
+            with _login_control:
+                if _active_logins.get(pid) is active:
+                    _active_logins.pop(pid, None)
+                _oauth_links.pop(pid, None)
+            lease.release()
+        if isinstance(exc, CleanroomException):
+            raise
+        if isinstance(exc, OSError):
+            raise CleanroomException(
+                503, "CLI_STATE_WRITE_FAILED", f"登录状态落盘失败：{exc}"
+            ) from exc
+        raise
     return {
         **_public_login_state(state),
         "running": True,
@@ -1908,49 +2121,63 @@ def cancel_login(
         with _login_control:
             _oauth_links.pop(pid, None)
         _terminate_process_tree(active.process)
+        with active.state_lock:
+            cur = _read_login_state(pid)
+            if cur.get("job_id") in (None, active.job_id):
+                cur["job_id"] = active.job_id
+                cur["profile_id"] = pid
+                cur["region"] = active.region
+                cur["actor_hash"] = active.actor_hash
+                cur["state"] = "canceled"
+                cur["logged_in"] = False
+                cur["login_reason"] = "canceled"
+                cur["updated_at"] = _now_iso()
+                with contextlib.suppress(OSError):
+                    _write_login_state(pid, cur)
         return {
             "profile_id": pid,
             "job_id": active.job_id,
             "canceled": True,
             "state": "canceled",
         }
-    # 分支 B：内存无活跃句柄
+    # 分支 B：内存无活跃句柄，须在持 L2 锁内重读并复核状态/归属/job_id
     lock_path, gate_path = cli_profiles.profile_lock_paths(PROVIDER, pid)
     if cli_profiles.is_lock_held_alive(lock_path, gate_path):
         raise CleanroomException(
             409, "CLI_LOCK_HOLDER_ALIVE", "该档案登录锁仍由存活进程持有"
         )
-    state = _read_login_state(pid)
-    recorded_actor = state.get("actor_hash")
-    if recorded_actor and recorded_actor != actor_hash:
-        raise CleanroomException(
-            403, "CLI_LOGIN_FORBIDDEN", "仅允许发起该登录的治理用户取消任务"
-        )
-    if state.get("state") in {"starting", "awaiting_auth"}:
+    lease = cli_profiles.acquire_profile_lock(PROVIDER, pid, op="cancel_login")
+    try:
+        state = _read_login_state(pid)
+        recorded_actor = state.get("actor_hash")
+        if recorded_actor and recorded_actor != actor_hash:
+            raise CleanroomException(
+                403, "CLI_LOGIN_FORBIDDEN", "仅允许发起该登录的治理用户取消任务"
+            )
+        if state.get("state") not in {"starting", "awaiting_auth"}:
+            return {
+                "profile_id": pid,
+                "job_id": state.get("job_id"),
+                "canceled": False,
+                "state": state.get("state", "idle"),
+            }
         if job_id is not None and state.get("job_id") != job_id:
             raise CleanroomException(
                 409, "CLI_LOGIN_JOB_MISMATCH", "登录任务标识与当前任务不匹配"
             )
-        lease = cli_profiles.acquire_profile_lock(PROVIDER, pid, op="cancel_login")
-        try:
-            state["state"] = "canceled"
-            state["login_reason"] = "canceled"
-            state["updated_at"] = _now_iso()
-            _write_login_state(pid, state)
-        finally:
-            lease.release()
+        state["state"] = "canceled"
+        state["logged_in"] = False
+        state["login_reason"] = "canceled"
+        state["updated_at"] = _now_iso()
+        _write_login_state(pid, state)
         return {
             "profile_id": pid,
             "job_id": state.get("job_id"),
             "canceled": True,
             "state": "canceled",
         }
-    return {
-        "profile_id": pid,
-        "job_id": state.get("job_id"),
-        "canceled": False,
-        "state": state.get("state", "idle"),
-    }
+    finally:
+        lease.release()
 
 
 def logout(profile_id: str) -> dict[str, Any]:
@@ -1983,11 +2210,23 @@ def logout(profile_id: str) -> dict[str, Any]:
             raise CleanroomException(504, "CLI_LOGOUT_TIMEOUT", "退出可灵登录超时，状态未知")
         if rc != 0:
             raise CleanroomException(503, "CLI_LOGOUT_FAILED", "退出可灵登录失败，状态未知")
-        # 双复检：who_am_i + 托管 .credentials 文件存在性
+        # 双复检：who_am_i 未登录 且 托管 .credentials 已清理
         who = _run_who_am_i_unlocked(ctx)
         home_dir, _ = cli_profiles.ensure_managed_profile_dirs(PROVIDER, pid)
         cred_file = home_dir / ".kling" / ".credentials"
         cred_exists = cred_file.exists() or _is_link(cred_file)
+        if who["logged_in"] is False and cred_exists:
+            # 凭据由 CLI 负责清理；若首次 logout 后仍残留，再重试一次 logout 复检
+            _run_kling_command(
+                ctx["argv_prefix"],
+                ["logout"],
+                env=ctx["env"],
+                cwd=Path(ctx["cwd"]),
+                timeout_seconds=STATUS_TIMEOUT_SECONDS,
+                max_bytes=STATUS_MAX_BYTES,
+            )
+            who = _run_who_am_i_unlocked(ctx)
+            cred_exists = cred_file.exists() or _is_link(cred_file)
         if who["logged_in"] is True:
             raise CleanroomException(
                 503, "CLI_LOGOUT_INCOMPLETE", "退出后复检仍显示已登录，请检查本机凭据"
@@ -1996,6 +2235,31 @@ def logout(profile_id: str) -> dict[str, Any]:
             raise CleanroomException(
                 503, "CLI_LOGOUT_UNKNOWN", "退出后复检失败，登录状态未知"
             )
+        if cred_exists:
+            raise CleanroomException(
+                503,
+                "CLI_LOGOUT_INCOMPLETE",
+                "退出后复检发现托管凭据文件仍残留，退出未完成，请重试",
+            )
+        with _login_control:
+            _oauth_links.pop(pid, None)
+        prev_state = _read_login_state(pid)
+        _write_login_state(
+            pid,
+            {
+                "job_id": None,
+                "profile_id": pid,
+                "region": ctx["region"],
+                "state": "logged_out",
+                "actor_hash": prev_state.get("actor_hash"),
+                "started_at": prev_state.get("started_at"),
+                "updated_at": _now_iso(),
+                "logged_in": False,
+                "login_reason": "logged_out",
+                "masked_account": None,
+                "remote_hint": _REMOTE_OAUTH_HINT,
+            },
+        )
         with contextlib.suppress(CleanroomException, OSError):
             cli_profiles.record_profile_status(
                 PROVIDER, pid, last_status="logged_out", masked_account=None
@@ -2004,7 +2268,7 @@ def logout(profile_id: str) -> dict[str, Any]:
             "provider": PROVIDER,
             "profile_id": pid,
             "logged_in": False,
-            "credentials_present": cred_exists,
+            "credentials_present": False,
             "verified": True,
         }
     finally:
