@@ -764,6 +764,11 @@ def _run_limited_process(
             reason = "wait_failed"
             break
 
+    if reason is None and cancel_event is not None and cancel_event.is_set():
+        reason = "cancelled"
+    elif reason is None and shutdown_event is not None and shutdown_event.is_set():
+        reason = "shutdown"
+
     if reason is not None:
         _terminate_owned(process)
         stopped.set()
@@ -894,6 +899,11 @@ def _run_limited_process_split(
         except OSError:
             reason = "wait_failed"
             break
+
+    if reason is None and cancel_event is not None and cancel_event.is_set():
+        reason = "cancelled"
+    elif reason is None and shutdown_event is not None and shutdown_event.is_set():
+        reason = "shutdown"
 
     if reason is not None:
         _terminate_owned(process)
