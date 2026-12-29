@@ -1,0 +1,30 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1198,
+  "authorization_basis": "GitHub Issue #1198 (QIN-826), 可灵 CLI 一键配置部署、分区管理、浏览器 OAuth 登录、余额/模型目录与多账户隔离",
+  "files": [
+    "gw/core/cli_kling.py",
+    "gw/core/cli_profiles.py",
+    "gw/core/cli_install.py",
+    "gw/core/cli_adapters.py",
+    "gw/core/cli_runtime.py",
+    "gw/api/routes_ai.py",
+    "web/embeds/api-settings.html",
+    "web/js/modules/api-settings.js",
+    "web/css/pages/api-settings.css",
+    "docs/contracts/PLATFORM-INTERFACE-CATALOG.yaml",
+    "docs/governance/agent-reports-2026-09-21/P8-A1-FRONTEND-BACKEND-API-GAP.md",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/contracts/auth/test_qin_826_kling_cli_config.py",
+    "tests/frontend/qin-826-kling-cli-config.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/e2e/test_api_settings_browser.py",
+    "tests/hygiene/fixtures/admissions/issue-1198.json",
+    "tests/contracts/settings/test_phase11_b2_platform.py",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
+    "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
+    "tests/hygiene/test_cleanroom_hygiene.py",
+    "tests/hygiene/fixtures/admissions/issue-537.json"
+  ],
+  "notes": "QIN-826：可灵 CLI 受控分区安装/升级/取消（手动选区 cn/global、SHA-512 校验、Node 18.17+/20.3+ 复用与 win-x64 托管安装）、浏览器 OAuth 登录/一次性内存链接/双分支取消/双复检退登、who_am_i 模型目录（供 QIN-827 复用）、account 脱敏余额与多账户档案隔离；登记 14 个 method+path 路由对与 11 个唯一归一化路径，基础账本保持 107 条。"
+}

@@ -39,7 +39,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from gw.core import cli_adapters, cli_install, cli_libtv, storage
+from gw.core import cli_adapters, cli_install, cli_kling, cli_libtv, storage
 from gw.core.auth import AuthContext
 from gw.core.cli_login import SHORT_COMMAND_TIMEOUT_SECONDS, LoginController
 from gw.core.errors import CleanroomException, ForbiddenException
@@ -53,6 +53,7 @@ CLI_CANDIDATES: dict[str, Sequence[str]] = {
     "gemini-cli": ("gemini", "gemini-cli", "antigravity"),
     "jimeng": ("dreamina",),
     "libtv": ("libtv",),
+    "kling": ("kling",),
 }
 
 CLI_TIMEOUT_SECONDS = 30
@@ -68,6 +69,7 @@ codex_login_controller = LoginController(
 )
 atexit.register(codex_login_controller.shutdown)
 atexit.register(cli_libtv.shutdown)
+atexit.register(cli_kling.shutdown)
 
 #: 帮助类端点固定参数；调用方提交的 command 文本**只作展示**，绝不进入 argv。
 HELP_ARGV: dict[str, tuple[str, ...]] = {
@@ -144,6 +146,8 @@ def find_cli(protocol: str) -> str | None:
     """在 PATH 中查找白名单候选命令；找不到返回 None。"""
     if protocol == "libtv":
         return cli_libtv.resolve_executable()
+    if protocol == "kling":
+        return cli_kling.resolve_executable()
     for name in CLI_CANDIDATES.get(protocol, ()):
         resolved = shutil.which(name)
         if resolved:

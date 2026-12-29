@@ -35,6 +35,8 @@ from gw.core.errors import CleanroomException
 DEFAULT_PROFILE_ID = "default"
 PROFILE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{1,47}$")
 _PROVIDER_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+_LOCK_SCOPE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+_KLING_VALID_REGIONS = frozenset({"cn", "global"})
 _LABEL_MAX_LENGTH = 48
 _HEARTBEAT_TTL_SEC = 30
 _DEFAULT_HARD_TIMEOUT_SEC = 900
@@ -216,8 +218,8 @@ def ensure_default_workspace(provider: str) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def _default_profile_record(now: str) -> dict[str, Any]:
-    return {
+def _default_profile_record(now: str, provider: str | None = None) -> dict[str, Any]:
+    record: dict[str, Any] = {
         "profile_id": DEFAULT_PROFILE_ID,
         "label": "默认账户",
         "kind": "default",
@@ -228,6 +230,10 @@ def _default_profile_record(now: str) -> dict[str, Any]:
         "last_checked_at": None,
         "masked_account": None,
     }
+    if provider == "kling":
+        record["region"] = None
+        record["region_mode"] = "inherit_installed"
+    return record
 
 
 def _default_metadata(provider: str) -> dict[str, Any]:
@@ -236,7 +242,7 @@ def _default_metadata(provider: str) -> dict[str, Any]:
         "version": 0,
         "provider": provider,
         "default_profile_id": DEFAULT_PROFILE_ID,
-        "profiles": [_default_profile_record(now)],
+        "profiles": [_default_profile_record(now, provider)],
     }
 
 
@@ -276,7 +282,7 @@ def _normalize_profile_record(
     masked_account = item.get("masked_account")
     if not isinstance(masked_account, str):
         masked_account = None
-    return {
+    record: dict[str, Any] = {
         "profile_id": profile_id,
         "label": label,
         "kind": kind,
@@ -287,6 +293,21 @@ def _normalize_profile_record(
         "last_checked_at": last_checked_at,
         "masked_account": masked_account,
     }
+    if provider == "kling":
+        if is_default:
+            record["region"] = None
+            record["region_mode"] = "inherit_installed"
+        else:
+            raw_region = item.get("region")
+            if not isinstance(raw_region, str) or raw_region not in _KLING_VALID_REGIONS:
+                raise CleanroomException(
+                    503,
+                    "CLI_PROFILE_CONFIG_INVALID",
+                    "CLI 档案配置区域不合法，请联系管理员处理",
+                )
+            record["region"] = raw_region
+            record["region_mode"] = "bound"
+    return record
 
 
 def _load_metadata(provider: str) -> dict[str, Any]:
@@ -329,7 +350,7 @@ def _load_metadata(provider: str) -> dict[str, Any]:
         seen.add(record["profile_id"])
         profiles.append(record)
     if DEFAULT_PROFILE_ID not in seen:
-        profiles.insert(0, _default_profile_record(now))
+        profiles.insert(0, _default_profile_record(now, provider_name))
         seen.add(DEFAULT_PROFILE_ID)
     default_id = value.get("default_profile_id")
     if not isinstance(default_id, str) or default_id not in seen:
@@ -411,10 +432,23 @@ def _rollback_profile_dir(provider: str, profile_id: str) -> None:
         return
 
 
-def create_profile(provider: str, label: str, expected_version: int) -> dict[str, Any]:
+def create_profile(
+    provider: str,
+    label: str,
+    expected_version: int,
+    *,
+    region: str | None = None,
+    allowed_regions: tuple[str, ...] | None = None,
+) -> dict[str, Any]:
     """在同一个 L3 命名空间锁内完成目录创建与 CAS 元数据写入，失败立即回滚。"""
     provider_name = _validate_provider(provider)
     clean_label = _validate_label(label)
+    if allowed_regions is not None:
+        if not isinstance(region, str) or region not in allowed_regions:
+            raise CleanroomException(400, "CLI_REGION_INVALID", "CLI 档案区域不合法")
+    elif provider_name == "kling":
+        if not isinstance(region, str) or region not in _KLING_VALID_REGIONS:
+            raise CleanroomException(400, "CLI_REGION_INVALID", "CLI 档案区域不合法")
     namespace = namespace_for(provider_name)
     with storage.namespace_lock(namespace):
         metadata = _load_metadata(provider_name)
@@ -435,7 +469,7 @@ def create_profile(provider: str, label: str, expected_version: int) -> dict[str
             created = True
             ensure_managed_profile_dirs(provider_name, profile_id)
             now = _now_iso()
-            record = {
+            record: dict[str, Any] = {
                 "profile_id": profile_id,
                 "label": clean_label,
                 "kind": "managed",
@@ -446,6 +480,9 @@ def create_profile(provider: str, label: str, expected_version: int) -> dict[str
                 "last_checked_at": None,
                 "masked_account": None,
             }
+            if provider_name == "kling" or region is not None:
+                record["region"] = region
+                record["region_mode"] = "bound"
             metadata["profiles"].append(record)
             metadata["version"] = metadata["version"] + 1
             _save_metadata(provider_name, metadata)
@@ -471,11 +508,12 @@ def update_profile(
     *,
     label: str | None = None,
     set_default: bool = False,
+    region: str | None = None,
 ) -> dict[str, Any]:
     """在单次 L3 CAS 临界段内更新档案名称与/或默认指向，版本精确递增 1。"""
     provider_name = _validate_provider(provider)
     pid = validate_profile_id(profile_id)
-    if label is None and not set_default:
+    if label is None and not set_default and region is None:
         raise CleanroomException(
             400, "CLI_PROFILE_UPDATE_EMPTY", "至少提供一项档案更新字段"
         )
@@ -491,6 +529,15 @@ def update_profile(
         assert record is not None
         if record["status"] == "deleting":
             raise CleanroomException(409, "CLI_PROFILE_DELETING", "CLI 档案正在删除中")
+        if region is not None:
+            if str(region).strip().lower() != str(record.get("region") or "").strip().lower():
+                raise CleanroomException(
+                    400, "CLI_PROFILE_REGION_IMMUTABLE", "CLI 档案区域创建后不可修改"
+                )
+            if clean_label is None and not set_default:
+                raise CleanroomException(
+                    400, "CLI_PROFILE_UPDATE_EMPTY", "至少提供一项档案更新字段"
+                )
         if clean_label is not None:
             record["label"] = clean_label
         if set_default:
@@ -1123,10 +1170,23 @@ def _ensure_lock_dir(provider: str, *, provider_level: bool) -> Path:
         ) from exc
 
 
-def provider_lock_paths(provider: str) -> tuple[Path, Path]:
-    """L1 锁路径：``<data_root>/cli_tools/<provider>/.locks/provider.{lock,gate}``。"""
+def _validate_lock_scope(scope: str | None) -> str | None:
+    if scope is None:
+        return None
+    text = str(scope).strip()
+    if not _LOCK_SCOPE_PATTERN.fullmatch(text):
+        raise CleanroomException(400, "CLI_LOCK_SCOPE_INVALID", "CLI 锁作用域标识不合法")
+    return text
+
+
+def provider_lock_paths(
+    provider: str, *, scope: str | None = None
+) -> tuple[Path, Path]:
+    """L1 锁路径：``<data_root>/cli_tools/<provider>/.locks/provider[_<scope>].{lock,gate}``。"""
     directory = _ensure_lock_dir(provider, provider_level=True)
-    return directory / "provider.lock", directory / "provider.gate"
+    clean_scope = _validate_lock_scope(scope)
+    stem = f"provider_{clean_scope}" if clean_scope else "provider"
+    return directory / f"{stem}.lock", directory / f"{stem}.gate"
 
 
 def profile_lock_paths(provider: str, profile_id: str) -> tuple[Path, Path]:
@@ -1294,12 +1354,11 @@ def is_lock_held_alive(lock_path: Path, gate_path: Path) -> bool:
         return False
 
 
-def is_provider_lock_held(provider: str) -> bool:
-    """只读判断指定 provider 的 L1 安装/升级锁是否被存活进程持有。"""
-    lock_path = storage.data_root() / "cli_tools" / _validate_provider(provider) / ".locks" / "provider.lock"
+def is_provider_lock_held(provider: str, *, scope: str | None = None) -> bool:
+    """只读判断指定 provider（及可选作用域）的 L1 安装/升级锁是否被存活进程持有。"""
+    lock_path, gate_path = provider_lock_paths(provider, scope=scope)
     if not lock_path.exists() and not _is_link(lock_path):
         return False
-    gate_path = lock_path.with_suffix(".gate")
     return is_lock_held_alive(lock_path, gate_path)
 
 
@@ -1307,11 +1366,12 @@ def acquire_provider_lock(
     provider: str,
     *,
     op: str,
+    scope: str | None = None,
     actor_hash: str | None = None,
     heartbeat_ttl_sec: int = _HEARTBEAT_TTL_SEC,
     hard_timeout_sec: int = _DEFAULT_HARD_TIMEOUT_SEC,
 ) -> LockLease:
-    lock_path, gate_path = provider_lock_paths(provider)
+    lock_path, gate_path = provider_lock_paths(provider, scope=scope)
     lease = acquire_lock(
         lock_path,
         gate_path,
@@ -1328,9 +1388,10 @@ def try_acquire_provider_lock(
     provider: str,
     *,
     op: str,
+    scope: str | None = None,
     hard_timeout_sec: int = _DEFAULT_HARD_TIMEOUT_SEC,
 ) -> LockLease | None:
-    lock_path, gate_path = provider_lock_paths(provider)
+    lock_path, gate_path = provider_lock_paths(provider, scope=scope)
     return acquire_lock(
         lock_path,
         gate_path,

@@ -199,6 +199,90 @@ interfaces:
     authorization: "仅 admin/governor；JSON body 需 expected_version 与 confirmed=true。"
     acceptance: "先占外部 L2 锁再标 deleting、清理目录并移除 tombstone；default 不可删；删当前默认托管档案回退 default。"
 
+  - name: kling_status
+    method: GET
+    path: /api/cli/kling/status
+    authorization: "仅 admin/governor；不受 GW_CLI_EXECUTION 约束。"
+    acceptance: "按三条确定性规则解析区域与命令，只读探测 Node、CLI 版本与登录态；L1 安装中降级只读，双区无指定档案返 region_ambiguous；不泄露凭据或本机绝对路径。"
+
+  - name: kling_install_status
+    method: GET
+    path: /api/cli/kling/install
+    authorization: "仅 admin/governor。"
+    acceptance: "返回 cn/global 双区受控安装计划、Node 运行时状态与持久化任务态，无绝对路径。"
+
+  - name: kling_install_start
+    method: POST
+    path: /api/cli/kling/install
+    authorization: "仅 admin/governor；必须显式提供 region（cn | global）、action（install | upgrade）与 confirmed=true。"
+    acceptance: "受控下载固定 0.5.13 官方 npm tarball 并强校验主机白名单、字节数、SHA-512 与安全解压；按区持有 L1 锁，缺失兼容 Node 时仅 win-x64 持 L1_node 托管安装；不覆盖既有命令或 ~/.kling。"
+
+  - name: kling_install_cancel
+    method: POST
+    path: /api/cli/kling/install/cancel
+    authorization: "仅 admin/governor；需提供 region 与可选 job_id。"
+    acceptance: "不抢 L1 锁，触发取消事件并传播至正持有的 L1_node 下载，终止进程树并清理 .stage-* 临时目录。"
+
+  - name: kling_models
+    method: GET
+    path: /api/cli/kling/models
+    authorization: "仅 admin/governor。"
+    acceptance: "按 profile_id 实时调用 who_am_i 提取各生成命令的模型与参数规格（同构供 QIN-827 复用）；未登录返 401，失败返 503 且不缓存。"
+
+  - name: kling_account
+    method: GET
+    path: /api/cli/kling/account
+    authorization: "仅 admin/governor。"
+    acceptance: "按 profile_id 实时调用 account 读取会员类型与灵感值余额，严格白名单脱敏输出。"
+
+  - name: kling_login_start
+    method: POST
+    path: /api/cli/kling/login/start
+    authorization: "仅 admin/governor；拒绝 default 档案（400 CLI_PROFILE_DEFAULT_READONLY）。"
+    acceptance: "启动托管档案浏览器 OAuth 登录并持 L2 锁（600s 硬上限）；白名单 HTTPS 授权链接仅存服务端内存（300s TTL），退出后释放 L2 前串行执行 who_am_i 复检。"
+
+  - name: kling_login_status
+    method: GET
+    path: /api/cli/kling/login/status
+    authorization: "仅 admin/governor；仅对原发起主体可见（非发起者 403 CLI_LOGIN_FORBIDDEN 且不消费链接）。"
+    acceptance: "纯只读状态快照（不抢 L2 锁、不跑 who_am_i），向原发起者一次性内存交付 oauth_url 并附远程回调提示。"
+
+  - name: kling_login_cancel
+    method: POST
+    path: /api/cli/kling/login/cancel
+    authorization: "仅 admin/governor；校验 actor_hash 与 job_id。"
+    acceptance: "双分支取消：内存有活跃句柄不抢 L2 直接中止并清内存链接；无句柄核验存活 L2 锁与落盘态后置 canceled。"
+
+  - name: kling_logout
+    method: POST
+    path: /api/cli/kling/logout
+    authorization: "仅 admin/governor；拒绝 default 档案；需 confirmed=true。"
+    acceptance: "持 L2 锁执行 logout 并以 who_am_i 与托管 .credentials 存在性双复检确认退出。"
+
+  - name: kling_profiles_list
+    method: GET
+    path: /api/cli/kling/profiles
+    authorization: "仅 admin/governor。"
+    acceptance: "返回可灵多账户档案列表、区域绑定信息、告警及 managed_profiles_supported 标志。"
+
+  - name: kling_profiles_create
+    method: POST
+    path: /api/cli/kling/profiles
+    authorization: "仅 admin/governor；需 expected_version、label（1..48）与必选 region（cn | global）。"
+    acceptance: "同 L3 临界段内创建区域不可变托管档案与独立主目录；平台不支持主目录隔离返 409；返回 201。"
+
+  - name: kling_profiles_patch
+    method: PATCH
+    path: /api/cli/kling/profiles/{profile_id}
+    authorization: "仅 admin/governor；需 expected_version；禁止修改 region。"
+    acceptance: "支持改名与设默认，单次 CAS 版本 +1；default 不可改名。"
+
+  - name: kling_profiles_delete
+    method: DELETE
+    path: /api/cli/kling/profiles/{profile_id}
+    authorization: "仅 admin/governor；JSON body 需 expected_version 与 confirmed=true。"
+    acceptance: "先占外部 L2 锁再标 deleting、清理目录并移除 tombstone；default 不可删；删当前默认托管档案回退 default。"
+
   - name: ai_upload
     method: POST
     path: /api/ai/upload

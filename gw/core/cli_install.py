@@ -88,6 +88,7 @@ def download_fixed_verified(
     max_bytes: int,
     expected_size: int | None = None,
     timeout_seconds: float = 900,
+    socket_timeout_seconds: float = 20.0,
     on_progress: Callable[[int], None] | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> None:
@@ -102,10 +103,11 @@ def download_fixed_verified(
     digest = hashlib.new(algorithm)
     count = 0
     deadline = time.monotonic() + max(1.0, float(timeout_seconds))
+    sock_timeout = max(1.0, float(socket_timeout_seconds))
     created = False
     try:
         request = urllib.request.Request(url, headers={"User-Agent": "Gods-Workbench"})
-        with opener.open(request, timeout=20) as response:
+        with opener.open(request, timeout=sock_timeout) as response:
             if not _trusted_download_url(str(response.geturl()), hosts):
                 raise OSError("来源不合法")
             if cancel_check is not None and cancel_check():
@@ -238,6 +240,121 @@ def extract_zip_safe(
                     os.chmod(destination, mode & 0o777)
             extracted.append("/".join(parts))
     return extracted
+
+
+def extract_tgz_safe(
+    tgz_path: Path,
+    dest_dir: Path,
+    *,
+    max_members: int = 10_000,
+    max_total_bytes: int = 256 * 1024 * 1024,
+    max_depth: int = 16,
+    max_ratio: float = 100.0,
+    required_top_dir: str | None = "package",
+) -> list[str]:
+    """无状态安全解压受控 .tgz：逐级防链接、防穿越、防 gzip 炸弹与非普通文件。"""
+    archive = Path(tgz_path)
+    dest = Path(dest_dir)
+    if _is_link(archive) or not archive.is_file():
+        raise OSError("发行包不存在或为链接")
+    if _is_link(dest):
+        raise OSError("解压目标包含链接")
+    archive_size = max(1, archive.stat().st_size)
+    dest.mkdir(parents=True, exist_ok=True)
+    resolved_dest = dest.resolve()
+    extracted: list[str] = []
+    declared_total = 0
+    written_total = 0
+    with tarfile.open(archive, "r:gz") as package:
+        members = package.getmembers()
+        if len(members) > max_members:
+            raise OSError("发行包含过多文件")
+        for member in members:
+            raw_name = member.name
+            if (
+                not raw_name
+                or "\x00" in raw_name
+                or "\\" in raw_name
+                or raw_name.startswith("/")
+                or ":" in raw_name
+            ):
+                raise OSError("发行包含非法路径")
+            trimmed = raw_name.rstrip("/")
+            if trimmed.startswith("./"):
+                trimmed = trimmed[2:]
+            parts = trimmed.split("/")
+            if (
+                not trimmed
+                or len(parts) > max_depth
+                or any(part in {"", ".", ".."} for part in parts)
+            ):
+                raise OSError("发行包含非法路径")
+            if required_top_dir and parts[0] != required_top_dir:
+                raise OSError("发行包顶层目录不合法")
+            if member.issym() or member.islnk():
+                raise OSError("发行包含不受支持的链接")
+            if not (member.isdir() or member.isfile()):
+                raise OSError("发行包含特殊文件")
+            destination = _zip_member_path(dest, resolved_dest, parts)
+            if member.isdir():
+                if destination.exists() and not destination.is_dir():
+                    raise OSError("发行包目录冲突")
+                destination.mkdir(parents=True, exist_ok=True)
+                if not destination.resolve().is_relative_to(resolved_dest):
+                    raise OSError("发行包含非法路径")
+                continue
+            if member.size < 0 or member.size > max_total_bytes:
+                raise OSError("发行包解压超限")
+            declared_total += member.size
+            if declared_total > max_total_bytes:
+                raise OSError("发行包解压超限")
+            if declared_total / archive_size > max_ratio:
+                raise OSError("发行包压缩比超限")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.exists() or _is_link(destination):
+                raise OSError("发行包含重复或冲突路径")
+            source = package.extractfile(member)
+            if source is None:
+                raise OSError("发行包文件缺失")
+            with source, destination.open("xb") as output:
+                written = 0
+                while block := source.read(1024 * 1024):
+                    written += len(block)
+                    written_total += len(block)
+                    if written_total > max_total_bytes:
+                        raise OSError("发行包解压超限")
+                    if written_total / archive_size > max_ratio:
+                        raise OSError("发行包压缩比超限")
+                    output.write(block)
+                if written != member.size:
+                    raise OSError("发行包成员大小不匹配")
+            extracted.append("/".join(parts))
+    return extracted
+
+
+def managed_gemini_node_path() -> Path | None:
+    """只读验签复用 QIN-706 Gemini 受控 Node；绝不修改目录或 _gemini_state。"""
+    if not _supported():
+        return None
+    try:
+        root = _gemini_directory() / "0.73.0"
+        node_archive = root / "node.zip"
+        node_exe = root / "node-v22.24.0-win-x64" / "node.exe"
+        if _is_link(root) or _is_link(node_archive) or _is_link(node_exe):
+            return None
+        if not node_archive.is_file() or not node_exe.is_file():
+            return None
+        if node_archive.stat().st_size > _MAX_BYTES:
+            return None
+        with node_archive.open("rb") as handle:
+            if hashlib.file_digest(handle, "sha256").hexdigest() != _NODE_SHA256:
+                return None
+        resolved_root = root.resolve()
+        if not node_exe.resolve().is_relative_to(resolved_root):
+            return None
+        return node_exe
+    except OSError:
+        return None
 
 
 def _is_link(path: Path) -> bool:

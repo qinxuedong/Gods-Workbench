@@ -48,7 +48,7 @@ from gw.agent_runtime.models import (
     VersionedMutation,
 )
 from gw.agent_runtime.service import GateDecisionRequest
-from gw.core import cli_adapters, cli_install, cli_libtv, cli_runtime
+from gw.core import cli_adapters, cli_install, cli_kling, cli_libtv, cli_runtime
 from gw.core.auth import (
     require_authenticated,
     require_edit_access,
@@ -64,14 +64,16 @@ from gw.settings import chat as chat_runtime
 
 @asynccontextmanager
 async def _platform_ai_lifespan(app):
-    """应用启动时恢复 LibTV CLI 状态，关闭时回收控制器明确持有的子进程。"""
+    """应用启动时恢复 LibTV/Kling CLI 状态，关闭时回收控制器明确持有的子进程。"""
     cli_libtv.recover_on_startup()
+    cli_kling.recover_on_startup()
     try:
         yield
     finally:
         cli_runtime.login_controller.shutdown()
         cli_runtime.codex_login_controller.shutdown()
         cli_libtv.shutdown()
+        cli_kling.shutdown()
 
 
 router = APIRouter(tags=["platform-ai"], lifespan=_platform_ai_lifespan)
@@ -184,6 +186,72 @@ class LibtvProfilePatchRequest(BaseModel):
 
 class LibtvProfileDeleteRequest(BaseModel):
     """删除托管 LibTV CLI 档案（JSON body 显式确认与 CAS 版本）。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_version: StrictInt = Field(..., ge=0)
+    confirmed: Literal[True]
+
+
+class KlingInstallRequest(BaseModel):
+    """可灵 CLI 安装或升级前必须显式选择区域并确认服务器修改。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmed: Literal[True]
+    action: Literal["install", "upgrade"]
+    region: Literal["cn", "global"]
+
+
+class KlingInstallCancelRequest(BaseModel):
+    """取消指定区域进行中的可灵 CLI 安装或升级。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    region: Literal["cn", "global"]
+    job_id: str | None = Field(None, min_length=1, max_length=128)
+
+
+class KlingLoginStartRequest(BaseModel):
+    """可灵 CLI 浏览器 OAuth 登录发起请求（仅托管档案）。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    profile_id: str = Field(..., min_length=1, max_length=64)
+
+
+class KlingLoginCancelRequest(BaseModel):
+    """可灵 CLI 登录取消请求（双分支取消，不与活跃登录互锁）。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    profile_id: str = Field(..., min_length=1, max_length=64)
+    job_id: str | None = Field(None, min_length=1, max_length=128)
+
+
+class KlingLogoutRequest(BaseModel):
+    """可灵 CLI 退出登录请求（仅托管档案且需显式确认）。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    profile_id: str = Field(..., min_length=1, max_length=64)
+    confirmed: Literal[True]
+
+
+class KlingProfileCreateRequest(BaseModel):
+    """创建托管可灵 CLI 档案（必须显式绑定区域，创建后不可改区）。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_version: StrictInt = Field(..., ge=0)
+    label: str = Field(..., min_length=1, max_length=48)
+    region: Literal["cn", "global"]
+
+
+class KlingProfilePatchRequest(BaseModel):
+    """更新托管可灵 CLI 档案名称或默认指向（禁止改区）。"""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    expected_version: StrictInt = Field(..., ge=0)
+    label: str | None = Field(None, min_length=1, max_length=48)
+    set_default: bool | None = None
+
+
+class KlingProfileDeleteRequest(BaseModel):
+    """删除托管可灵 CLI 档案（JSON body 显式确认与 CAS 版本）。"""
 
     model_config = ConfigDict(extra="forbid", strict=True)
     expected_version: StrictInt = Field(..., ge=0)
@@ -1381,7 +1449,7 @@ def put_cli_setup(
 
 @router.get("/api/cli/discovery/{provider}", summary="读取服务器 CLI 路径观察")
 def cli_discovery(
-    provider: Literal["codex", "gemini", "agy", "libtv"],
+    provider: Literal["codex", "gemini", "agy", "libtv", "kling"],
     response: Response,
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
@@ -1393,12 +1461,12 @@ def cli_discovery(
 
 @router.post("/api/cli/probe/{provider}", summary="检查服务器 CLI 是否可运行")
 def cli_probe_version(
-    provider: Literal["jimeng", "codex", "gemini", "agy"],
+    provider: Literal["jimeng", "codex", "gemini", "agy", "kling"],
     response: Response,
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ) -> dict[str, Any]:
-    if provider == "jimeng":
+    if provider in {"jimeng", "kling"}:
         require_governance_access(authorization, x_user_role)
     else:
         require_authenticated(authorization, x_user_role)
@@ -1749,6 +1817,199 @@ def libtv_profiles_delete(
     require_governance_access(authorization, x_user_role)
     _set_private_cli_headers(response)
     return cli_libtv.delete_profile_payload(profile_id, payload.expected_version)
+
+
+@router.get("/api/cli/kling/status", summary="探测可灵 CLI 环境、区域与登录状态")
+def kling_status(
+    response: Response,
+    profile_id: str = Query("default", min_length=1, max_length=64),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.status_overview(profile_id)
+
+
+@router.get("/api/cli/kling/install", summary="读取可灵 CLI 双区安装计划与任务状态")
+def kling_install_status(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.install_plan()
+
+
+@router.post("/api/cli/kling/install", summary="受控安装或升级指定区域可灵 CLI")
+def kling_install_start(
+    payload: KlingInstallRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.start_install(payload.region, payload.action)
+
+
+@router.post("/api/cli/kling/install/cancel", summary="取消指定区域进行中的可灵 CLI 安装或升级")
+def kling_install_cancel(
+    payload: KlingInstallCancelRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.cancel_install(payload.region, job_id=payload.job_id)
+
+
+@router.get("/api/cli/kling/models", summary="读取可灵 CLI 模型目录与参数规格")
+def kling_models(
+    response: Response,
+    profile_id: str = Query("default", min_length=1, max_length=64),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.kling_get_model_schema(profile_id)
+
+
+@router.get("/api/cli/kling/account", summary="读取可灵 CLI 会员类型与灵感值余额")
+def kling_account(
+    response: Response,
+    profile_id: str = Query("default", min_length=1, max_length=64),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.account_overview(profile_id)
+
+
+@router.post("/api/cli/kling/login/start", summary="发起托管可灵 CLI 浏览器 OAuth 登录")
+def kling_login_start(
+    payload: KlingLoginStartRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.start_login(
+        payload.profile_id, cli_runtime.stable_cli_actor_key(context)
+    )
+
+
+@router.get("/api/cli/kling/login/status", summary="只读查询可灵 CLI 登录状态与一次性 OAuth 链接")
+def kling_login_status(
+    response: Response,
+    profile_id: str = Query(..., min_length=1, max_length=64),
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.login_status(
+        profile_id, cli_runtime.stable_cli_actor_key(context)
+    )
+
+
+@router.post("/api/cli/kling/login/cancel", summary="取消可灵 CLI 登录任务")
+def kling_login_cancel(
+    payload: KlingLoginCancelRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    context = require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.cancel_login(
+        payload.profile_id,
+        cli_runtime.stable_cli_actor_key(context),
+        job_id=payload.job_id,
+    )
+
+
+@router.post("/api/cli/kling/logout", summary="退出托管可灵 CLI 档案登录")
+def kling_logout(
+    payload: KlingLogoutRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.logout(payload.profile_id)
+
+
+@router.get("/api/cli/kling/profiles", summary="读取可灵 CLI 多账户档案列表")
+def kling_profiles_list(
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.list_profiles()
+
+
+@router.post(
+    "/api/cli/kling/profiles",
+    status_code=status.HTTP_201_CREATED,
+    summary="创建托管可灵 CLI 档案",
+)
+def kling_profiles_create(
+    payload: KlingProfileCreateRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.create_profile(
+        payload.label, payload.region, payload.expected_version
+    )
+
+
+@router.patch(
+    "/api/cli/kling/profiles/{profile_id}",
+    summary="更新可灵 CLI 档案名称或默认指向",
+)
+def kling_profiles_patch(
+    profile_id: str,
+    payload: KlingProfilePatchRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.update_profile(
+        profile_id,
+        payload.expected_version,
+        label=payload.label,
+        set_default=payload.set_default is True,
+    )
+
+
+@router.delete(
+    "/api/cli/kling/profiles/{profile_id}",
+    summary="删除托管可灵 CLI 档案",
+)
+def kling_profiles_delete(
+    profile_id: str,
+    payload: KlingProfileDeleteRequest,
+    response: Response,
+    authorization: str | None = Header(None),
+    x_user_role: str = Header("editor", alias="X-User-Role"),
+) -> dict[str, Any]:
+    require_governance_access(authorization, x_user_role)
+    _set_private_cli_headers(response)
+    return cli_kling.delete_profile(profile_id, payload.expected_version)
 
 
 @router.get(
