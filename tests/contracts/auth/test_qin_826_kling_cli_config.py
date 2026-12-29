@@ -434,6 +434,15 @@ def test_controlled_install_sha512_validation_and_cancel(kling_env, monkeypatch)
 
 def test_profiles_lifecycle_region_immutability_and_default_protection(kling_env):
     client = kling_env["client"]
+    # 初始 GET /api/cli/kling/profiles 必须为每条档案返回布尔 is_default，且仅 default_profile_id 为 True
+    initial = client.get("/api/cli/kling/profiles", headers=ADMIN_HEADERS)
+    assert initial.status_code == 200
+    initial_data = initial.json()
+    assert initial_data["default_profile_id"] == "default"
+    assert len(initial_data["profiles"]) == 1
+    assert initial_data["profiles"][0]["profile_id"] == "default"
+    assert initial_data["profiles"][0]["is_default"] is True
+
     # default 不可改名、不可删、不可登录/退登
     assert (
         client.patch(
@@ -476,8 +485,13 @@ def test_profiles_lifecycle_region_immutability_and_default_protection(kling_env
         headers=ADMIN_HEADERS,
     )
     assert created.status_code == 201
-    v1 = created.json()["version"]
-    pid = [p["profile_id"] for p in created.json()["profiles"] if p["profile_id"] != "default"][0]
+    created_data = created.json()
+    v1 = created_data["version"]
+    pid = [p["profile_id"] for p in created_data["profiles"] if p["profile_id"] != "default"][0]
+    assert {p["profile_id"]: p["is_default"] for p in created_data["profiles"]} == {
+        "default": True,
+        pid: False,
+    }
 
     # HTTP PATCH 拒绝传 region（extra="forbid" -> 400）
     bad_patch = client.patch(
@@ -509,8 +523,19 @@ def test_profiles_lifecycle_region_immutability_and_default_protection(kling_env
         headers=ADMIN_HEADERS,
     )
     assert patched.status_code == 200
-    assert patched.json()["default_profile_id"] == pid
-    v2 = patched.json()["version"]
+    patched_data = patched.json()
+    assert patched_data["default_profile_id"] == pid
+    assert {p["profile_id"]: p["is_default"] for p in patched_data["profiles"]} == {
+        "default": False,
+        pid: True,
+    }
+    refetched = client.get("/api/cli/kling/profiles", headers=ADMIN_HEADERS)
+    assert refetched.status_code == 200
+    assert {p["profile_id"]: p["is_default"] for p in refetched.json()["profiles"]} == {
+        "default": False,
+        pid: True,
+    }
+    v2 = patched_data["version"]
 
     deleted = client.request(
         "DELETE",
@@ -519,7 +544,11 @@ def test_profiles_lifecycle_region_immutability_and_default_protection(kling_env
         headers=ADMIN_HEADERS,
     )
     assert deleted.status_code == 200
-    assert deleted.json()["default_profile_id"] == "default"
+    deleted_data = deleted.json()
+    assert deleted_data["default_profile_id"] == "default"
+    assert {p["profile_id"]: p["is_default"] for p in deleted_data["profiles"]} == {
+        "default": True,
+    }
 
 
 def test_oauth_login_oneshot_actor_isolation_models_account_and_logout(kling_env, monkeypatch):

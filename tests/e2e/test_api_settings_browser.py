@@ -3551,9 +3551,12 @@ if (cmd === 'login') {
         page.locator("#klingSpecialPanel").wait_for(state="visible")
         page.wait_for_function("() => document.querySelectorAll('#klingProfileList .kling-profile-card').length >= 1")
 
-        # AC1：初始区域选择器未选中
+        # AC1：初始区域选择器未选中；默认档案卡带「默认」徽章且「设为默认」按钮禁用
         assert page.locator("#klingInstallRegionCnBtn").get_attribute("aria-pressed") == "false"
         assert page.locator("#klingInstallRegionGlobalBtn").get_attribute("aria-pressed") == "false"
+        default_card = page.locator("#klingProfileList .kling-profile-card[data-profile-id='default']")
+        assert "默认" in (default_card.locator(".kling-profile-badges").text_content() or "")
+        assert page.locator("#klingSetDefaultProfileBtn").is_disabled()
 
         # B7：新建托管档案后「立即」点击登录按钮，不得与后台 status 探测自冲突报 409/启动失败
         page.locator("#klingNewProfileLabel").fill("实测国内主号")
@@ -3562,6 +3565,22 @@ if (cmd === 'login') {
         page.wait_for_function(
             "() => (document.getElementById('klingProfileStatus')?.textContent || '').includes('已创建 cn 区域托管档案')"
         )
+        # 切换默认档案到新建托管档案：验证真实后端返回 is_default 驱动「默认」徽章与「设为默认」禁用态
+        assert not page.locator("#klingSetDefaultProfileBtn").is_disabled()
+        page.locator("#klingSetDefaultProfileBtn").click()
+        page.wait_for_function(
+            "() => (document.getElementById('klingProfileStatus')?.textContent || '').includes('设为默认档案')"
+        )
+        meta_after_default = cli_profiles.read_metadata("kling")
+        managed_pid_pre = [
+            p["profile_id"] for p in meta_after_default["profiles"] if p["profile_id"] != "default"
+        ][0]
+        managed_card = page.locator(
+            f"#klingProfileList .kling-profile-card[data-profile-id='{managed_pid_pre}']"
+        )
+        assert "默认" in (managed_card.locator(".kling-profile-badges").text_content() or "")
+        assert "默认" not in (default_card.locator(".kling-profile-badges").text_content() or "")
+        assert page.locator("#klingSetDefaultProfileBtn").is_disabled()
         page.locator("#klingLoginStartBtn").click()
         page.locator("#klingOauthLinkBox").wait_for(state="visible", timeout=15000)
         assert "klingai.com/auth/authorize" in (page.locator("#klingOauthLinkBox").text_content() or "")
@@ -3859,4 +3878,250 @@ def test_qin_826_kling_cli_missing_node_real_backend_dom(monkeypatch, tmp_path):
         assert cli_kling.NODE_REQUIREMENT_TEXT in progress_text
         assert "手动" in progress_text
         assert "已就绪" not in progress_text
+        assert errors == []
+
+
+def test_qin_826_kling_cli_non_governance_readonly_banner(monkeypatch, tmp_path):
+    """QIN-826：非治理权限 403 时可灵面板展示只读提示并禁用变更按钮。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        page.route(
+            "**/api/cli/kling/**",
+            lambda route: route.fulfill(
+                status=403,
+                content_type="application/json",
+                body=json.dumps({"detail": {"code": "FORBIDDEN", "message": "仅治理角色可操作"}}),
+            ),
+        )
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        page.locator("#cliProviderList [data-special-panel='kling']").click()
+        page.locator("#klingSpecialPanel").wait_for(state="visible")
+        page.locator("#klingReadonlyNotice").wait_for(state="visible")
+        assert page.locator("#klingCreateProfileBtn").is_disabled()
+        assert page.locator("#klingInstallPlanBtn").is_disabled()
+        assert page.locator("#klingLoginStartBtn").is_disabled()
+        assert page.locator("#klingSetDefaultProfileBtn").is_disabled()
+        assert errors == []
+
+
+@pytest.mark.parametrize("initial_preference", ["default", "light"])
+@pytest.mark.parametrize("entry", ENTRIES)
+def test_api_settings_initial_theme_matches_host(
+    entry, initial_preference, monkeypatch, tmp_path
+):
+    """冷启动首屏主题必须与宿主一致：覆盖默认深色、已存亮色与切换/刷新保持。"""
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        is_host = entry.startswith("/static/pages/")
+        host_frame = page.frame_locator("#iframeApiSettings") if is_host else None
+
+        def host_theme():
+            return page.evaluate("document.documentElement.getAttribute('data-theme')")
+
+        def assert_theme(theme_frame, theme):
+            assert theme_frame.locator(f"html[data-theme='{theme}']").count() == 1
+            if host_frame is not None:
+                assert host_theme() == theme
+            snapshot = theme_frame.locator("body").evaluate(
+                """() => {
+                    const html = document.documentElement;
+                    const body = document.body;
+                    const htmlCs = getComputedStyle(html);
+                    const bodyCs = getComputedStyle(body);
+                    const sidebarCs = getComputedStyle(document.querySelector('.sidebar'));
+                    return {
+                        htmlTheme: html.getAttribute('data-theme'),
+                        bodyTheme: body.getAttribute('data-theme'),
+                        htmlClass: html.className,
+                        bodyClass: body.className,
+                        rootBgImage: htmlCs.backgroundImage,
+                        htmlBg: htmlCs.backgroundColor,
+                        bodyBg: bodyCs.backgroundColor,
+                        sidebarBg: sidebarCs.backgroundColor,
+                        sidebarColor: sidebarCs.color,
+                    };
+                }"""
+            )
+            assert snapshot["htmlTheme"] == theme, snapshot
+            assert snapshot["bodyTheme"] == theme, snapshot
+            if theme == "dark":
+                assert "studio-theme-dark" in snapshot["htmlClass"], snapshot
+                assert "theme-light" not in snapshot["htmlClass"], snapshot
+                assert "studio-theme-dark" in snapshot["bodyClass"], snapshot
+                assert "theme-light" not in snapshot["bodyClass"], snapshot
+                # 深色容器梯度；若被翻成亮色会落到 rgb(234, 232, 226) / rgb(243, 242, 238)
+                assert "rgb(23, 25, 32)" in snapshot["rootBgImage"], snapshot
+                expected_sidebar = (
+                    "rgb(8, 10, 14)" if host_frame is not None else "rgb(16, 18, 23)"
+                )
+                assert snapshot["sidebarBg"] == expected_sidebar, snapshot
+            else:
+                assert "theme-light" in snapshot["htmlClass"], snapshot
+                assert "studio-theme-dark" not in snapshot["htmlClass"], snapshot
+                assert "theme-light" in snapshot["bodyClass"], snapshot
+                assert "studio-theme-dark" not in snapshot["bodyClass"], snapshot
+                assert snapshot["rootBgImage"] == "none", snapshot
+                assert snapshot["htmlBg"] == "rgb(234, 232, 226)", snapshot
+                assert snapshot["bodyBg"] == "rgb(234, 232, 226)", snapshot
+                expected_sidebar = (
+                    "rgb(252, 251, 248)"
+                    if host_frame is not None
+                    else "rgb(243, 242, 238)"
+                )
+                assert snapshot["sidebarBg"] == expected_sidebar, snapshot
+                assert snapshot["sidebarColor"] == "rgb(30, 32, 36)", snapshot
+
+        if initial_preference == "light":
+            # 先用同源页面写入持久化主题偏好，再冷启动目标入口（模拟用户上次选过亮色）。
+            page.goto(base + ENTRIES[0], wait_until="domcontentloaded")
+            page.evaluate(
+                """() => {
+                    for (const key of ['studio_theme', 'canvas_theme', 'theme']) {
+                        localStorage.setItem(key, 'light');
+                    }
+                }"""
+            )
+        expected = "light" if initial_preference == "light" else "dark"
+        frame = open_settings(page, base, entry)
+        assert_theme(frame, expected)
+
+        # 宿主切换主题时双向同步仍然有效
+        other = "dark" if expected == "light" else "light"
+        page.evaluate("theme => window.StudioTheme.set(theme)", other)
+        frame.locator(f"html[data-theme='{other}']").wait_for(state="attached")
+        if host_frame is not None:
+            assert host_theme() == other
+        assert frame.locator(f"html[data-theme='{other}']").count() == 1
+
+        # 切回目标主题后刷新：深色与亮色两种持久化偏好都必须保持
+        page.evaluate("theme => window.StudioTheme.set(theme)", expected)
+        frame.locator(f"html[data-theme='{expected}']").wait_for(state="attached")
+        page.reload(wait_until="networkidle")
+        frame = host_frame if host_frame is not None else page
+        frame.locator("#providerList .empty").wait_for(state="attached")
+        assert_theme(frame, expected)
+        assert errors == []
+
+
+def test_picker_keeps_scroll_after_toggling_rows_and_category_select_all(
+    monkeypatch, tmp_path
+):
+    """QIN-829：模型选择浮层滚动到下方后点击模型行/全选，列滚动位置不得跳回顶部。"""
+    many_images = [f"seedream-{i:02d}" for i in range(1, 21)]
+    many_videos = [f"seedance-{i:02d}" for i in range(1, 31)]
+    monkeypatch.setattr(
+        cli_runtime,
+        "jimeng_discover_models",
+        lambda endpoint="/api/providers/fetch-models": {
+            "image_models": many_images,
+            "video_models": many_videos,
+            "audio_models": [],
+            "chat_models": [],
+            "model_names": {},
+            "model_names_by_kind": {"image": {}, "video": {}, "audio": {}, "chat": {}},
+            "model_descriptions": {},
+            "model_descriptions_by_kind": {
+                "image": {},
+                "video": {},
+                "audio": {},
+                "chat": {},
+            },
+            "source": "cli_catalog",
+        },
+    )
+
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        frame = open_settings(page, base, ENTRIES[0])
+        add_jimeng_page(frame)
+        frame.locator("#fetchModelsBtn").click()
+        frame.locator("#modelPickerOverlay").wait_for(state="visible")
+
+        def scroll_positions():
+            return frame.locator("#pickerList .picker-col-list").evaluate_all(
+                "els => els.map(el => Math.round(el.scrollTop))"
+            )
+
+        overflow = frame.locator("#pickerList .picker-col-list").evaluate_all(
+            """els => els.map(el => ({
+                cat: el.closest('.picker-col')?.dataset.pickerCol,
+                scrollHeight: el.scrollHeight,
+                clientHeight: el.clientHeight,
+            }))"""
+        )
+        assert [item["cat"] for item in overflow] == ["image", "video"], overflow
+        assert all(
+            item["scrollHeight"] > item["clientHeight"] for item in overflow
+        ), overflow
+
+        # 两列均滚到下方后，点击视频列当前可见的一行
+        frame.locator(
+            "#pickerList [data-picker-col='image'] .picker-col-list"
+        ).evaluate("el => { el.scrollTop = 180; }")
+        frame.locator(
+            "#pickerList [data-picker-col='video'] .picker-col-list"
+        ).evaluate("el => { el.scrollTop = 300; }")
+        before = scroll_positions()
+        assert before[0] > 100 and before[1] > 200, before
+
+        row_index = frame.locator(
+            "#pickerList [data-picker-col='video'] .picker-col-list"
+        ).evaluate(
+            """el => {
+                const rect = el.getBoundingClientRect();
+                const row = document
+                    .elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+                    ?.closest('.picker-row');
+                return row ? Number(row.dataset.pickerIndex) : null;
+            }"""
+        )
+        assert row_index is not None
+        row = frame.locator(f"#pickerList [data-picker-index='{row_index}']")
+        assert row.get_attribute("aria-pressed") == "false"
+        row.click()
+        assert row.get_attribute("aria-pressed") == "true"
+        assert (
+            row.locator(".picker-checkbox").evaluate(
+                "el => el.classList.contains('checked')"
+            )
+            is True
+        )
+        assert scroll_positions() == before, "点击模型行后列滚动位置被重置"
+        assert (
+            frame.locator(
+                "#pickerList [data-picker-col='video'] .picker-col-count"
+            ).inner_text()
+            == "1/30"
+        )
+        assert (
+            frame.locator(
+                "#pickerList [data-picker-select-all='video']"
+            ).get_attribute("aria-checked")
+            == "mixed"
+        )
+        assert frame.locator("#sumVideo").inner_text() == "视频 1"
+        assert frame.locator("#sumUnsel").inner_text() == "未选 49"
+
+        # 分类全选 / 取消全选同样保持两列滚动位置，并同步计数与汇总
+        select_all = frame.locator("#pickerList [data-picker-select-all='video']")
+        select_all.click()
+        assert scroll_positions() == before, "分类全选后列滚动位置被重置"
+        assert select_all.get_attribute("aria-checked") == "true"
+        assert (
+            frame.locator(
+                "#pickerList [data-picker-col='video'] .picker-col-count"
+            ).inner_text()
+            == "30/30"
+        )
+        assert frame.locator("#sumVideo").inner_text() == "视频 30"
+        assert frame.locator("#sumUnsel").inner_text() == "未选 20"
+
+        select_all.click()
+        assert scroll_positions() == before, "取消全选后列滚动位置被重置"
+        assert select_all.get_attribute("aria-checked") == "false"
+        assert (
+            frame.locator(
+                "#pickerList [data-picker-col='video'] .picker-col-count"
+            ).inner_text()
+            == "0/30"
+        )
+        assert frame.locator("#sumVideo").inner_text() == "视频 0"
+        assert frame.locator("#sumUnsel").inner_text() == "未选 50"
         assert errors == []

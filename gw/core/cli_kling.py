@@ -1986,7 +1986,8 @@ def _login_worker(
                 state["logged_in"] = None
                 state["login_reason"] = "login_error"
             state["updated_at"] = _now_iso()
-            _write_login_state(pid, state)
+            with contextlib.suppress(OSError):
+                _write_login_state(pid, state)
     finally:
         with _login_control:
             if _active_logins.get(pid) is active:
@@ -2296,12 +2297,29 @@ def logout(profile_id: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def list_profiles() -> dict[str, Any]:
-    metadata = cli_profiles.read_metadata(PROVIDER)
+def _format_profiles_payload(
+    metadata: dict[str, Any], *, managed_supported: bool
+) -> dict[str, Any]:
+    default_id = metadata.get("default_profile_id") or cli_profiles.DEFAULT_PROFILE_ID
+    profiles = [
+        {
+            **item,
+            "is_default": item.get("profile_id") == default_id,
+        }
+        for item in metadata.get("profiles", [])
+    ]
     return {
         **metadata,
-        "managed_profiles_supported": managed_profiles_supported(),
+        "profiles": profiles,
+        "managed_profiles_supported": managed_supported,
     }
+
+
+def list_profiles() -> dict[str, Any]:
+    metadata = cli_profiles.read_metadata(PROVIDER)
+    return _format_profiles_payload(
+        metadata, managed_supported=managed_profiles_supported()
+    )
 
 
 def create_profile(label: str, region: str, expected_version: int) -> dict[str, Any]:
@@ -2319,10 +2337,7 @@ def create_profile(label: str, region: str, expected_version: int) -> dict[str, 
         region=clean_region,
         allowed_regions=KLING_REGIONS,
     )
-    return {
-        **metadata,
-        "managed_profiles_supported": True,
-    }
+    return _format_profiles_payload(metadata, managed_supported=True)
 
 
 def update_profile(
@@ -2339,10 +2354,9 @@ def update_profile(
         label=label,
         set_default=set_default,
     )
-    return {
-        **metadata,
-        "managed_profiles_supported": managed_profiles_supported(),
-    }
+    return _format_profiles_payload(
+        metadata, managed_supported=managed_profiles_supported()
+    )
 
 
 def delete_profile(profile_id: str, expected_version: int) -> dict[str, Any]:
@@ -2353,10 +2367,9 @@ def delete_profile(profile_id: str, expected_version: int) -> dict[str, Any]:
                 409, "CLI_PROFILE_BUSY", "该档案正在执行登录任务，请先取消后再删除"
             )
     metadata = cli_profiles.delete_profile(PROVIDER, pid, expected_version)
-    return {
-        **metadata,
-        "managed_profiles_supported": managed_profiles_supported(),
-    }
+    return _format_profiles_payload(
+        metadata, managed_supported=managed_profiles_supported()
+    )
 
 
 # ---------------------------------------------------------------------------

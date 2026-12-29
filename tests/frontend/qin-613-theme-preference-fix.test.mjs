@@ -635,3 +635,50 @@ test('AC14: 默认启动页、恢复上次页面、任务中心自动刷新、�
   assert.match(settingsJsSource, /preferences\.default_page/, 'settings.js 必须保留 default_page 处理');
   assert.match(homeControllerJsSource, /getElementById\(['"]languageToggle['"]\)/, 'home-controller.js 必须保留 languageToggle 绑定');
 });
+
+test('StudioTheme.apply() 无参与非 undefined 非法值都必须重应用当前已存主题（API 设置 iframe 首屏主题回归）', () => {
+  const { mockWindow } = createMockEnvironment();
+  executeThemeJs(mockWindow);
+  const root = mockWindow.document.documentElement;
+  const StudioTheme = mockWindow.StudioTheme;
+
+  assert.equal(StudioTheme.get(), 'dark', '未设置时默认深色模式');
+  StudioTheme.apply();
+  assert.equal(root.getAttribute('data-theme'), 'dark', '无参 apply() 不得把默认深色翻成亮色');
+  assert.equal(root.classList.contains('studio-theme-dark'), true);
+  assert.equal(root.classList.contains('theme-light'), false);
+
+  // 已存亮色：无参、undefined 与非 undefined 非法值都不得篡改当前已选主题。
+  StudioTheme.set('light');
+  assert.equal(StudioTheme.get(), 'light');
+  StudioTheme.apply();
+  assert.equal(root.getAttribute('data-theme'), 'light', '无参 apply() 必须保持当前已选亮色');
+  for (const invalid of [undefined, 'blue', '', null]) {
+    StudioTheme.apply(invalid);
+    assert.equal(
+      root.getAttribute('data-theme'),
+      'light',
+      `非法主题值 ${JSON.stringify(invalid)} 不得篡改当前已选亮色`
+    );
+  }
+  // 显式合法值只切换当前 DOM，不改写已存偏好；随后无参 apply() 必须重应用已存亮色。
+  StudioTheme.apply('dark');
+  assert.equal(root.getAttribute('data-theme'), 'dark', '显式传入合法主题仍按参数切换');
+  assert.equal(StudioTheme.get(), 'light', '显式 apply 不得改写已存主题偏好');
+  StudioTheme.apply();
+  assert.equal(root.getAttribute('data-theme'), 'light', '无参 apply() 必须重应用已存亮色而非保留临时显式主题');
+
+  // 已存深色：非 undefined 非法值同样必须回退到当前已存深色（防止仅判 undefined 的假实现）。
+  StudioTheme.set('dark');
+  assert.equal(StudioTheme.get(), 'dark');
+  for (const invalid of ['blue', '', null]) {
+    StudioTheme.apply(invalid);
+    assert.equal(
+      root.getAttribute('data-theme'),
+      'dark',
+      `已存深色时非法主题值 ${JSON.stringify(invalid)} 不得把主题翻成亮色`
+    );
+  }
+  StudioTheme.apply('light');
+  assert.equal(root.getAttribute('data-theme'), 'light', '显式传入合法亮色仍按参数切换');
+});
