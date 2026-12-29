@@ -502,10 +502,10 @@ class TransferService:
                 raise _error(409, "TRANSFER_SOURCE_CHANGED", "已登记产物在回传前发生变化")
             try:
                 os.link(temporary, target)
-            except FileExistsError:
+            except FileExistsError as exc:
                 size, existing_hash = self._digest_file(target)
                 if size != expected_size or existing_hash != expected_sha256:
-                    raise _error(409, "TRANSFER_TARGET_EXISTS", "目标文件已存在且内容不同，未覆盖")
+                    raise _error(409, "TRANSFER_TARGET_EXISTS", "目标文件已存在且内容不同，未覆盖") from exc
             except OSError:
                 raise _error(409, "TRANSFER_ATOMIC_PUBLISH_UNAVAILABLE", "目标目录不支持安全的不覆盖发布") from None
         except CleanroomException:

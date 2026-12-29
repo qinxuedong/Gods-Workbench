@@ -51,7 +51,7 @@ def _seed_assets(root: Path, nested: Path, sibling: Path) -> tuple[str, str, str
             ("ast_qin664_nested", nested_id, nested_id, "nested.mp4", "project_hidden"),
             ("ast_qin664_visible", sibling_id, sibling_id, "folder/visible.mp4", "project_visible"),
         )
-        for asset_id, physical_root_id, source_id, relpath, project_id in records:
+        for asset_id, physical_root_id, source_id, relpath, _project_id in records:
             raw["assets"][asset_id] = {
                 "asset_id": asset_id,
                 "name": f"sharedneedle-{asset_id}.mp4",

@@ -367,20 +367,3 @@ def test_delete_outputs_clears_preview_cache_too(
 
     assert removed["removed"] == 2, removed
     assert _cache_files(media_runtime) == []
-
-
-def test_delete_outputs_clears_preview_cache_too(
-    media_runtime: dict[str, Path]
-) -> None:
-    """删除缩略图缓存时必须一并清掉预览派生缓存，避免磁盘残留。"""
-    asset_id = _register_asset(media_runtime, "clean.png", _png(180, 90, (20, 30, 40)))
-    media_repo.generate_thumbnail({"asset_id": asset_id, "width": 256})
-    media_repo.preview_bytes({"asset_id": asset_id, "w": 256})
-    media_repo.preview_bytes({"asset_id": asset_id, "w": 512})
-    # 256 命中预生成产物（不再另存），512 另存一份预览缓存。
-    assert len(_cache_files(media_runtime)) == 2
-
-    removed = media_repo.delete_outputs("thumbnails", {"asset_ids": [asset_id]})
-
-    assert removed["removed"] == 2, removed
-    assert _cache_files(media_runtime) == []

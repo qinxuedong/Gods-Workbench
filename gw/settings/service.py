@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -34,6 +33,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
@@ -286,7 +286,7 @@ class StorageSettingsService:
     def _excluded_browse_directory_names() -> frozenset[str]:
         """返回目录浏览须自动隐藏的系统内部目录名集合（小写精确匹配）。"""
         excluded = {"god-recycler", "god-cache", ".gods-workbench"}
-        try:
+        with contextlib.suppress(Exception):  # 媒体设置不可读时保留默认排除目录
             media_path = storage.data_root() / "media_settings.json"
             if media_path.is_file():
                 payload = json.loads(media_path.read_text(encoding="utf-8"))
@@ -294,8 +294,6 @@ class StorageSettingsService:
                 cache_folder = str((thumbnails or {}).get("cache_folder") or "").strip()
                 if cache_folder and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", cache_folder):
                     excluded.add(cache_folder.casefold())
-        except Exception:
-            pass
         return frozenset(excluded)
 
     def browse_directories(self, path: str | None = None) -> dict[str, Any]:
@@ -602,10 +600,8 @@ class StorageSettingsService:
                 new_keys = set()
                 for entry in entries:
                     if entry.get("path"):
-                        try:
+                        with contextlib.suppress(Exception):  # 忽略无法标准化的路径项
                             new_keys.add(storage.directory_path_key(str(entry["path"])))
-                        except Exception:
-                            pass
                 for old in old_entries:
                     old_id = str(old.get("id") or "")
                     old_path = str(old.get("path") or "")
@@ -1384,7 +1380,7 @@ class StorageAllowedRootsService:
                 add_path(tpath)
 
         target_keys = _normalized_target_keys(target_paths)
-        try:
+        with contextlib.suppress(Exception):  # 设置快照不可用时跳过扩展来源匹配
             settings_state = default_storage_settings_service._state.read()
             for bucket in ("extra_local_entries", "removed_extra_local_entries"):
                 for entry in settings_state.get(bucket) or []:
@@ -1396,10 +1392,8 @@ class StorageAllowedRootsService:
                             if val:
                                 target_ids.add(val)
                         add_path(entry.get("path"))
-        except Exception:
-            pass
 
-        try:
+        with contextlib.suppress(Exception):  # 注册表只读快照不可用时跳过别名展开
             registry_snapshot = _DEFAULT_CASCADE_HOOKS["readonly_registry_snapshot"]()
             for source_id, bound in (registry_snapshot.get("root_aliases") or {}).items():
                 if not isinstance(bound, dict):
@@ -1409,10 +1403,8 @@ class StorageAllowedRootsService:
                     target_ids.add(str(source_id))
                     for alias in bound.get("aliases") or []:
                         add_path(alias)
-        except Exception:
-            pass
 
-        try:
+        with contextlib.suppress(Exception):  # 分面快照不可用时跳过别名合并
             for facet in _DEFAULT_CASCADE_HOOKS["root_facets"]():
                 facet_ids = {
                     str(item)
@@ -1421,8 +1413,6 @@ class StorageAllowedRootsService:
                 }
                 if facet_ids & target_ids:
                     target_ids.update(facet_ids)
-        except Exception:
-            pass
 
         return {item for item in target_ids if item}, target_paths, primary_path
 
@@ -1432,15 +1422,13 @@ class StorageAllowedRootsService:
         target_ids, target_paths, _ = self._collect_root_cascade_targets(root_id, roots_state)
         target_keys = _normalized_target_keys(target_paths)
         identities = [root_id]
-        try:
+        with contextlib.suppress(Exception):  # 设置快照不可用时保留已收集身份
             snapshot = default_storage_settings_service.get_snapshot()
             for entry in snapshot.extra_local_entries:
                 if _entry_matches_targets(entry, target_ids, target_keys):
                     eid = str(entry.get("id") or "").strip()
                     if eid and eid not in identities:
                         identities.append(eid)
-        except Exception:
-            pass
         return identities
 
     def get_snapshot(self, *, probe: bool = True) -> StorageAllowedRootsSnapshot:
@@ -1717,10 +1705,8 @@ class StorageAllowedRootsService:
                     rec["aliases"] = prev_aliases
                     state["revision"] = int(state.get("revision", 1)) + 1
 
-            try:
+            with contextlib.suppress(Exception):  # 回滚失败不掩盖原始异常
                 self._state.mutate(rollback)
-            except Exception:
-                pass
             raise
 
         _stop_index_jobs_and_invalidate_caches(target_ids, target_paths)
@@ -1792,10 +1778,8 @@ class StorageAllowedRootsService:
                     rec["active"] = False
                     state["revision"] = int(state.get("revision", 1)) + 1
 
-            try:
+            with contextlib.suppress(Exception):  # 回滚失败不掩盖原始异常
                 self._state.mutate(rollback)
-            except Exception:
-                pass
             raise
 
         _DEFAULT_CASCADE_HOOKS["invalidate_caches"]()

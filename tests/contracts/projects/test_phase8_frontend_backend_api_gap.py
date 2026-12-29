@@ -1287,7 +1287,7 @@ def test_contract_endpoints_without_frontend_path_literal_match_baseline():
     """
     front = _frontend_api_paths()
     actual = []
-    for method, route, source in _contract_pairs():
+    for method, route, _source in _contract_pairs():
         if route not in front:
             actual.append(f"{method} {route}")
     expected = set(KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL)

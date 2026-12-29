@@ -1154,8 +1154,8 @@ class SQLiteVecEngine:
                 chunk = unique_ids[start : start + _EMBEDDING_FETCH_CHUNK]
                 placeholders = ",".join("?" * len(chunk))
                 rows = self._db.execute(
-                    f"SELECT asset_id, shot_index, content_hash "
-                    f"FROM mvp1_shots WHERE asset_id IN ({placeholders})",  # noqa: S608
+                    f"SELECT asset_id, shot_index, content_hash "  # noqa: S608 - 仅由参数化占位符拼接
+                    f"FROM mvp1_shots WHERE asset_id IN ({placeholders})",
                     chunk,
                 ).fetchall()
                 for row in rows:
@@ -1539,8 +1539,8 @@ class SQLiteVecEngine:
                     chunk = ids[start : start + _EMBEDDING_FETCH_CHUNK]
                     placeholders = ",".join("?" * len(chunk))
                     fetched = self._db.execute(
-                        f"SELECT rowid, embedding FROM {self._SHOT_VECTORS} "
-                        f"WHERE rowid IN ({placeholders})",  # noqa: S608
+                        f"SELECT rowid, embedding FROM {self._SHOT_VECTORS} "  # noqa: S608 - 固定表名常量与参数化占位符
+                        f"WHERE rowid IN ({placeholders})",
                         chunk,
                     ).fetchall()
                     for vector_row in fetched:

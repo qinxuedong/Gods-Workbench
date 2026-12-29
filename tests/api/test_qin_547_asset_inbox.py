@@ -178,7 +178,7 @@ def test_migrate_only_covers_assets_visible_to_current_owner(inbox_runtime):
     """阻断 2：迁移经 iter_library_items → asset_visible，必须带上请求主体上下文。"""
     local_file = inbox_runtime["allowed"] / "shared.png"
     local_file.write_bytes(b"shared")
-    mine = _register_item("我的素材.png", local_file.as_uri(), owner=_owner_key())
+    _register_item("我的素材.png", local_file.as_uri(), owner=_owner_key())
     other = _register_item("别人的素材.png", local_file.as_uri(), owner="someone-else")
 
     with TestClient(create_app()) as client:

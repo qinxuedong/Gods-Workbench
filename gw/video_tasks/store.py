@@ -33,7 +33,6 @@ from gw.core.runtime_paths import (
     MODE_PROD,
     RuntimePathError,
     _canonical,
-    _inside,
     resolve_runtime_paths,
 )
 

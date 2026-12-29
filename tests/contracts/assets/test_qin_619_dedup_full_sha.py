@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -32,9 +31,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.asset_registry import collector, dedup_confirm, governance, index_jobs, repository as repo
+from gw.asset_registry import collector, dedup_confirm, index_jobs, repository as repo
 from gw.core import storage
-from gw.core.errors import CleanroomException
 
 ADMIN = {"Authorization": "Bearer qin619-admin", "X-User-Role": "admin"}
 EDITOR = {"Authorization": "Bearer qin619-editor", "X-User-Role": "editor"}
@@ -663,7 +661,7 @@ def test_ac14_worker_lock_cold_hot_stale_pid_reuse_unresponsive_and_exit_cleanup
         clock_ns=lambda: now_ns[0],
         heartbeat_ttl_seconds=1.0,
     )
-    holder_payload = holder.acquire("job_dedup_00000001", 1)
+    holder.acquire("job_dedup_00000001", 1)
     holder.mark_running()
     contender = dedup_confirm.DedupWorkerLock(
         lock_root,

@@ -408,7 +408,6 @@ def auth_callback(
     任何失败都**不放行登录**，而是重定向回应用页并携带 ``auth_error`` 标记。
     """
     gw_oidc_flow = session_store.cookie_value(request.cookies, "flow")
-    gw_session = session_store.cookie_value(request.cookies, "session")
     runtime = load_runtime_auth_config()
     app_target = DEFAULT_POST_LOGIN_REDIRECT
 

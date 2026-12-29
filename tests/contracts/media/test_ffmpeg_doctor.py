@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """QIN-607：FFmpeg doctor 自检端点契约测试。
 
 AC4：需认证 200、未认证 401、只读三态 found/source/version、无绝对路径回显；

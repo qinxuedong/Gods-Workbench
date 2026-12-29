@@ -36,7 +36,6 @@ from pydantic import ValidationError
 from gw.agent_episode.references import (
     NOTE_MAX_LENGTH,
     ReferenceDecision,
-    ReferenceItem,
     ReferenceSet,
     ReferenceStore,
     ReferenceVersionConflict,

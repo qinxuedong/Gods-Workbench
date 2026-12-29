@@ -34,7 +34,7 @@ from fastapi.testclient import TestClient
 from gw.api.app import create_app
 from gw.asset_registry import repository as asset_repo
 from gw.core import storage
-from gw.projects_hub.service import ProjectsService, default_projects_service
+from gw.projects_hub.service import ProjectsService
 
 ADMIN_HEADERS = {
     "Authorization": "Bearer test-admin-token",

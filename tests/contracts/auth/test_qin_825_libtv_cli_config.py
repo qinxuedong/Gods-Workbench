@@ -23,7 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.core import cli_install, cli_libtv, cli_profiles, cli_runtime, storage
+from gw.core import cli_install, cli_libtv, cli_profiles
 
 GOVERNOR = {"Authorization": "Bearer qin825-governor", "X-User-Role": "governor"}
 GOVERNOR_2 = {"Authorization": "Bearer qin825-governor-other", "X-User-Role": "governor"}

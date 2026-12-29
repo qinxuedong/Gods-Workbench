@@ -1,5 +1,6 @@
 """API设置页浏览器回归：隔离本地账户，不访问真实Provider或个人浏览器。"""
 
+import contextlib
 import json
 import hashlib
 import io
@@ -3019,13 +3020,11 @@ def test_qin825_libtv_async_guards_slow_cancel_out_of_order_and_failure_preserve
         # 切到 image 并拉取，随后放行迟到的旧 video 响应，验证不会被旧响应串写
         page.locator("#libtvModelTypeImageBtn").click()
         page.locator("#libtvFetchModelsBtn").click()
-        try:
+        with contextlib.suppress(Exception):  # 旧路由若已中止或页面关闭则忽略
             fulfill_json(
                 pending_video_routes.pop(0),
                 [{"key": "vid-stale-999", "name": "旧视频模型", "type": "video"}],
             )
-        except Exception:
-            pass
         page.wait_for_function(
             "() => (document.getElementById('libtvModelsList')?.textContent || '').includes('img-fresh-1')"
         )
@@ -3649,7 +3648,6 @@ if (cmd === 'login') {
 
 def test_qin_826_kling_cli_risk_install_failed_slow_hint_and_race(monkeypatch, tmp_path):
     """QIN-826 风险场景真实 DOM 回归：B5 安装失败详情不冒充已就绪、B6 unsupported 降级、3s 慢提示与切档乱序丢弃。"""
-    import time as _time
 
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
         def fulfill_json(route, payload, status_code=200):
@@ -3822,7 +3820,7 @@ def test_qin_826_kling_cli_risk_install_failed_slow_hint_and_race(monkeypatch, t
         page.locator("#klingProfileList .kling-profile-card[data-profile-id='default']").click()
         page.wait_for_function("() => document.getElementById('klingEnvStateBadge')?.textContent === '未登录'")
         for held in held_slow_routes:
-            try:
+            with contextlib.suppress(Exception):  # 旧路由若已中止则忽略
                 fulfill_json(
                     held,
                     {
@@ -3842,8 +3840,6 @@ def test_qin_826_kling_cli_risk_install_failed_slow_hint_and_race(monkeypatch, t
                         "managed_profiles_supported": True,
                     },
                 )
-            except Exception:
-                pass
         page.wait_for_timeout(300)
         assert page.locator("#klingEnvStateBadge").text_content() == "未登录"
         assert errors == []

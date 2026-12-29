@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -34,7 +33,6 @@ from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
 from gw.asset_registry import index_jobs, repository as repo
-from gw.core import storage
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 

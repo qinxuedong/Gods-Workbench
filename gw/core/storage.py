@@ -45,13 +45,10 @@ from typing import Any
 
 from gw.core.errors import CleanroomException
 from gw.core.runtime_paths import (
-    LOCAL_AUTH_DB_ENV,
     MODE_TEST,
-    RUNTIME_MODE_ENV,
     RUNTIME_PATH_ENV_NAMES,
     RuntimePathError,
     RuntimePaths,
-    VIDEO_DATA_DIR_ENV,
     resolve_runtime_paths,
 )
 from gw.core.write_window import guard_write
@@ -1393,9 +1390,9 @@ def validate_projects_root(
         except OSError:
             raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "父目录不存在或不可访问，请先确认上级目录") from None
         if stat.S_ISLNK(parent_info.st_mode) or _is_reparse_point_info(parent_info):
-            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "父目录不允许为符号链接或重解析点")
+            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "父目录不允许为符号链接或重解析点") from None
         if not stat.S_ISDIR(parent_info.st_mode):
-            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "上级路径不是有效目录")
+            raise CleanroomException(400, "INVALID_PROJECTS_ROOT", "上级路径不是有效目录") from None
         try:
             candidate.mkdir(exist_ok=True)
         except OSError as exc:
@@ -1741,20 +1738,16 @@ def write_file_atomic(target: Path, data: bytes) -> int:
 def _projects_state_file_candidates() -> list[Path]:
     """返回当前上下文可能存放 projects.json 的候选路径（零循环依赖）。"""
     candidates: list[Path] = []
-    try:
+    with contextlib.suppress(Exception):  # 工作区上下文未就绪时跳过执行根探测
         from gw.workspaces import context as workspace_context
 
         exec_root = workspace_context.execution_root()
         if exec_root is not None:
             candidates.append(Path(exec_root).expanduser().resolve(strict=False) / "projects.json")
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):  # 数据根未就绪时跳过
         d_root = data_root().expanduser().resolve(strict=False) / "projects.json"
         if d_root not in candidates:
             candidates.append(d_root)
-    except Exception:
-        pass
     return candidates
 
 
@@ -1797,7 +1790,7 @@ def _lookup_persisted_project_workspace_binding(
             if isinstance(candidate, dict):
                 record = candidate
         elif dir_hint:
-            for item_id, candidate in projects.items():
+            for _item_id, candidate in projects.items():
                 if not isinstance(candidate, dict):
                     continue
                 cand_dir = str(candidate.get("workspace_dir") or "").strip()
@@ -4200,7 +4193,7 @@ def _acquire_lock_file(path: Path, *, label: str) -> DataDirLock:
             handle.close()
             raise DataDirLockedError(
                 f"{label}已被另一个神工坊进程占用（{path.parent}）", code="LOCK_HELD"
-            )
+            ) from error
         marker = path.with_name(path.name + ".recover")
         try:
             fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -4233,7 +4226,7 @@ def _acquire_lock_file(path: Path, *, label: str) -> DataDirLock:
             handle.close()
             raise DataDirLockedError(
                 f"{label}陈旧锁恢复失败", code="LOCK_STALE_UNRECOVERABLE"
-            )
+            ) from error
     try:
         _write_lock_identity(handle, path)
     except OSError:

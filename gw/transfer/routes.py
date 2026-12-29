@@ -406,10 +406,10 @@ def _publish_no_replace(
             raise _error(422, "TRANSFER_STAGING_CORRUPT", "暂存文件与校验回执不一致")
         try:
             os.link(temp_path, target)
-        except FileExistsError:
+        except FileExistsError as exc:
             size, existing_hash = _sha256_file(target)
             if size != expected_size or existing_hash != expected_sha256:
-                raise _error(409, "TRANSFER_TARGET_EXISTS", "目标文件已存在且内容不同，未覆盖")
+                raise _error(409, "TRANSFER_TARGET_EXISTS", "目标文件已存在且内容不同，未覆盖") from exc
         except OSError:
             raise _error(409, "TRANSFER_ATOMIC_PUBLISH_UNAVAILABLE", "目标文件系统不支持安全的不覆盖发布") from None
         return True
@@ -960,7 +960,7 @@ def retry_transfer(
 ):
     owner_id = _authorize(authorization, x_user_role)
     record = service.get(transfer_id, owner_id=owner_id)
-    context = _assert_current_context(record)
+    _assert_current_context(record)
     _available_space(storage.data_root())
     return service.retry(transfer_id, owner_id=owner_id, expected_version=payload.expected_version)
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -22,6 +21,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -320,10 +320,8 @@ def _rollback(files: Iterable[Path], os_entry_ids: Iterable[str], license_path: 
                 )
             except CleanroomException:
                 pass
-        try:
+        with contextlib.suppress(Exception):  # 回滚阶段清理系统字体登记不得再抛
             _remove_os_entry(entry_id)
-        except Exception:  # noqa: BLE001 - 回滚阶段不得再抛
-            pass
     for path in files:
         try:
             if path.is_file():

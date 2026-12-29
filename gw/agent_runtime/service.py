@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import inspect
 import json
@@ -51,7 +52,6 @@ from gw.agent_runtime.models import (
     ModelInvocationResult,
     NonEmptyText,
     PausedReason,
-    Reason,
     ReviewConclusion,
     ReviewDecisionRequest,
     ReviewRecord,
@@ -1314,7 +1314,6 @@ class AgentRuntimeService:
             current_stage=proposal.target_stage,
             paused_reason=None,
         )
-        evidence = review.rollback_proposal.get("evidence", [])
         event = make_event(
             run.run_id,
             next_run.version.root,
@@ -2090,7 +2089,8 @@ class AgentRuntimeService:
                 )
             finally:
                 if requires_gate and self.budget_port is not None:
-                    try:
+                    # 结算失败保留 reserved_unknown 保守计数，不阻断已放行阶段。
+                    with contextlib.suppress(Exception):
                         await self.budget_port.settle(
                             BudgetSettlement(
                                 operation_id=operation_id,
@@ -2102,9 +2102,6 @@ class AgentRuntimeService:
                                 ),
                             )
                         )
-                    except Exception:
-                        # 结算失败保留 reserved_unknown 保守计数，不阻断已放行阶段。
-                        pass
             if not invoked:
                 continue
             record["invoked"].append(

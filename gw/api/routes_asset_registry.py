@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -27,6 +26,7 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -43,12 +43,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, File, Form, Header, Query, Request, Response, status, UploadFile
+from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from gw.asset_registry import dedup_confirm, governance, media_probe, repository as repo, index_jobs
 from gw.asset_registry.service import (
-    ASSET_REGISTRY_NOT_INTEGRATED,
     DATA_STATUS_NOT_INTEGRATED,
     DATA_STATUS_OK,
     default_asset_registry_service,
@@ -774,22 +773,18 @@ def _embedding_runtime_snapshot() -> Dict[str, Any]:
     }
     if torch_module is None:
         return snapshot
-    try:
+    with contextlib.suppress(Exception):  # 可选 torch 运行时探测失败时返回基础快照
         snapshot["torch_version"] = str(getattr(torch_module, "__version__", ""))
         snapshot["torch_num_threads"] = int(torch_module.get_num_threads())
         snapshot["torch_num_interop_threads"] = int(
             torch_module.get_num_interop_threads()
         )
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):  # 可选 CUDA 设备探测失败时按不可用处理
         cuda = torch_module.cuda
         snapshot["cuda_available"] = bool(cuda.is_available())
         if snapshot["cuda_available"]:
             snapshot["cuda_device_count"] = int(cuda.device_count())
             snapshot["cuda_device_name"] = str(cuda.get_device_name(0))
-    except Exception:
-        pass
     return snapshot
 
 
@@ -1351,11 +1346,9 @@ def shutdown_model_downloads(*, timeout: float = 5.0) -> None:
 
 
 atexit.register(shutdown_model_downloads)
-try:
+with contextlib.suppress(Exception):  # 兼容不支持路由生命周期事件的精简路由器
     router.add_event_handler("startup", lambda: _recover_model_download_state(storage.data_root()))
     router.add_event_handler("shutdown", shutdown_model_downloads)
-except Exception:
-    pass
 
 
 @router.get("/shot-vectors/status", summary="读取视觉向量状态")
@@ -2176,7 +2169,7 @@ def update_registry_asset_content_labels(
             require_project_write_context(pid, context)
         except CleanroomException as exc:
             if exc.status_code == 404:
-                raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在")
+                raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在") from exc
             raise
     return {
         **repo.update_content_labels(
@@ -2938,7 +2931,7 @@ def update_registry_asset(
             require_project_write_context(pid, context)
         except CleanroomException as exc:
             if exc.status_code == 404:
-                raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在")
+                raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在") from exc
             raise
     body = _payload(payload)
     _version(body, required=True)
@@ -2965,7 +2958,7 @@ def delete_registry_asset(
             require_project_write_context(pid, context)
         except CleanroomException as exc:
             if exc.status_code == 404:
-                raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在")
+                raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在") from exc
             raise
     source_id = str(raw_asset.get("storage_root_id") or raw_asset.get("root_id") or "")
     source_policy = default_storage_settings_service.get_snapshot().local_library_read_only
@@ -3815,7 +3808,6 @@ def confirm_root_alias(
         state_aliases = registry_state.get("root_aliases", {})
 
         root_status = "active"
-        root_active = True
         extra_known_paths: Optional[List[str]] = None
         source = next(
             (
@@ -3838,7 +3830,6 @@ def confirm_root_alias(
                 source = removed_source
                 source_id = str(removed_source.get("id") or source_id)
                 root_status = "removed"
-                root_active = bool(removed_source.get("root_active"))
                 extra_known_paths = removed_source.get("extra_known_paths")
 
         if source is None:

@@ -18,6 +18,7 @@
 严格对齐 BEHAVIOR-SPEC-CANVAS.md、BEHAVIOR-SPEC-SMART-CANVAS.md 以及 CANVAS-INTERFACE-CATALOG.yaml 契约规范。
 """
 
+import contextlib
 import copy
 import json
 import logging
@@ -1184,15 +1185,13 @@ class GodCanvasService:
     def _resolve_project_name(self, project_id: str) -> str:
         if project_id == "default":
             return "default"
-        try:
+        with contextlib.suppress(Exception):  # 项目服务不可用时回退 project_id 显示
             from gw.projects_hub import service as projects
 
             with projects.default_projects_service._operation() as (_, state, __):
                 item = (state.get("projects") or {}).get(project_id)
                 if isinstance(item, dict) and item.get("name"):
                     return str(item["name"])
-        except Exception:
-            pass
         return project_id
 
     def wait_for_job(self, job_id: str, timeout: float = 10.0) -> bool:

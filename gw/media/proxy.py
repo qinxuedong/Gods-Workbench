@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -540,12 +541,10 @@ def descriptor(payload: dict[str, Any]) -> dict[str, Any]:
     if result.get("version_id"):
         query["version_id"] = result["version_id"]
     elif not result.get("asset_id"):
-        try:
+        with contextlib.suppress(Exception):  # 源路径补全失败时保留已有查询参数
             source_path = _source(payload)[0]
             query["path"] = storage.relative_display(source_path)
             query["root_id"] = storage.location_identity(source_path)[0]
-        except Exception:
-            pass
     result["proxy_url"] = "/api/media-proxy/content?" + urlencode(query)
     result["data_status"] = "complete"
     result["data_gaps"] = []

@@ -18,10 +18,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
+import contextlib
 import json
 import math
 import os
-from pathlib import Path
 from typing import Any
 import uuid
 
@@ -782,7 +782,7 @@ def adopt_stage_draft(
 def _resolve_project_display_name(project_id: str, explicit_name: str | None = None) -> str:
     if explicit_name and str(explicit_name).strip():
         return str(explicit_name).strip()
-    try:
+    with contextlib.suppress(Exception):  # 项目服务不可用时回退 project_id 显示
         from gw.projects_hub import service as projects_service_module
 
         record = projects_service_module.default_projects_service.get_project(project_id)
@@ -791,8 +791,6 @@ def _resolve_project_display_name(project_id: str, explicit_name: str | None = N
         name = getattr(record, "name", None)
         if name:
             return str(name)
-    except Exception:
-        pass
     return project_id
 
 

@@ -226,16 +226,3 @@ def test_cache_artifact_name_covers_every_thumbnail_format() -> None:
         assert media_repo.is_cache_artifact_name(name), name
     for name in ("ast_0001.mp4", "ast_0001.jpg", "proxy.mp4"):
         assert not media_repo.is_cache_artifact_name(name), name
-
-
-def test_cache_artifact_name_covers_every_thumbnail_format() -> None:
-    """迁移 / 清理只认可识别的产物名，三种缩略图格式与视频预览都必须覆盖。"""
-    for name in (
-        "ast_0001.jpg.png",
-        "ast_0001.jxl",
-        "ast_0001.webp",
-        "ast_0001-w0256-0123456789abcdef.frame.jpg",
-    ):
-        assert media_repo.is_cache_artifact_name(name), name
-    for name in ("ast_0001.mp4", "ast_0001.jpg", "proxy.mp4"):
-        assert not media_repo.is_cache_artifact_name(name), name

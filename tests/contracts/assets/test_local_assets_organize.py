@@ -1316,7 +1316,6 @@ def test_multi_root_missing_root_id_isolation_in_registry(organize_env):
     """验证注册表侧未登记 root_id 的条目按真实物理路径匹配，不会在多根环境下误改其他根条目。"""
     client = organize_env["client"]
     rid1 = organize_env["root_id_1"]
-    rid2 = organize_env["root_id_2"]
     root1 = organize_env["user_root_1"]
     root2 = organize_env["user_root_2"]
 

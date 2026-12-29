@@ -115,10 +115,10 @@ def _materialize(spec: Dict[str, str]) -> Dict[str, Any]:
         try:
             tmp.write_bytes(data)
             os.replace(tmp, target)
-        except OSError:
+        except OSError as exc:
             tmp.unlink(missing_ok=True)
             raise CleanroomException(503, "BUILTIN_LUT_MATERIALIZE_FAILED",
-                                     "内置 LUT 物化到数据根失败")
+                                     "内置 LUT 物化到数据根失败") from exc
     return {
         "asset_id": BUILTIN_LUT_ASSET_ID_PREFIX + spec["slug"],
         "name": spec["file"],

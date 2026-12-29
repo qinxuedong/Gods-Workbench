@@ -329,8 +329,8 @@ def store_content(data: bytes, name: str, source_url: str = "", title: str = "",
             if item.get("metadata", {}).get("collect_sha256") == digest and item.get("workflow_owner") == owner:
                 asset_id = item["asset_id"]
 
-                def add_source(state):
-                    asset = state["assets"][asset_id]
+                def add_source(state, *, _asset_id: str = asset_id):
+                    asset = state["assets"][_asset_id]
                     asset["metadata"].setdefault("collect_sources", []).append(source)
                     asset["version"] += 1
                     asset["updated_at"] = storage.now_iso()

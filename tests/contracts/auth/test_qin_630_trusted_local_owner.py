@@ -51,10 +51,11 @@ def auth_db_path() -> str:
 
 def read_table(name: str) -> list[dict]:
     """直接读账户库，断言落盘事实（不依赖 HTTP 表述）。"""
+    assert name.isidentifier(), f"非法表名: {name}"
     connection = sqlite3.connect(auth_db_path())
     connection.row_factory = sqlite3.Row
     try:
-        rows = connection.execute(f"SELECT * FROM {name}").fetchall()
+        rows = connection.execute(f"SELECT * FROM {name}").fetchall()  # noqa: S608 - 测试辅助表名已白名单校验
         return [dict(row) for row in rows]
     finally:
         connection.close()

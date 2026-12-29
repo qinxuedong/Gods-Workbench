@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """QIN-642：Windows 映射网络盘解析对齐、跨会话提示与允许根快速快照契约测试。"""
 
 from __future__ import annotations

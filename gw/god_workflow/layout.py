@@ -132,15 +132,21 @@ def _barycenter_sweep(
             reference_positions = {node: index for index, node in enumerate(reference)}
             neighbours = incoming if downward else outgoing
 
-            def key(node: str) -> tuple[float, int]:
+            def key(
+                node: str,
+                *,
+                _ref_pos: dict[str, int] = reference_positions,
+                _neighbours: dict[str, list[str]] = neighbours,
+                _pos: dict[str, int] = positions,
+            ) -> tuple[float, int]:
                 anchors = [
-                    reference_positions[parent]
-                    for parent in neighbours.get(node, [])
-                    if parent in reference_positions
+                    _ref_pos[parent]
+                    for parent in _neighbours.get(node, [])
+                    if parent in _ref_pos
                 ]
                 if anchors:
-                    return (sum(anchors) / len(anchors), positions[node])
-                return (float(positions[node]), positions[node])
+                    return (sum(anchors) / len(anchors), _pos[node])
+                return (float(_pos[node]), _pos[node])
 
             order[layer] = sorted(order[layer], key=key)
     return order

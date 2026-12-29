@@ -1,6 +1,5 @@
 """QIN-548：本地资源 multipart 上传、目录树与文件夹改名契约。"""
 
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient

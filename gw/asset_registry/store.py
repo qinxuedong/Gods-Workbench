@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -36,6 +35,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -647,7 +647,7 @@ def read_sections(db_path: Path, names: Iterable[str]) -> Dict[str, Any]:
         conn = _connect_reader(db_path)
         placeholders = ",".join("?" for _ in name_list)
         rows = conn.execute(
-            "SELECT name, payload FROM registry_sections WHERE name IN (%s)"
+            "SELECT name, payload FROM registry_sections WHERE name IN (%s)"  # noqa: S608 - 仅由参数化占位符拼接
             % placeholders,
             name_list,
         ).fetchall()
@@ -877,10 +877,8 @@ class RegistryState:
         with self._lock():
             db_path = self._db_path()
             if db_is_active(db_path):
-                try:
+                with contextlib.suppress(Exception):  # 外部 JSON 同步失败时回退既有 SQLite 快照
                     self._sync_external_locked(strict=False)
-                except Exception:
-                    pass
                 loaded = load_full(db_path)
                 if loaded is not None:
                     return loaded
@@ -891,10 +889,8 @@ class RegistryState:
         with self._lock():
             db_path = self._db_path()
             if db_is_active(db_path):
-                try:
+                with contextlib.suppress(Exception):  # 外部 JSON 同步失败时回退既有 SQLite 快照
                     self._sync_external_locked(strict=False)
-                except Exception:
-                    pass
                 sections = read_sections(db_path, (name,))
                 if name in sections:
                     return sections[name]

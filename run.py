@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -44,11 +45,9 @@ from urllib.request import urlopen
 import uvicorn
 
 if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
-    try:
+    with contextlib.suppress(Exception):  # 非交互控制台不支持 reconfigure 时静默跳过
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
 
 from gw.core.runtime_paths import (
     MODE_DEV,
@@ -377,23 +376,19 @@ def _get_lan_ip() -> str | None:
     """尝试获取本机局域网活跃 IPv4 地址；失败或无可用 IP 时优雅降级返回 None。"""
     import socket
 
-    try:
+    with contextlib.suppress(Exception):  # 无外网路由时回退主机名探测
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.connect(("8.8.8.8", 80))
             candidate = sock.getsockname()[0]
             if candidate and not candidate.startswith("127.") and candidate != "0.0.0.0":
                 return candidate
-    except Exception:
-        pass
 
-    try:
+    with contextlib.suppress(Exception):  # 主机名解析失败时返回 None
         hostname = socket.gethostname()
         candidates = socket.gethostbyname_ex(hostname)[2]
         for ip in candidates:
             if not ip.startswith("127.") and ip != "0.0.0.0" and ":" not in ip:
                 return ip
-    except Exception:
-        pass
 
     return None
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """QIN-598 资源文件夹移出 / 清除索引 / 注销来源统一级联契约测试。"""
 
 from __future__ import annotations
@@ -6,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
-import time
 from pathlib import Path
 
 import pytest

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """QIN-827: 可灵 CLI 接入真实视频生成（kling_cli 协议）端到端契约与故障回归。"""
 
 from __future__ import annotations

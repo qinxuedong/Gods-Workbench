@@ -306,8 +306,8 @@ def _resolve_upstream_image_paths(payload: dict[str, Any]) -> list[str]:
                             pass
                         proj_candidate = gw_storage.projects_root() / display
                         _add_if_file(str(proj_candidate))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("解析画布参考资产路径失败，已回退既有路径: %s", exc)
 
     return paths
 
@@ -841,8 +841,8 @@ class CanvasWorkflowExecutor:
                         error=str(exc),
                         error_code="CANVAS_EXECUTION_ERROR",
                     )
-            except Exception:
-                pass
+            except Exception as update_exc:
+                logger.warning("标记画布任务 %s 失败状态时异常: %s", job_id, update_exc)
         finally:
             with self._lock:
                 self._threads.pop(job_id, None)

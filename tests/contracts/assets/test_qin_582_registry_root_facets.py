@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """QIN-582（GitHub #674）：来源根挂载探测的请求内复用与有界缓存契约。
 
 夹具全部内存态：注册表、允许根状态与挂载探测都是可控替身，不访问真实素材库。
@@ -282,7 +281,6 @@ def test_ttl_expiry_reprobes_mount(roots_env: dict, monkeypatch: pytest.MonkeyPa
 def test_warm_latency_beats_uncached_baseline(
     roots_env: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    env = roots_env
     repo.list_assets(100, 0, None, None, None)  # 预热
     warm = _timed(lambda: repo.list_assets(100, 0, None, None, None))
     assert _p95(warm) <= 200.0, f"预热后 p95 应 ≤200ms，实测 {_p95(warm):.1f}ms"

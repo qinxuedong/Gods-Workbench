@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from collections.abc import Mapping
 from typing import Any
@@ -135,15 +136,13 @@ class EpisodeRuntimeBridge:
             if wb.get("written"):
                 from gw.episode_pipeline import repository as episode_repo
 
-                try:
+                with contextlib.suppress(Exception):  # 编排状态回写失败不阻断当前阶段产物交付
                     episode_repo.update_orchestration_state(
                         binding["pipeline_id"],
                         expected_epoch=int(binding["orchestration_epoch"]),
                         current_stage=wb["stage_code"],
                         active_agent_stage=stage,
                     )
-                except Exception:
-                    pass
         return candidate
 
     async def review(
@@ -176,7 +175,7 @@ class EpisodeRuntimeBridge:
             ):
                 from gw.episode_pipeline import repository as episode_repo
 
-                try:
+                with contextlib.suppress(Exception):  # 编排状态回写失败不阻断草稿交付
                     episode_repo.update_orchestration_state(
                         binding["pipeline_id"],
                         expected_epoch=int(binding["orchestration_epoch"]),
@@ -185,8 +184,6 @@ class EpisodeRuntimeBridge:
                         waiting_gate_stage=stage_code,
                         active_agent_stage=stage,
                     )
-                except Exception:
-                    pass
         return draft
 
     def _plugin(self, profile: ConfigSnapshot) -> EpisodeTextPlugin:

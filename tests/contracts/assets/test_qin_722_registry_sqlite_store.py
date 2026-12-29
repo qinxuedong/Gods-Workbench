@@ -319,7 +319,6 @@ def test_migration_commit_failure_leaves_legacy_json_and_retry_succeeds(
 def test_ac2_200k_assets_enrich_batches_are_incremental_and_fast(
     registry_runtime: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    data_dir = registry_runtime["data_dir"]
     json_path = _json_path(registry_runtime)
     db_path = _db_path(registry_runtime)
     json_path.write_text('{"revision": 1, "assets": {}}', encoding="utf-8")

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """QIN-607：FFmpeg/FFprobe 统一路径解析单元三态。"""
 
 from __future__ import annotations

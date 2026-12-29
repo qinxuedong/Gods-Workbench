@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -18,8 +17,6 @@
 from __future__ import annotations
 
 import sys
-from pathlib import Path
-import pytest
 
 from gw.media.scene_detector import _run as scene_run
 from gw.media.keyframe_extractor import _run as keyframe_run

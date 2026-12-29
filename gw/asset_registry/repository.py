@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -28,7 +27,7 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
+import contextlib
 import io
 import base64
 import copy
@@ -43,7 +42,6 @@ import re
 import sqlite3
 import struct
 import threading
-import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 import zipfile
@@ -380,14 +378,12 @@ def readonly_registry_snapshot() -> Dict[str, Any]:
     if registry_store.read_change_seq(db_path) is not None:
         # 常见路径（无外部新 JSON）不取注册表写锁：WAL 读事务与写事务互不阻塞；
         # 仅在确实检测到外部新 JSON 时才进锁做整库重导入。
-        try:
+        with contextlib.suppress(Exception):  # 外部 JSON 同步失败时回退既有 SQLite 快照
             if registry_store.external_json_changed(path):
                 with storage.namespace_lock(NS_REGISTRY):
                     registry_store.sync_external_json_locked(
                         path, NS_REGISTRY, strict=False, global_storage=True
                     )
-        except Exception:
-            pass
         seq = registry_store.read_change_seq(db_path)
         if seq is not None:
             db_key = os.path.normcase(os.path.abspath(db_path))
@@ -768,7 +764,7 @@ def read_scan_baseline(
     db_path = registry_store.db_path_for_registry(registry_path)
 
     if registry_store.read_change_seq(db_path) is not None:
-        try:
+        with contextlib.suppress(Exception):  # 外部 JSON 同步失败时回退既有 SQLite 快照
             if registry_store.external_json_changed(registry_path):
                 with storage.namespace_lock(NS_REGISTRY):
                     registry_store.sync_external_json_locked(
@@ -777,8 +773,6 @@ def read_scan_baseline(
                         strict=False,
                         global_storage=(data_root is None),
                     )
-        except Exception:
-            pass
         if registry_store.read_change_seq(db_path) is not None:
             import sqlite3
 
@@ -790,7 +784,7 @@ def read_scan_baseline(
                 if scoped_roots is not None:
                     placeholders = ",".join("?" for _ in scoped_roots)
                     rows = conn.execute(
-                        "SELECT asset_id, payload FROM registry_assets "
+                        "SELECT asset_id, payload FROM registry_assets "  # noqa: S608 - 仅由参数化占位符拼接
                         f"WHERE root_id IN ({placeholders}) ORDER BY rowid",
                         tuple(scoped_roots),
                     ).fetchall()
@@ -1480,7 +1474,7 @@ def _sync_asset_shot_rows_batch(
             vector_jobs.append((asset, rows))
     if pending_rows:
         engine.batch_upsert_shots(pending_rows)
-    for asset, rows in vector_jobs:
+    for asset, _rows in vector_jobs:
         try:
             refresh_asset_shot_vectors(
                 engine, asset, embedder=embedder, frame_decoder=frame_decoder
@@ -1836,7 +1830,7 @@ def _reuse_shot_embeddings_by_content_hash(
                         JOIN mvp1_shot_vectors v ON v.rowid = er.embedding_id
                         WHERE er.content_hash IN ({placeholders})
                           AND s.asset_id != ?
-                        ORDER BY s.asset_id ASC, er.sample_index ASC""",
+                        ORDER BY s.asset_id ASC, er.sample_index ASC""",  # noqa: S608 - 仅由参数化占位符拼接
                     (*chunk_hashes, asset_id),
                 ).fetchall()
             source_by_hash: Dict[str, str] = {}
@@ -2280,10 +2274,8 @@ def _load_image_for_embedding(source: Path) -> Any:
     from PIL import Image
 
     with Image.open(source) as raw:
-        try:
+        with contextlib.suppress(Exception):  # 单帧格式不支持 seek(0) 时直接按当前帧解码
             raw.seek(0)
-        except Exception:
-            pass
         image = raw.convert("RGB")
         if max(image.size) > _IMAGE_VECTOR_DECODE_MAX_SIDE:
             image.thumbnail(
@@ -2614,7 +2606,8 @@ def _write_asset_search_documents_with_engine(
         try:
             source = _asset_local_image_path(asset)
             image_hashes[aid] = _image_content_hash(asset, source)
-        except Exception:
+        except Exception as exc:
+            _LOGGER.debug("跳过无法计算图片哈希的资产 %s: %s", aid, exc)
             continue
     results = engine.batch_upsert_documents(
         list(documents.values()), image_hashes=image_hashes or None
@@ -6722,10 +6715,8 @@ def _purging_root_ids_and_keys(
         for raw_path in meta.get("target_paths") or []:
             if not raw_path:
                 continue
-            try:
+            with contextlib.suppress(Exception):  # 忽略无法标准化的目标路径
                 keys.add(_index_scan_path_key(Path(str(raw_path))))
-            except Exception:
-                pass
     return ids, keys
 
 
@@ -7764,7 +7755,6 @@ def import_project_manifest_assets(
             rel = entry["workspace_relpath"]
             parts = rel.split("/")
             bucket = parts[0]
-            filename = parts[-1]
             is_collected = bool(entry["collected_reference"])
             ep_code = (
                 None
@@ -7856,10 +7846,8 @@ def import_project_manifest_assets(
                 if removed:
                     _bump(raw)
 
-            try:
+            with contextlib.suppress(Exception):  # 导入回滚失败不掩盖原始异常
                 state().mutate(_rollback_imported_assets)
-            except Exception:
-                pass
         raise
     return result
 
@@ -8830,10 +8818,8 @@ def cleanup_project_media_records(
         }
     except Exception:
         for stashed in stashed_library_items:
-            try:
+            with contextlib.suppress(Exception):  # 回滚恢复失败不掩盖原始异常
                 default_asset_library_service.insert_item_snapshot(stashed)
-            except Exception:
-                pass
         raise
 
 

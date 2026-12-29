@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import contextvars
 import hashlib
 import inspect
@@ -339,10 +340,14 @@ class UnknownCostBudget:
         ]
         if not operation_columns or "run_id" not in columns:
             return None
+        operation_queries = {
+            "idempotency_key": "SELECT DISTINCT run_id FROM invocations WHERE idempotency_key=? LIMIT 2",
+            "operation_id": "SELECT DISTINCT run_id FROM invocations WHERE operation_id=? LIMIT 2",
+        }
         run_ids: set[str] = set()
         for operation_column in operation_columns:
             rows = db.execute(
-                f"SELECT DISTINCT run_id FROM invocations WHERE {operation_column}=? LIMIT 2",
+                operation_queries[operation_column],
                 (operation_id,),
             ).fetchall()
             run_ids.update(
@@ -403,7 +408,7 @@ class UnknownCostBudget:
             )
         run_id = embedded_run_id or active_run_id
         if run_id is not None:
-            try:
+            with contextlib.suppress(Exception):  # 编排表未建或读取失败时沿用默认预算上限
                 with self.database.connect() as ep_db:
                     ep_row = ep_db.execute(
                         "SELECT max_model_calls FROM host_episode_orchestrations WHERE run_id=?",
@@ -412,8 +417,6 @@ class UnknownCostBudget:
                 if ep_row is not None and ep_row["max_model_calls"] is not None:
                     ep_limit = int(ep_row["max_model_calls"])
                     limit = ep_limit if limit is None else min(limit, ep_limit)
-            except Exception:
-                pass
         if limit is None or run_id is None:
             return self._decision(
                 BudgetState.denied,
@@ -568,10 +571,8 @@ class EpisodeAwareRuntimeWorker(RuntimeBackgroundWorker):
             for run in runs:
                 if run.status not in {RunStatus.queued, RunStatus.running}:
                     continue
-                try:
+                with contextlib.suppress(Exception):  # 单条 run 推进失败留待后续轮次恢复
                     await self._advance(run)
-                except Exception:
-                    continue
             if cursor is None:
                 break
 
@@ -959,7 +960,7 @@ class AgentIntegration:
             rt_status = str((run_row or {}).get("run_status") or "").strip().lower()
             mapped_terminal = terminal_map.get(rt_status)
             if mapped_terminal is not None:
-                try:
+                with contextlib.suppress(Exception):  # 单条编排同步失败不阻断其余管线
                     episode_repo.update_orchestration_state(
                         pipeline_id,
                         status=mapped_terminal,
@@ -973,8 +974,6 @@ class AgentIntegration:
                         clear_active=True,
                     )
                     reconciled_pipelines.append(pipeline_id)
-                except Exception:
-                    continue
                 continue
             if not pause_inflight_episodes or status not in {"queued", "running"}:
                 continue
@@ -985,13 +984,11 @@ class AgentIntegration:
                 ).fetchone()
             if run_id and row is not None and row["run_id"] != run_id:
                 continue
-            try:
+            with contextlib.suppress(Exception):  # 单条编排暂停失败不阻断其余管线
                 episode_repo.pause_orchestration(
                     pipeline_id, reason="cold_restart_recovery"
                 )
                 reconciled_pipelines.append(pipeline_id)
-            except Exception:
-                continue
         return reconciled_pipelines
 
     async def stop(self) -> None:
@@ -1021,15 +1018,13 @@ class AgentIntegration:
             for model in models:
                 if not isinstance(model, str):
                     continue
-                try:
+                with contextlib.suppress(Exception):  # 不可解析的模型跳过
                     resolved = self.model_resolver(provider_id, model)
                     if (
                         resolved.get("provider_id") == provider_id
                         and resolved.get("model") == model
                     ):
                         allowed.append(model)
-                except Exception:
-                    continue
             if allowed:
                 providers.append({"provider_id": provider_id, "models": allowed})
         provider_ready = bool(providers)
