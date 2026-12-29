@@ -1,0 +1,15 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1183,
+  "authorization_basis": "GitHub Issue #1183 (QIN-814), 程序启动使用公告与赞助支持弹窗（对齐 FSL-1.1 协议与设置页常驻入口）",
+  "files": [
+    "web/js/core/startup-notice.js",
+    "web/css/components/startup-notice.css",
+    "web/js/core/workbench-shell.js",
+    "web/js/controllers/settings.js",
+    "tests/frontend/qin-814-startup-notice-and-sponsor-modal.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1183.json"
+  ],
+  "notes": "QIN-814 (#1183)：新增独立启动使用公告与赞助支持浮窗模块及组件样式（仅消费语义 Token 与 rgb()，零二进制入仓），接入 workbench-shell.js 认证后安全触发/避让状态机与设置页系统信息卡片常驻入口，补充真实加载运行态与 4.3 证伪测试；仅登记本票专属卫生分片，不改动基础账本。"
+}

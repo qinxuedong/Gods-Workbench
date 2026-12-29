@@ -635,11 +635,18 @@
     const degraded = appResult.error || statusResult.error;
     const info = q('#systemInfo');
     if (info) info.dataset.gwDegradation = degraded ? (degraded.code === 'SERVICE_UNAVAILABLE' ? 'service_unavailable' : 'not_integrated') : 'ok';
-    q('#systemInfo').innerHTML=`<div class="summary-stat"><span>工作台版本</span><strong style="font-size:var(--gw-type-body-lg)">${esc(appLabel)}</strong></div><div class="summary-stat"><span>资产后端</span><strong style="font-size:var(--gw-type-body-lg)">${esc(backendLabel)}</strong></div><div class="summary-stat"><span>注册表状态</span><strong style="font-size:var(--gw-type-body-lg)">${esc(readyLabel)}</strong></div><div style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="hw-btn btn-size-sm" id="checkUpdate">检查更新</button><button type="button" class="hw-btn hw-btn-gold btn-size-sm" id="installUpdate" style="display:none">立即升级</button><span id="updateStatus" class="gw-type-body-sm font-mono" role="status" aria-live="polite" style="color:var(--gw-text-muted)"></span></div><div id="updateNotes" class="gw-type-body-sm font-mono" style="display:none;margin-top:8px;white-space:pre-wrap;color:var(--gw-text-muted)"></div>`;
+    q('#systemInfo').innerHTML=`<div class="summary-stat"><span>工作台版本</span><strong style="font-size:var(--gw-type-body-lg)">${esc(appLabel)}</strong></div><div class="summary-stat"><span>资产后端</span><strong style="font-size:var(--gw-type-body-lg)">${esc(backendLabel)}</strong></div><div class="summary-stat"><span>注册表状态</span><strong style="font-size:var(--gw-type-body-lg)">${esc(readyLabel)}</strong></div><div style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="hw-btn btn-size-sm" id="checkUpdate">检查更新</button><button type="button" class="hw-btn hw-btn-gold btn-size-sm" id="installUpdate" style="display:none">立即升级</button><button type="button" class="hw-btn btn-size-sm" id="btnOpenStartupNotice">使用公告</button><button type="button" class="hw-btn btn-size-sm" id="btnOpenSponsorModal">赞助作者</button><span id="updateStatus" class="gw-type-body-sm font-mono" role="status" aria-live="polite" style="color:var(--gw-text-muted)"></span></div><div id="updateNotes" class="gw-type-body-sm font-mono" style="display:none;margin-top:8px;white-space:pre-wrap;color:var(--gw-text-muted)"></div>`;
     const checkBtn = q('#checkUpdate');
     const installBtn = q('#installUpdate');
     const statusEl = q('#updateStatus');
     const notesEl = q('#updateNotes');
+    const resolvedAppVersion = !appResult.error && app.version ? String(app.version) : '';
+    const openNoticeEntry = (tab, trigger) => {
+      const options = resolvedAppVersion ? { tab, trigger, version: resolvedAppVersion } : { tab, trigger };
+      (window.GWStartupNotice?.open || window.GWWorkbenchShell?.openStartupNotice)?.(options);
+    };
+    q('#btnOpenStartupNotice')?.addEventListener('click', e => openNoticeEntry('notice', e.currentTarget));
+    q('#btnOpenSponsorModal')?.addEventListener('click', e => openNoticeEntry('sponsor', e.currentTarget));
     const resolveDesktopInvoke = () => {
       const direct = window.__TAURI__?.core?.invoke;
       if (typeof direct === 'function') return direct;
@@ -651,39 +658,21 @@
       } catch (_) {}
       return null;
     };
+    const updateColors = { ok: '#34d399', available: '#dfc384', error: '#f87171', muted: 'var(--gw-text-muted)' };
     const setUpdateStatus = (state, text) => {
       if (!statusEl || statusEl.isConnected === false) return;
-      const colorMap = {
-        ok: '#34d399',
-        available: '#dfc384',
-        error: '#f87171',
-        muted: 'var(--gw-text-muted)',
-      };
-      if (statusEl.style) statusEl.style.color = colorMap[state] || colorMap.muted;
+      if (statusEl.style) statusEl.style.color = updateColors[state] || updateColors.muted;
       if (statusEl.dataset) statusEl.dataset.updateState = state;
       statusEl.textContent = text;
     };
     const mapUpdateResult = (res) => {
-      const status = res && typeof res.status === 'string' ? res.status : '';
-      if (status === 'up_to_date') {
-        return { state: 'ok', text: (res && res.message) || '已是最新正式版本', available: false, notes: '' };
-      }
+      const status = typeof res?.status === 'string' ? res.status : '';
       if (status === 'available') {
-        const rawVer = String((res && (res.available_version || res.version)) || '').trim().replace(/^[vV]+/, '');
-        return {
-          state: 'available',
-          text: rawVer ? `发现新版本 v${rawVer}` : ((res && res.message) || '发现新版本'),
-          available: true,
-          notes: res && res.release_notes ? String(res.release_notes) : '',
-        };
+        const rawVer = String(res.available_version || res.version || '').trim().replace(/^[vV]+/, '');
+        return { state: 'available', text: rawVer ? `发现新版本 v${rawVer}` : (res.message || '发现新版本'), available: true, notes: res.release_notes ? String(res.release_notes) : '' };
       }
-      if (status === 'unavailable') {
-        return { state: 'muted', text: (res && res.message) || '当前版本暂不支持应用内自动升级', available: false, notes: '' };
-      }
-      if (status === 'error') {
-        return { state: 'error', text: (res && res.message) || '检查更新失败，请稍后重试', available: false, notes: '' };
-      }
-      return { state: 'muted', text: (res && res.message) || '检查完成', available: false, notes: '' };
+      const preset = { up_to_date: ['ok', '已是最新正式版本'], unavailable: ['muted', '当前版本暂不支持应用内自动升级'], error: ['error', '检查更新失败，请稍后重试'] }[status];
+      return { state: preset ? preset[0] : 'muted', text: res?.message || (preset ? preset[1] : '检查完成'), available: false, notes: '' };
     };
     let checking = false;
     let installing = false;
