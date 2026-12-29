@@ -433,7 +433,7 @@ test('AC2 纯原生实现：无框架/CDN/外部 URL，样式沿用既有 token'
     assert.ok(!/\brequire\s*\(/.test(body), '不得使用 CommonJS');
     assert.ok(!/^\s*import\s/m.test(body), '不得引入 ES 模块依赖');
 
-    const start = body.indexOf('// ---- MVP2-T7a 参考策展卡');
+    const start = body.indexOf('const REFERENCE_NOTE_MAX = 500;');
     const end = body.indexOf('function bind()', start);
     assert.ok(start > 0 && end > start, '应存在参考卡实现区间');
     const section = body.slice(start, end);

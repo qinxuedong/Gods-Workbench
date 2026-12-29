@@ -47,7 +47,7 @@ const TARGETS = {
 const OUT_OF_SCOPE = 'web/embeds/asset-manager.html';
 
 const MARKER = 'gw-legacy-signal';
-const LAYER_BANNER = 'QIN-645 内嵌/分享页公共层';
+const LAYER_ENTRY_RULE = ':root:where(:has(> body.gw-signal:where(.gw-legacy-signal)))';
 const COMMON = [
   'css/base/hardware-tokens.css',
   'css/base/hardware-design-system.css',
@@ -61,13 +61,12 @@ function bodyClasses(html) {
   return match ? match[1].split(/\s+/).filter(Boolean) : [];
 }
 
-/** 取公共层文本：从承载标题注释的 /* 起算，避免切在注释中间导致剥离失败。 */
+/** 取公共层文本：从首条 :root:where(:has(> body.gw-signal:where(.gw-legacy-signal))) 规则起算。 */
 function layerSource() {
   const css = read('web/css/base/hardware-design-system.css');
-  const at = css.indexOf(LAYER_BANNER);
-  assert.ok(at >= 0, `公共层缺失：${LAYER_BANNER}`);
-  const commentStart = css.lastIndexOf('/*', at);
-  return css.slice(commentStart >= 0 ? commentStart : at);
+  const at = css.indexOf(LAYER_ENTRY_RULE);
+  assert.ok(at >= 0, `公共层首条规则缺失：${LAYER_ENTRY_RULE}`);
+  return css.slice(at);
 }
 
 /**

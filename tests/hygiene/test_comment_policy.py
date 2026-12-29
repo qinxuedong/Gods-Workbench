@@ -94,13 +94,53 @@ def test_comment_and_fake_test_detectors_reject_synthetic_violations() -> None:
         "const css = readFileSync('web/css/base/hardware-design-system.css', 'utf8');\n"
         "const part = css.slice(css.indexOf('QIN-645 公共层'));\n"
     )
-    assert is_source_slice_fake_test_source(fake_js_test)
+    assert is_source_slice_fake_test_source(fake_js_test, ext=".mjs")
+
+    fake_js_extract = (
+        "const css = readFileSync('web/css/pages/asset-vault.css', 'utf8');\n"
+        "const part = extractBlock(css, '/* QIN-783 start */', '/* QIN-783 end */');\n"
+    )
+    assert is_source_slice_fake_test_source(fake_js_extract, ext=".mjs")
+
+    fake_js_regex = (
+        "const css = readFileSync('web/css/pages/asset-vault.css', 'utf8');\n"
+        "assert.match(css, /#assetManagerRoot \\{\\s*\\/\\* 【QIN-571】/);\n"
+    )
+    assert is_source_slice_fake_test_source(fake_js_regex, ext=".mjs")
 
     fake_py_test = (
         "src = Path('gw/api/routes_settings.py').read_text(encoding='utf-8')\n"
         "assert 'QIN-777' in src\n"
     )
-    assert is_source_slice_fake_test_source(fake_py_test)
+    assert is_source_slice_fake_test_source(fake_py_test, ext=".py")
+
+    fake_py_lineno = (
+        "src = Path('gw/api/routes_settings.py').read_text(encoding='utf-8')\n"
+        "assert 'def route' in src.splitlines()[12]\n"
+    )
+    assert is_source_slice_fake_test_source(fake_py_lineno, ext=".py")
+
+    # 3 类已核实假阳性不得误报：准入账本字段、glob 通配符、仅断言失败提示文案含工单号
+    admission_meta_test = (
+        "metadata_path = repo_root / 'tests/hygiene/fixtures/cleanroom_admission_metadata.json'\n"
+        "metadata = yaml.safe_load(metadata_path.read_text(encoding='utf-8'))\n"
+        "assert 'gw/agent_runtime/adapters/pipeline_tools.py' in files\n"
+        "assert entries[0]['authorization_basis'] == 'QIN-461_Issue_419_2026-10-28'\n"
+    )
+    assert not is_source_slice_fake_test_source(admission_meta_test, ext=".py")
+
+    glob_wildcard_test = (
+        "src = Path('gw/god_workflow/routes.py').read_text(encoding='utf-8')\n"
+        "assert [p.name for p in (tmp_path / 'data/workflow').glob('*/*.json')] == ['settings.json']\n"
+    )
+    assert not is_source_slice_fake_test_source(glob_wildcard_test, ext=".py")
+
+    message_only_js_test = (
+        "const css = readFileSync('web/css/pages/asset-vault.css', 'utf8');\n"
+        "assert.match(css, /\\.registry-stat-card\\.primary/, '主卡规则必须存在（QIN-606 截断三件套）');\n"
+        "assert.equal(val, '96px 0px'); // 【QIN-609】200px->96px\n"
+    )
+    assert not is_source_slice_fake_test_source(message_only_js_test, ext=".mjs")
 
     real_test = "import { parseWorkflow } from '../../web/js/modules/workflow.js';\n"
-    assert not is_source_slice_fake_test_source(real_test)
+    assert not is_source_slice_fake_test_source(real_test, ext=".mjs")

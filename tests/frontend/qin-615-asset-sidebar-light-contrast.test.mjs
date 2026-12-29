@@ -4,7 +4,9 @@ import test from 'node:test';
 
 const css = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 const embed = readFileSync(new URL('../../web/embeds/asset-manager.html', import.meta.url), 'utf8');
-const inspectorBlock = css.match(/\/\* 3\. Right side inspector panel[\s\S]*?(?=\/\* 4\.)/)?.[0] ?? '';
+const inspectorStart = css.indexOf('.asset-detail-inspector {\n');
+const inspectorEnd = css.indexOf('.asset-detail-media-canvas-help {', inspectorStart);
+const inspectorBlock = inspectorStart >= 0 && inspectorEnd > inspectorStart ? css.slice(inspectorStart, inspectorEnd) : '';
 
 function luminance(hex) {
   const rgb = hex.match(/[\da-f]{2}/gi).map(value => parseInt(value, 16) / 255);

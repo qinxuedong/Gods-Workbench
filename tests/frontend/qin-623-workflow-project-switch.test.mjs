@@ -16,13 +16,11 @@ const root = new URL('../../', import.meta.url);
 const controllerSource = readFileSync(new URL('web/js/controllers/workflow-controller.js', root), 'utf8');
 const workflowHtml = readFileSync(new URL('web/pages/workflow.html', root), 'utf8');
 
-const SECTION_START = '/* ==================== QIN-623';
+const SECTION_START = 'let workflowProjectSwitchInFlight = false;';
 
-// QIN-623 窄切换段位于 workflow-controller.js 文件末尾（尾 Append 保持既有行号
-// 零位移，qin-631 原生 select 白名单基线不受本票影响），故取段首至文件尾。
 function projectSection(source = controllerSource) {
   const start = source.indexOf(SECTION_START);
-  assert.ok(start >= 0, '未能定位 QIN-623 窄切换段');
+  assert.ok(start >= 0, '未能定位工作流顶栏项目窄切换段');
   return source.slice(start);
 }
 

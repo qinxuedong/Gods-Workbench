@@ -37,14 +37,14 @@ function extractKlingHtmlBlock() {
 }
 
 function extractKlingJsBlock() {
-  const start = js.indexOf('QIN-826 可灵 CLI');
-  assert.ok(start >= 0, '缺少 QIN-826 可灵 JS 实现块');
+  const start = js.indexOf('const KLING_SHORT_TIMEOUT_MS = 30000;');
+  assert.ok(start >= 0, '缺少可灵 JS 实现块');
   return js.slice(start);
 }
 
 function extractKlingCssBlock() {
-  const start = css.indexOf('/* QIN-826 可灵 CLI');
-  assert.ok(start >= 0, '缺少 QIN-826 可灵 CSS 块');
+  const start = css.indexOf('#klingSpecialPanel [hidden]');
+  assert.ok(start >= 0, '缺少可灵 CSS 块');
   return css.slice(start);
 }
 

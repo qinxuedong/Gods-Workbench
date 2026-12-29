@@ -12,7 +12,7 @@ const controller = readFileSync(new URL('web/js/controllers/workflow-controller.
 
 function setupPollingHarness(taskResponse) {
   const start = controller.indexOf('function startTaskPolling(taskId, target) {');
-  const end = controller.indexOf('/* ==================== 7. 事件绑定', start);
+  const end = controller.indexOf('function setEnvDrawerOpen(isOpen) {', start);
   const body = { innerHTML: '', querySelector: () => null };
   const timers = new Map();
   const state = { pollTimer: null };

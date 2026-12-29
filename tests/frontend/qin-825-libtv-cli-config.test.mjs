@@ -38,15 +38,17 @@ function extractLibtvHtmlBlock() {
 }
 
 function extractLibtvJsBlock() {
-  const start = js.indexOf('// QIN-825 LibTV CLI');
-  assert.ok(start >= 0, '缺少 QIN-825 LibTV JS 实现块');
-  return js.slice(start);
+  const start = js.indexOf('const LIBTV_SHORT_TIMEOUT_MS = 30000;');
+  assert.ok(start >= 0, '缺少 LibTV JS 实现块');
+  const end = js.indexOf('const KLING_SHORT_TIMEOUT_MS = 30000;', start);
+  return end > start ? js.slice(start, end) : js.slice(start);
 }
 
 function extractLibtvCssBlock() {
-  const start = css.indexOf('/* QIN-825 LibTV CLI');
-  assert.ok(start >= 0, '缺少 QIN-825 LibTV CSS 块');
-  return css.slice(start);
+  const start = css.indexOf('#libtvSpecialPanel [hidden]');
+  assert.ok(start >= 0, '缺少 LibTV CSS 块');
+  const end = css.indexOf('#klingSpecialPanel [hidden]', start);
+  return end > start ? css.slice(start, end) : css.slice(start);
 }
 
 test('LibTV 面板保留既有发现契约并覆盖全部 12 个唯一 API 路径字面量', () => {

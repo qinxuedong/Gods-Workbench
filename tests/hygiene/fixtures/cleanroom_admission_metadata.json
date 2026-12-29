@@ -1121,7 +1121,7 @@
     {
       "path": "tests/frontend/mvp1-t5-governance-list.test.mjs",
       "authorization_basis": "MVP1-T5_Cut_2026-10-26",
-      "sha256": "415ded39bd375013e07ee6eec293f098c327ef9bef24a2a21f69031ac942fbdc"
+      "sha256": "d185b8c89fe501e5e872140274a4a4c4e223988c341aba94b80b6e72b66bf168"
     },
     {
       "path": "tests/contracts/agent/test_mvp2_t0_asset_search_tool.py",

@@ -76,7 +76,7 @@ test('AC5: 树桥接同源直调（无新增 API），推送+持久化+恢复入
   assert.match(manager, /gw\.asset\.tree\.state/);
   assert.match(manager, /restoreAssetTreeState\(\)/);
   assert.match(manager, /function gwAssetTreeActivate[\s\S]{0,400}saveAssetTreeState\(\);\s*\n\}/, '持久化必须收口在外壳激活入口（点击时落盘，bootstrap 渲染不触碰该键）');
-  assert.match(manager, /loadAll\(\)\.then\(async \(\) => \{\s*\n\s*const restoredScroll = await restoreRegistryBrowseSession\(\);\s*\n\s*\/\/ 【QIN-566】/);
+  assert.match(manager, /loadAll\(\)\.then\(async \(\) => \{\s*\n\s*const restoredScroll = await restoreRegistryBrowseSession\(\);/);
   assert.match(controller, /window\.GWAssetTreeHost = Object\.freeze\(\{[\s\S]*onTreeSnapshot: applyTreeSnapshot[\s\S]*\}\)/);
   const bridge = manager.slice(manager.indexOf('function gwAssetTreeEntryKey'), manager.indexOf('function toggleAssetTreeNode'));
   assert.ok(!bridge.includes('fetch('), '桥接不得新增后端请求');
@@ -97,5 +97,5 @@ test('QIN-569 AC1: 引导失败错误条可恢复且不被同轮清除', () => {
   // registry 视图渲染可恢复错误条与重试入口；重试清标记后重走完整引导链路。
   assert.match(manager, /registryBootstrapError \? `<div class="registry-bootstrap-error" role="alert" data-registry-bootstrap-error><i data-lucide="alert-triangle"><\/i><span>统一资产注册表加载失败：\$\{escapeHtml\(registryBootstrapError\)\}<\/span><button class="hw-btn btn-size-sm" type="button" data-registry-bootstrap-retry>重试<\/button><\/div>` : ''/);
   assert.match(manager, /data-registry-bootstrap-retry/);
-  assert.match(manager, /\[data-registry-bootstrap-retry\]'\)\)\{\s*\n\s*\/\/ 【QIN-569 AC1】首屏失败错误条的重试入口：清错误态并重新走完整引导链路。\s*\n\s*registryBootstrapError = '';/);
+  assert.match(manager, /\[data-registry-bootstrap-retry\]'\)\)\{\s*\n(?:\s*\/\/[^\n]*\n)?\s*registryBootstrapError = '';/);
 });

@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const controller = readFileSync(new URL('../../web/js/controllers/workflow-controller.js', import.meta.url), 'utf8');
 const importHelpers = controller.slice(controller.indexOf('function workflowAssetImportPrincipalKey()'), controller.indexOf('window.WorkbenchWorkflow ='));
-const apiFetchSource = controller.slice(controller.indexOf('async function apiFetch('), controller.indexOf('/* ==================== 1. 初始化'));
+const apiFetchSource = controller.slice(controller.indexOf('async function apiFetch('), controller.indexOf('function moveColumnFocusOnCollapse('));
 const uploadSource = controller.slice(controller.indexOf('async function handleUploadFile('), controller.indexOf('async function offerDefinitionResolution('));
 
 const PRINCIPAL_KEY = JSON.stringify(['local_account', 'qin-user']);

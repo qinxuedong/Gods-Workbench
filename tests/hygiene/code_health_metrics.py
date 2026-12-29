@@ -61,17 +61,25 @@ EXTERNAL_REPO_HINTS: tuple[str, ...] = (
 )
 
 SOURCE_READ_RE = re.compile(
-    r"\b(?:read_text|readFileSync|readAssetManagerAggregate|open)\s*\("
+    r"\b(?:read_text|readFileSync|readAssetManagerAggregate|readRepo|readText|open)\s*\("
 )
 PROD_FILE_HINT_RE = re.compile(
-    r"(?:web/|gw/|asset-manager|workflow-controller|hardware-design-system|"
-    r"hardware-tokens|asset-vault|episode-pipeline|routes_)"
+    r"(?:web/|gw/|clients/|asset-manager|workflow-controller|hardware-design-system|"
+    r"hardware-tokens|asset-vault|episode-pipeline|routes_|api-settings|agent-tasks|"
+    r"tailwind-utilities|canvas-overview|directory-settings|settings-workbench|readAssetManagerAggregate)"
 )
-_BANNER_MARKER = r"(?:QIN-\d+|MVP\d+|Phase\s*\d+|LAYER_BANNER|=====|/\*)"
+_NON_PROD_ONLY_READ_RE = re.compile(
+    r"(?:cleanroom_admission_metadata\.json|INTERFACE-CATALOG\.yaml|node-files\.txt|admissions/issue-\d+\.json)"
+)
+_BANNER_MARKER = r"(?:QIN-\d+|MVP\d+|Phase\s*\d+|LAYER_BANNER|=====|(?<!\*)/\*)"
+_JS_REGEX_BANNER_MARKER = r"(?:QIN-\d+|MVP\d+|Phase\s*\d+|LAYER_BANNER|=====|\\\/\\\*)"
 BANNER_OR_LINENO_SLICE_RE = re.compile(
-    rf"(?:indexOf|slice|includes|find)\s*\([^)\n]*{_BANNER_MARKER}"
-    rf"|\bassert\b[^\n]*{_BANNER_MARKER}"
+    rf"(?:indexOf|lastIndexOf|slice|includes|find|search|extractBlock)\s*\([^)\n]*{_BANNER_MARKER}"
+    rf"|\bassert\.(?:match|doesNotMatch)\s*\([^,\n]+,\s*/(?:\\/|[^/\n])*{_JS_REGEX_BANNER_MARKER}(?:\\/|[^/\n])*/"
+    rf"|\b(?:const|let|var)\s+[A-Z0-9_]+\s*=\s*['\"][^'\"\n]*(?:/\*|QIN-\d+|MVP\d+|Phase\s*\d+|=====)[^'\"\n]*['\"]"
+    rf"|\bassert\b[^\n]*['\"][^'\"\n]*{_BANNER_MARKER}[^'\"\n]*['\"]\s+(?:not\s+)?in\s+[A-Za-z_]\w*"
     r"|splitlines\(\)\s*\[\s*\d+"
+    r"|\.split\(\s*(?:/\\r\?\\n/|['\"]\\n['\"])\s*\)\s*(?:\[\s*\d+|\.slice\s*\(\s*\d+)"
 )
 
 MODEL_BASE_NAMES = frozenset(
@@ -376,13 +384,67 @@ def collect_prod_ticket_comments(
     return counts
 
 
-def is_source_slice_fake_test_source(source: str) -> bool:
+def _strip_trailing_line_comment(line: str, is_python: bool = False) -> str:
+    """剥离引号与正则字面量外的行尾注释（Python 剥 `#`，JS 剥 `//`），防止注释文本误触发匹配。"""
+    in_quote: str | None = None
+    escaped = False
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if in_quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            i += 1
+            continue
+        if ch in ("'", '"', "`"):
+            in_quote = ch
+            i += 1
+            continue
+        if is_python and ch == "#":
+            return line[:i]
+        if not is_python and ch == "/" and i + 1 < n and line[i + 1] == "/":
+            prev = line[:i].rstrip()
+            if not prev.endswith(":") and not prev.endswith("\\"):
+                return line[:i]
+        i += 1
+    return line
+
+
+def _reads_prod_source(source: str) -> bool:
+    """判断测试是否读取了生产源码文件（排除仅读取准入账本或契约文档的情况）。"""
+    if not SOURCE_READ_RE.search(source) or not PROD_FILE_HINT_RE.search(source):
+        return False
+    if "readAssetManagerAggregate(" in source:
+        return True
+    lines = source.splitlines()
+    saw_read = False
+    for idx, line in enumerate(lines):
+        if not SOURCE_READ_RE.search(line):
+            continue
+        saw_read = True
+        window = "\n".join(lines[max(0, idx - 3) : min(len(lines), idx + 2)])
+        if not _NON_PROD_ONLY_READ_RE.search(window):
+            return True
+    return not saw_read
+
+
+def is_source_slice_fake_test_source(source: str, ext: str = "") -> bool:
     """判断测试源码是否同时读取生产源码并按注释横幅/行号切片断言。"""
-    if not SOURCE_READ_RE.search(source):
+    if not _reads_prod_source(source):
         return False
-    if not PROD_FILE_HINT_RE.search(source):
-        return False
-    return bool(BANNER_OR_LINENO_SLICE_RE.search(source))
+    is_python = ext == ".py" or (
+        not ext and bool(re.search(r"^\s*(?:def |import |from .+ import )", source, re.M))
+    )
+    for raw_line in source.splitlines():
+        code_line = _strip_trailing_line_comment(raw_line, is_python=is_python)
+        if BANNER_OR_LINENO_SLICE_RE.search(code_line):
+            return True
+    return False
 
 
 def collect_source_slice_fake_tests(
@@ -393,9 +455,10 @@ def collect_source_slice_fake_tests(
     for rel in paths:
         if not rel.startswith("tests/") or rel.startswith("tests/hygiene/"):
             continue
-        if Path(rel).suffix.lower() not in {".py", ".mjs", ".js"}:
+        ext = Path(rel).suffix.lower()
+        if ext not in {".py", ".mjs", ".js"}:
             continue
-        if is_source_slice_fake_test_source(read_text_utf8(repo_root / rel)):
+        if is_source_slice_fake_test_source(read_text_utf8(repo_root / rel), ext=ext):
             offenders.append(rel)
     return sorted(offenders)
 

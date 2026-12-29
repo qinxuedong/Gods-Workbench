@@ -22,7 +22,7 @@ const previewModule = read('web/js/modules/asset-manager/lut-preview.js');
 /** QIN-580 新增代码段：用于「只读」与接线断言，避免扫到无关历史代码。
  *  QIN-591 拆分后：状态常量留主文件、函数体迁至 lut.js；段 = 主文件常量块 + lut.js 函数块保序拼接。 */
 const mediaLutSection = (() => {
-    const mainStart = manager.indexOf('QIN-580：参考画布素材套用 LUT 预览');
+    const mainStart = manager.indexOf('const DETAIL_MEDIA_LUT_VIDEO_WIDTH = 720;');
     assert.ok(mainStart > 0, '找不到 QIN-580 新增代码段');
     const mainEnd = manager.indexOf('function detailMediaCanvasItems(){', mainStart);
     assert.ok(mainEnd > mainStart, '找不到 QIN-580 主文件常量段结束位置');
@@ -427,7 +427,7 @@ test('QIN-580：分屏模式在素材中间给出可拖动的对比分割线', (
     // 分割线只在分屏且已画出帧时出现。
     const sync = manager.slice(
         manager.indexOf('function syncDetailMediaLutSplit(itemId){'),
-        manager.indexOf('/* 拖动分割线'),
+        manager.indexOf('let detailMediaLutSplitDrag = null;'),
     );
     assert.ok(sync.length > 0, '找不到分割线定位函数');
     assert.match(sync, /detailMediaLutCompareOf\(entry\) !== 'split' \|\| canvas\.hidden/);

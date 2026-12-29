@@ -9,23 +9,22 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 const TOKEN_VAR = 'tests/frontend/qin-783-asset-detail-light-theme.test.mjs';
 
-function extractBlock(text, startMarker, endMarker) {
-  const start = text.indexOf(startMarker);
-  assert.ok(start >= 0, `缺少起始标记 ${startMarker}`);
-  const end = text.indexOf(endMarker, start);
-  assert.ok(end > start, `缺少结束标记 ${endMarker}`);
-  return text.slice(start + startMarker.length, end);
+function extractDetailLightThemeBlock(css) {
+  const anchor = 'html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-content .registry-card.active';
+  const start = css.indexOf(anchor);
+  assert.ok(start >= 0, 'asset-vault.css 缺少详情与卡片亮色规则段首条选择器');
+  return css.slice(start).replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
 test('QIN-783 静态门禁: 详情查看器与图片编辑器亮色块全带主题前缀且零裸 hex / signal-flow', () => {
   const css = readRepo('web/css/pages/asset-vault.css');
-  const block = extractBlock(css, '/* QIN-783 GW-UI-THM-01 start */', '/* QIN-783 GW-UI-THM-01 end */');
-  assert.ok(block.length > 4000, 'QIN-783 亮色块不应为空或过短');
-  assert.ok(!block.includes('signal-flow'), 'QIN-783 亮色块禁止使用 signal-flow');
-  assert.equal((block.match(/(?<![0-9a-fA-F])#[0-9a-fA-F]{6}\b/g) || []).length, 0, 'QIN-783 亮色块禁止裸 6 位 hex');
+  const block = extractDetailLightThemeBlock(css);
+  assert.ok(block.length > 4000, '亮色规则段不应为空或过短');
+  assert.ok(!block.includes('signal-flow'), '亮色规则段禁止使用 signal-flow');
+  assert.equal((block.match(/(?<![0-9a-fA-F])#[0-9a-fA-F]{6}\b/g) || []).length, 0, '亮色规则段禁止裸 6 位 hex');
   const selectors = block.split('{').slice(0, -1).map((seg) => seg.slice(seg.lastIndexOf('}') + 1).trim()).filter(Boolean);
   for (const sel of selectors) {
-    assert.ok(sel.includes('html[data-theme="light"]'), `QIN-783 选择器必须限定亮色主题，防止暗色回退：${sel.slice(0, 120)}`);
+    assert.ok(sel.includes('html[data-theme="light"]'), `详情亮色选择器必须限定亮色主题，防止暗色回退：${sel.slice(0, 120)}`);
   }
   for (const required of [
     '.asset-detail-stage',
@@ -38,16 +37,15 @@ test('QIN-783 静态门禁: 详情查看器与图片编辑器亮色块全带主�
     '.asset-image-editor .gw-coverflow--embedded .gw-coverflow-canvas',
     '.asset-detail-image-versions',
   ]) {
-    assert.ok(block.includes(required), `QIN-783 亮色块缺少关键选择器 ${required}`);
+    assert.ok(block.includes(required), `亮色规则段缺少关键选择器 ${required}`);
   }
 });
 
 test('QIN-783 静态门禁: 未归属弹窗遮罩/面板分离、布局类与原生 select 基线保持', () => {
   const js = readRepo('web/js/controllers/assets-controller.js');
-  const lines = js.split(/\r?\n/);
-  const baseline = lines[189] || '';
-  assert.equal(baseline.indexOf('<select data-move-project'), 8, 'assets-controller.js 第 190 行第 9 列必须仍是冻结基线 <select data-move-project');
-  assert.ok(baseline.includes('style="width:152px;"'), '未归属行内原生 select 必须保留内联 width:152px 供 GWNativeSelect 桥接');
+  const selectLine = js.split(/\r?\n/).find((line) => line.includes('<select data-move-project')) || '';
+  assert.ok(selectLine.includes('<select data-move-project'), 'assets-controller.js 必须保留未归属行内 <select data-move-project 控件');
+  assert.ok(selectLine.includes('style="width:152px;"'), '未归属行内原生 select 必须保留内联 width:152px 供 GWNativeSelect 桥接');
   assert.ok(js.includes("dialog.className = 'unassigned-inbox-scrim'"), '未归属根节点必须是独立遮罩类，不得再挂 role="dialog" 被全局 dialog 规则刷白');
   assert.ok(!/dialog\.setAttribute\(['"]role['"]\s*,\s*['"]dialog['"]\)/.test(js), '未归属遮罩根节点不得直接设置 role="dialog"');
   assert.ok(js.includes('class="unassigned-inbox-panel" role="dialog" aria-modal="true" aria-labelledby="unassignedInboxTitle"'), '内层浮动面板必须持有 dialog 语义');
@@ -57,7 +55,9 @@ test('QIN-783 静态门禁: 未归属弹窗遮罩/面板分离、布局类与原
   assert.ok(!js.includes('bg-[#0b0d12]') && !js.includes('text-slate-400'), '未归属列表不得回退硬编码暗色/低对比工具类');
 
   const html = readRepo('web/pages/assets.html');
-  const style = extractBlock(html, '<!-- QIN-783 UNASSIGNED INBOX START -->', '<!-- QIN-783 UNASSIGNED INBOX END -->');
+  const styleMatch = html.match(/<style\s+id="gwQin783UnassignedInbox">[\s\S]*?<\/style>/);
+  assert.ok(styleMatch, 'web/pages/assets.html 必须包含 id="gwQin783UnassignedInbox" 的未归属内联样式块');
+  const style = styleMatch[0];
   assert.ok(style.includes('id="gwQin783UnassignedInbox"'), '未归属内联样式块必须带唯一 id');
   for (const sel of ['.unassigned-inbox-scrim', '.unassigned-inbox-panel', '.unassigned-inbox-row', '.unassigned-inbox-name', '.unassigned-inbox-origin', '.unassigned-inbox-empty']) {
     assert.ok(style.includes(sel), `未归属内联样式缺少 ${sel}`);

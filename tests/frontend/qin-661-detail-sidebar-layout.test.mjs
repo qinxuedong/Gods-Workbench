@@ -62,7 +62,10 @@ test('QIN-661 AC3：多素材画布右侧面板折叠态保留触发属性并对
     const css = readFileSync(CSS_PATH, 'utf8');
     assert.match(css, /\.asset-detail-viewer-body\.asset-detail-media-library-layout > \.asset-detail-media-sidebar\.is-collapsed\s*\{/);
     assert.match(css, /\.asset-detail-media-sidebar-expand-label\s*\{[^}]*writing-mode:vertical-rl;/);
-    const sidebarCss = css.slice(css.indexOf('/* 【QIN-661】.asset-lightbox 挂在 html 下'));
+    const sidebarStart = css.indexOf('.asset-detail-viewer-body.asset-detail-media-library-layout > .asset-detail-media-sidebar.is-collapsed {');
+    const sidebarEnd = css.indexOf('.asset-detail-media-sidebar-detail .asset-detail-facts > div:first-child {', sidebarStart);
+    const sidebarCss = sidebarStart >= 0 && sidebarEnd > sidebarStart ? css.slice(sidebarStart, sidebarEnd) : '';
+    assert.ok(sidebarCss.length > 0, 'asset-manager.css 缺少多素材画布折叠侧栏规则段');
     assert.match(sidebarCss, /background:var\(--card-gradient,var\(--panel\)\);/);
     assert.doesNotMatch(sidebarCss, /--vault-card/);
 

@@ -10,19 +10,18 @@ const routes = read('gw/api/routes_asset_registry.py');
 
 /** QIN-581 保存段：从段首注释到 QIN-554 工作区函数之前。 */
 const saveSection = (() => {
-    const start = manager.indexOf('QIN-581：把套用结果保存为新的资产版本');
-    assert.ok(start > 0, '找不到 QIN-581 保存代码段');
+    const start = manager.indexOf('async function saveDetailMediaNodeLutVersion(itemId){');
+    assert.ok(start > 0, '找不到保存为版本代码段');
     const end = manager.indexOf('function setDetailLutPreviewError', start);
-    assert.ok(end > start, '找不到 QIN-581 代码段结束位置');
+    assert.ok(end > start, '找不到保存为版本代码段结束位置');
     return manager.slice(start, end);
 })();
 
-/** QIN-580 预览段：保存写路径不得混进来，预览段必须保持只读。 */
 const previewSection = (() => {
-    const start = manager.indexOf('QIN-580：参考画布素材套用 LUT 预览');
-    assert.ok(start > 0, '找不到 QIN-580 预览代码段');
+    const start = manager.indexOf('const DETAIL_MEDIA_LUT_VIDEO_WIDTH = 720;');
+    assert.ok(start > 0, '找不到 LUT 预览代码段');
     const end = manager.indexOf('function renderDetailLutWorkspace(source, item){', start);
-    assert.ok(end > start, '找不到 QIN-580 代码段结束位置');
+    assert.ok(end > start, '找不到 LUT 预览代码段结束位置');
     return manager.slice(start, end);
 })();
 
