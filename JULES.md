@@ -8,7 +8,7 @@
 - `web/`：Web 前端（静态资源 + JS）
 - `tests/`：pytest 测试，子目录 `api/ canvas/ contracts/ media/ runtime/ hygiene/ e2e/ frontend/ deployment/ benchmarks/ fixtures/`
 - `docs/contracts/`：接口目录与契约（改接口前先读对应 catalog）
-- `clients/desktop/`：Tauri 桌面端（Rust，Windows CI 构建；Jules 一般不碰）
+- `clients/browser-extension/`：浏览器快捷收集扩展（注：Tauri 桌面客户端已迁出至独立仓库 `Gods-Workbench-Desktop`）
 - `deploy/`：Docker / NAS 部署文件（**禁止改动或执行部署**，除非任务包明确授权修改文件）
 
 ## 2. 环境准备（与 `.github/workflows/ci.yml` 一致）
@@ -20,26 +20,23 @@ python -m playwright install --with-deps chromium
 不要修改 `requirements.lock` / `requirements.lock.hashes`（CI 校验两锁一致），除非任务包授权。
 
 ## 3. 测试命令
-先跑与改动相关的定向测试，通过后再跑全量：
+推送前运行与本票改动相关的定向窄测与改动文件静态检查（全量回归由 GitHub Actions CI 分片执行）：
 ```bash
 # 测试中需要配置闸门值，用任意占位值即可，绝不填真实 key
 export GW_RUNNINGHUB_API_KEY=dummy-for-tests
 
-# 1) 定向
+# 1) 本票定向窄测与受影响域回归
 python -m pytest tests/<子目录>/<test_file>.py -v -p no:cacheprovider
-python -m pytest tests/<...> -k "<关键字>" -v
+python -m pytest tests/hygiene -v -p no:cacheprovider
 
-# 2) 全量（CI 原命令）
-python -m pytest -v --no-header -p no:cacheprovider
-
-# 3) 前端契约回归（CI 原命令，需 Node）
-node --test tests/frontend/agent-tasks.test.mjs tests/frontend/c16-t3-pwa-installable.test.mjs
+# 2) 前端契约回归（以登记清单为准，需 Node）
+node --test tests/frontend/<相关测试>.test.mjs
 ```
-Lint：开发依赖与哈希锁固定 Ruff 0.17.2。基于 master `b1dd98b` 盘点了 `ruff.toml` 中 307 条稳定规则：258 条零诊断规则进入门禁，49 条含 1,007 条存量诊断的规则暂不检查。CI 执行 `ruff check .`；本地对改动文件执行：
+Lint：开发依赖与哈希锁固定 Ruff 0.17.2，CI 执行 `ruff check .`；本地对改动文件执行：
 ```bash
-ruff check <changed files>
+python -m ruff check <changed files>
 ```
-不要对全仓库做 `ruff --fix` 或格式化。
+不要对全仓库做无授权的批量 `ruff --fix` 或格式化。
 
 CI 另有二进制白名单扫描：**不得提交** 图片/字体/音视频/压缩包/可执行/PDF 等二进制文件。
 

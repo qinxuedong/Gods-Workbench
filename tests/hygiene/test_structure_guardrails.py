@@ -142,7 +142,6 @@ _FROZEN_ROUTE_PATHS = frozenset(
         "gw/api/routes_asset_library.py",
         "gw/api/routes_asset_library_b4.py",
         "gw/api/routes_asset_registry.py",
-        "gw/api/routes_asset_review.py",
         "gw/api/routes_asset_review_b6.py",
         "gw/api/routes_auth.py",
         "gw/api/routes_auth_management.py",
@@ -157,7 +156,6 @@ _FROZEN_ROUTE_PATHS = frozenset(
         "gw/api/routes_prompt_library.py",
         "gw/api/routes_prompt_library_b8.py",
         "gw/api/routes_public_b9.py",
-        "tests/contracts/observability/test_phase12_runtime_degradation.py",
         "gw/api/routes_settings.py",
         "gw/video_tasks/routes.py",
     }
@@ -691,10 +689,6 @@ def test_parallel_route_detector_preserves_frozen_dual_generation_routes() -> No
         "asset_library": (
             "gw/api/routes_asset_library.py",
             "gw/api/routes_asset_library_b4.py",
-        ),
-        "asset_review": (
-            "gw/api/routes_asset_review.py",
-            "gw/api/routes_asset_review_b6.py",
         ),
         "prompt_library": (
             "gw/api/routes_prompt_library.py",

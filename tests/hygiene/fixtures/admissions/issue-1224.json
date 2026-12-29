@@ -1,0 +1,16 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1224,
+  "authorization_basis": "GitHub Issue #1224 (QIN-841), 防跑偏建票模板升级、清除退役 503 僵尸代码与修正过期文档",
+  "files": [
+    ".github/ISSUE_TEMPLATE/gw-ticket.md",
+    "JULES.md",
+    "gw/api/routes_asset_review.py",
+    "gw/asset_library/b4_service.py",
+    "tests/contracts/assets/test_asset_review_unavailable_routes.py",
+    "tests/runtime/test_asset_library_b4_service.py",
+    "tests/hygiene/test_structure_guardrails.py",
+    "tests/hygiene/fixtures/admissions/issue-1224.json"
+  ],
+  "notes": "Wave 1 首票：防跑偏建票模板升级（去私有路径示例、增唯一真源锚点与巨型文件拆分授权）、清理未挂载的 Phase 11 全 503 僵尸桩及其孤立测试、移除守卫列表残留与误植测试路径，以及对齐 JULES.md 桌面端迁出与测试口径。"
+}
