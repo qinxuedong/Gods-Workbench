@@ -976,8 +976,8 @@ def save_upload(
 def _decode_upload_payload(content_b64: str) -> bytes:
     try:
         payload = base64.b64decode(content_b64, validate=True)
-    except Exception:
-        raise CleanroomException(400, "INVALID_CONTENT", "内容不是合法 base64")
+    except Exception as exc:
+        raise CleanroomException(400, "INVALID_CONTENT", "内容不是合法 base64") from exc
     if len(payload) > MAX_UPLOAD_BYTES:
         raise CleanroomException(400, "CONTENT_TOO_LARGE", "上传内容超过上限")
     return payload
@@ -1139,10 +1139,10 @@ def _delete_local_files_locked(
 
         try:
 
-            def remove_index_entry(raw_state: dict[str, Any]) -> bool:
+            def remove_index_entry(raw_state: dict[str, Any], *, _display_path: str = display_path, _root_identity: str = root_identity) -> bool:
                 entries = raw_state.setdefault("entries", {})
                 match = _local_index_entry_for_root(
-                    entries, display_path, root_identity
+                    entries, _display_path, _root_identity
                 )
                 if match is None:
                     return False

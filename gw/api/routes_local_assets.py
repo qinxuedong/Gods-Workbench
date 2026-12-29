@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -53,8 +54,8 @@ def _expected_version(payload: dict[str, Any]) -> int | None:
         return None
     try:
         return int(val)
-    except (ValueError, TypeError):
-        raise CleanroomException(400, "INVALID_VERSION", "expected_version 必须为整数")
+    except (ValueError, TypeError) as exc:
+        raise CleanroomException(400, "INVALID_VERSION", "expected_version 必须为整数") from exc
 
 
 def _read(authorization: str | None, x_user_role: str):
@@ -80,11 +81,9 @@ def _match_allowed_root_id(raw_path: str) -> str | None:
     roots = storage.allowed_roots()
     target_key = storage.directory_path_key(cleaned)
     for root in roots:
-        try:
+        with contextlib.suppress(Exception):  # 单根路径标准化失败时跳过
             if storage.directory_path_key(str(root)) == target_key:
                 return storage.root_identity_id(root)
-        except Exception:
-            continue
     try:
         target_path = Path(storage.normalize_directory_path(cleaned)).resolve(strict=False)
     except Exception:
@@ -92,15 +91,13 @@ def _match_allowed_root_id(raw_path: str) -> str | None:
     best_root = None
     best_depth = -1
     for root in roots:
-        try:
+        with contextlib.suppress(Exception):  # 单根路径解析失败时跳过
             root_path = root.resolve(strict=False)
             if target_path == root_path or target_path.is_relative_to(root_path):
                 depth = len(root_path.parts)
                 if depth > best_depth:
                     best_depth = depth
                     best_root = root
-        except Exception:
-            continue
     return storage.root_identity_id(best_root) if best_root is not None else None
 
 
@@ -113,7 +110,7 @@ def _root_hint(payload: dict[str, Any], key: str = "root_id") -> str | None:
     physical_ids = {storage.root_identity_id(r) for r in storage.allowed_roots()}
     if text in physical_ids:
         return text
-    try:
+    with contextlib.suppress(Exception):  # 索引分面不可用时回退设置快照
         from gw.asset_registry import index_jobs
 
         facets = index_jobs.root_facets()
@@ -139,9 +136,7 @@ def _root_hint(payload: dict[str, Any], key: str = "root_id") -> str | None:
             matched = _match_allowed_root_id(str(facet.get("path") or ""))
             if matched:
                 return matched
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):  # 设置快照不可用时沿用原 root_id 文本
         from gw.settings.service import default_storage_settings_service
 
         snapshot = default_storage_settings_service.get_snapshot()
@@ -157,8 +152,6 @@ def _root_hint(payload: dict[str, Any], key: str = "root_id") -> str | None:
             matched = _match_allowed_root_id(entry_path)
             if matched:
                 return matched
-    except Exception:
-        pass
     return text
 
 

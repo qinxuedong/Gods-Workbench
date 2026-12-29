@@ -7,7 +7,6 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import os
 import sys
 import tarfile
 import time
@@ -17,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.core import cli_install, cli_kling, cli_profiles, storage
+from gw.core import cli_install, cli_kling, cli_profiles
 from gw.core.errors import CleanroomException
 
 ADMIN_HEADERS = {"Authorization": "Bearer qin826-admin", "X-User-Role": "admin"}

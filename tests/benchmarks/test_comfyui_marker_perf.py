@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """QIN-601 ComfyUI 标记判定基准（AC6）。
 
 CI 默认跑 200 张合成 PNG，`GW_QIN601_FULL=1` 切到票面的 10,000 张口径，

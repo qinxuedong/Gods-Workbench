@@ -28,6 +28,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import threading
 import time
@@ -568,12 +569,10 @@ class CanvasClosureService:
                 restored_assets.append(asset["asset_id"])
         except Exception as exc:
             # 发生意外部分失败时把画布退回回收站，并保留统一条目供人工处理。
-            try:
+            with contextlib.suppress(Exception):  # 补偿回滚失败不掩盖原始恢复异常
                 self._canvas_service.move_to_trash(
                     entry["canvas_id"], expected_version=restored_canvas["version"]
                 )
-            except Exception:
-                pass
             raise CleanroomException(
                 500,
                 "UNIFIED_RECYCLE_PARTIAL_FAILURE",

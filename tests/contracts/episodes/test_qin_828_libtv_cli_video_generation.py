@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from gw.core import cli_adapters, cli_libtv, cli_profiles, cli_runtime, storage
+from gw.core import cli_adapters, cli_libtv, cli_profiles, cli_runtime
 from gw.core.auth import AuthContext
 from gw.core.errors import CleanroomException
 from gw.settings.service import ProviderService

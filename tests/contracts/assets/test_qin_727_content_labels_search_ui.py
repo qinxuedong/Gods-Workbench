@@ -176,8 +176,9 @@ def test_ac1_label_mutation_incrementally_updates_fts_without_vector_reencode(
     # 预先写入哨兵 vector_hash，并禁止任何向量编码调用，确保标签变更绝不触发全库向量重编码。
     db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
     with SQLiteVecEngine(db_path) as engine:
+        assert engine._DOCUMENTS == "c18_documents"
         engine._db.execute(
-            f"UPDATE {engine._DOCUMENTS} SET vector_hash=? WHERE asset_id=?",
+            f"UPDATE {engine._DOCUMENTS} SET vector_hash=? WHERE asset_id=?",  # noqa: S608 - 固定内部表名常量已断言
             ("sentinel-vector-hash-001", "ast_fts_inc"),
         )
         engine._db.commit()
@@ -227,8 +228,9 @@ def test_ac1_label_mutation_incrementally_updates_fts_without_vector_reencode(
 
     # 既有 vector_hash 原封不动
     with SQLiteVecEngine(db_path) as engine:
+        assert engine._DOCUMENTS == "c18_documents"
         row = engine._db.execute(
-            f"SELECT vector_hash FROM {engine._DOCUMENTS} WHERE asset_id=?",
+            f"SELECT vector_hash FROM {engine._DOCUMENTS} WHERE asset_id=?",  # noqa: S608 - 固定内部表名常量已断言
             ("ast_fts_inc",),
         ).fetchone()
         assert row is not None

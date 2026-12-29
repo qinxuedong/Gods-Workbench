@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -317,7 +316,7 @@ def test_read_timeout_switches_after_connection(
 def test_cache_admit_rejects_oversized_and_evicts_others_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    runtime = _runtime(tmp_path, monkeypatch, [])
+    _runtime(tmp_path, monkeypatch, [])
     kept = font_cache.store(b"k" * 32, "k" * 64, "ttf", 1024)
     staging = tmp_path / "staging"
     staging.mkdir()

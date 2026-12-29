@@ -1,7 +1,6 @@
 import hashlib
 from types import SimpleNamespace
 import pytest
-from fastapi import Header
 from gw.core.asset_visibility import (
     asset_owner_key,
     asset_visible,

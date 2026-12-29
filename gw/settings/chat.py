@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import json
 import math
 import os
@@ -965,10 +966,8 @@ def _close_stream_resources(response: Any, client: Any) -> None:
     for resource in (response, client):
         if resource is None:
             continue
-        try:
+        with contextlib.suppress(Exception):  # 流式响应清理阶段忽略关闭异常
             resource.close()
-        except Exception:
-            pass
 
 
 class ChatStreamHandle:
@@ -1093,10 +1092,9 @@ class ChatStreamHandle:
                     continue
                 if data == "[DONE]":
                     break
-                try:
+                chunk = None
+                with contextlib.suppress(Exception):  # 忽略非 JSON SSE 帧，交由下方类型校验跳过
                     chunk = json.loads(data)
-                except Exception:
-                    continue
                 if not isinstance(chunk, dict):
                     continue
                 chunk_usage = chunk.get("usage")

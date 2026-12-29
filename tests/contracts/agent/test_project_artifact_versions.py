@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 
-from test_agent_integration import Harness, _create_payload, host_agent  # noqa: F401  (复用夹具)
+from test_agent_integration import Harness, _create_payload
+
+pytest_plugins = ["test_agent_integration"]
 
 
 def _seed_version(integration, run_id: str, label: str, content: str):
@@ -26,11 +28,14 @@ def _seed_version(integration, run_id: str, label: str, content: str):
 
 
 def _db_snapshot(integration):
+    queries = {
+        "runs": "SELECT COUNT(*) FROM runs",
+        "events": "SELECT COUNT(*) FROM events",
+        "artifacts": "SELECT COUNT(*) FROM artifacts",
+        "host_agent_bindings": "SELECT COUNT(*) FROM host_agent_bindings",
+    }
     with integration.database.connect() as db:
-        return {
-            table: db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            for table in ("runs", "events", "artifacts", "host_agent_bindings")
-        }
+        return {table: db.execute(sql).fetchone()[0] for table, sql in queries.items()}
 
 
 def test_project_artifacts_lists_exact_versions_read_only(host_agent: Harness):

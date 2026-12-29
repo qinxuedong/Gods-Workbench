@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """QIN-517 允许根去重、恢复、彻底删除与素材库联动过滤契约测试。"""
 
 from __future__ import annotations

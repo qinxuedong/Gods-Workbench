@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import statistics
 import threading
 from concurrent.futures import Future
@@ -802,13 +803,11 @@ def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
                     screenshots: dict[str, str] = {}
                     median_elapsed_ms = 0.0
                     median_mutation_ms = 0.0
-                    last_timing_error: _WarmSwitchTimingFailure | None = None
                     for attempt in range(1, 3):
                         try:
                             samples, screenshots, median_elapsed_ms, median_mutation_ms = _measure_warm_switch_burst()
                             break
                         except _WarmSwitchTimingFailure as exc:
-                            last_timing_error = exc
                             if attempt >= 2:
                                 raise
                             print(f"QIN-690 计时首轮波动（将自动重试一次）: {exc}")
@@ -836,10 +835,8 @@ def test_qin690_real_product_page_warm_switch_uses_median_ci_gate(
                         )
                     )
                 finally:
-                    try:
+                    with contextlib.suppress(Exception):  # 测试收尾忽略已关闭页面的 unroute 异常
                         page.unroute("**/*", serve)
-                    except (browser_api.Error, Exception):
-                        pass
                     browser.close()
     finally:
         if index_jobs._default is not None:

@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import importlib
@@ -787,7 +788,7 @@ def _probe_cpu_memory() -> dict[str, Any]:
     physical_cores = None
     total_memory = None
     available_memory = None
-    try:
+    with contextlib.suppress(Exception):  # 可选 psutil 不可用或受限时按未知返回
         import psutil
 
         physical = psutil.cpu_count(logical=False)
@@ -796,8 +797,6 @@ def _probe_cpu_memory() -> dict[str, Any]:
         memory = psutil.virtual_memory()
         total_memory = int(getattr(memory, "total", 0) or 0) or None
         available_memory = int(getattr(memory, "available", 0) or 0) or None
-    except Exception:
-        pass
     if available_memory is None and total_memory is not None:
         available_memory = total_memory
     return {
@@ -811,19 +810,17 @@ def _probe_cpu_memory() -> dict[str, Any]:
 def _probe_cuda_gpu() -> dict[str, Any]:
     torch_module = sys.modules.get("torch")
     if torch_module is not None:
-        try:
+        with contextlib.suppress(Exception):  # 可选 torch CUDA 探测失败时回退 nvidia-smi
             cuda = torch_module.cuda
             if cuda.is_available() and int(cuda.device_count()) > 0:
                 props = cuda.get_device_properties(0)
                 total_bytes = int(getattr(props, "total_memory", 0) or 0) or None
                 free_bytes = None
-                try:
+                with contextlib.suppress(Exception):  # 显存空闲读取失败不阻断设备信息返回
                     free_value, total_value = cuda.mem_get_info(0)
                     free_bytes = int(free_value) or None
                     if total_bytes is None and total_value:
                         total_bytes = int(total_value)
-                except Exception:
-                    pass
                 return {
                     "cuda_available": True,
                     "gpu_name": str(cuda.get_device_name(0)),
@@ -831,8 +828,6 @@ def _probe_cuda_gpu() -> dict[str, Any]:
                     "gpu_vram_free_bytes": free_bytes,
                     "gpu_probe_source": "torch",
                 }
-        except Exception:
-            pass
     executable = shutil.which("nvidia-smi")
     if executable:
         try:
@@ -3586,8 +3581,8 @@ class IndexJobs:
         for operation_id in list((self.store.read().get("registration_ops") or {}).keys()):
             try:
                 self._settle_resource_folder_registration(operation_id)
-            except Exception:
-                # 补偿失败时保留日志；下一次服务重启继续按收据和归属恢复。
+            except Exception as exc:
+                _LIFECYCLE_LOG.warning("资源目录注册补偿失败，将在下次重启继续恢复: %s (%s)", operation_id, exc)
                 continue
 
     def shutdown(self):
@@ -3845,10 +3840,8 @@ class IndexJobs:
         for raw_path in paths or ():
             if not raw_path:
                 continue
-            try:
+            with contextlib.suppress(Exception):  # 忽略无法标准化的路径项
                 target_keys.add(storage.directory_path_key(str(raw_path)))
-            except Exception:
-                pass
         if not target_ids and not target_keys:
             return []
 
@@ -8813,10 +8806,8 @@ class IndexJobs:
             self._enrich_search_engine = None
             self._enrich_search_engine_key = None
         if old_engine is not None:
-            try:
+            with contextlib.suppress(Exception):  # 旧搜索引擎关闭异常不阻断切换
                 old_engine.close()
-            except Exception:
-                pass
         db_path.parent.mkdir(parents=True, exist_ok=True)
         engine = SQLiteVecEngine(db_path)
         with self._enrich_search_engine_lock:
@@ -8840,10 +8831,8 @@ class IndexJobs:
             self._enrich_search_engine = None
             self._enrich_search_engine_key = None
         if engine is not None:
-            try:
+            with contextlib.suppress(Exception):  # 清理阶段忽略搜索引擎关闭异常
                 engine.close()
-            except Exception:
-                pass
 
     def _commit_enrich_batch_incremental(
         self,
@@ -9516,12 +9505,10 @@ def shutdown():
     from gw.asset_registry import store as registry_store
 
     registry_store.close_cached_writers()
-    try:
+    with contextlib.suppress(Exception):  # 停机收尾忽略去重确认服务关闭异常
         from gw.asset_registry.dedup_confirm import shutdown as shutdown_dedup_confirm
 
         shutdown_dedup_confirm()
-    except Exception:
-        pass
 
 
 def _active_job_count():

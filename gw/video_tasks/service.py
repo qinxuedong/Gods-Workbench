@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import atexit
 import concurrent.futures
+import contextlib
 import http.client
 import ipaddress
 import json
@@ -1315,15 +1316,13 @@ class VideoTaskService:
                     job_id, f"{canvas_uuid}:{node_key}"
                 )
             except Exception:
-                try:
+                with contextlib.suppress(Exception):  # 中断态落盘失败时保留原状退出
                     self.store.mark_interrupted(
                         job_id,
                         "VIDEO_CREATE_RESULT_UNKNOWN",
                         "记录 LibTV 远端节点引用失败，已中止且未触发生成",
                         unknown=True,
                     )
-                except Exception:
-                    pass
                 return
             if not persisted:
                 return

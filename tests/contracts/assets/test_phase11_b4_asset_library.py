@@ -591,7 +591,7 @@ def test_qin703_reads_survive_concurrent_registry_updates(tmp_path, monkeypatch)
         def update_registry():
             barrier.wait()
             for index in range(12):
-                registry.state().mutate(lambda raw: raw.update({"qin703_probe": index}))
+                registry.state().mutate(lambda raw, idx=index: raw.update({"qin703_probe": idx}))
 
         with ThreadPoolExecutor(max_workers=1) as executor:
             updates = executor.submit(update_registry)

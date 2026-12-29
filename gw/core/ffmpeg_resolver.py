@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """FFmpeg/FFprobe 共享路径解析（QIN-607）。
 
 统一全仓 12 处 ffmpeg/ffprobe 定位逻辑（QIN-607 设计表 §1 全表）：

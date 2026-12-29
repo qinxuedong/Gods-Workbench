@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Local-only shim so the pre-existing agent_runtime package can be imported on
 the Python 3.10 test interpreter used in this sandbox.
 

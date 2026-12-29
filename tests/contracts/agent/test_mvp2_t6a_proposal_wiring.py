@@ -15,7 +15,6 @@ from gw.agent_episode.gates import GateKind, GateState, GateStore
 from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import (
     ErrorCode,
-    FinishReason,
     Identifier,
     MessageRole,
     ModelCapabilities,

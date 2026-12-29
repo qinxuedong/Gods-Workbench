@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -26,8 +25,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import json
+import logging
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -573,10 +574,8 @@ class GlobalPlanStore:
             return plan
         except Exception:
             if conn:
-                try:
+                with contextlib.suppress(Exception):  # 回滚失败不掩盖原始异常
                     SQLiteDatabase.close_rollback(conn)
-                except Exception:
-                    pass
             raise
 
     def cancel_plan(
@@ -643,10 +642,8 @@ class GlobalPlanStore:
             plan["audit_events"] = self.list_audit_events(plan_id)
             return plan
         except Exception:
-            try:
+            with contextlib.suppress(Exception):  # 回滚失败不掩盖原始异常
                 SQLiteDatabase.close_rollback(conn)
-            except Exception:
-                pass
             raise
 
     async def confirm_and_execute_plan(
@@ -815,10 +812,8 @@ class GlobalPlanStore:
             plan_snapshot = self._row_to_plan_dict(locked_row)
             SQLiteDatabase.close_commit(conn)
         except Exception:
-            try:
+            with contextlib.suppress(Exception):  # 回滚失败不掩盖原始异常
                 SQLiteDatabase.close_rollback(conn)
-            except Exception:
-                pass
             raise
 
         self._inflight_plans.add(plan_id)
@@ -1449,12 +1444,10 @@ def _resolve_default_video_provider_and_model(
 
     candidates: list[Any] = []
     for pid in providers:
-        try:
+        with contextlib.suppress(Exception):  # 跳过不可用或配置损坏的 Provider
             resolved = execution_config.resolve_provider(pid, capability="video")
-        except Exception:
-            continue
-        if resolved is not None and resolved.models:
-            candidates.append(resolved)
+            if resolved is not None and resolved.models:
+                candidates.append(resolved)
 
     if not candidates:
         return None, None
@@ -1506,7 +1499,8 @@ def _resolve_default_video_provider_and_model(
                     return str(prov.provider_id), _pick_model(prov)
             elif execution_config.provider_api_key(prov):
                 return str(prov.provider_id), _pick_model(prov)
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).debug("跳过视频 Provider %s 探活失败: %s", getattr(prov, "provider_id", ""), exc)
             continue
 
     # 3. 退回首个已配置的视频 Provider（确认时仍由 video_service 做凭据门禁）
@@ -1612,9 +1606,9 @@ def _resolve_plan_baseline_state(
                     snap = AgentExecutionSettingsService().get_snapshot()
                 if isinstance(snap, Mapping) and snap.get("revision") is not None:
                     resolved_ver = int(snap["revision"])
-    except Exception:
+    except Exception as exc:
         # 独立单测（未初始化后端数据目录）保持优雅回退，真实执行时仍会 fail-closed
-        pass
+        logging.getLogger(__name__).debug("计划基线状态回退默认: %s", exc)
     return resolved_ver, resolved_pid, extra
 
 
@@ -1948,7 +1942,8 @@ def register_default_global_tool_handlers(
                 for ev in ev_rows:
                     try:
                         ev_obj = json.loads(ev["event_json"])
-                    except Exception:
+                    except Exception as exc:
+                        logging.getLogger(__name__).debug("跳过损坏事件 JSON: %s", exc)
                         continue
                     payload = ev_obj.get("payload") if isinstance(ev_obj, Mapping) else None
                     if isinstance(payload, Mapping) and (
@@ -2278,10 +2273,8 @@ def register_default_global_tool_handlers(
                                     rec["metadata"]["workflow_owner"] = info["workflow_owner"]
                                 else:
                                     rec["metadata"].pop("workflow_owner", None)
-                    try:
+                    with contextlib.suppress(Exception):  # 补偿回滚失败不掩盖原始异常
                         asset_repo.state().mutate(_rollback_moved)
-                    except Exception:
-                        pass
                 raise
             op_label = f"移动至项目 {target_project}"
             new_ver = results[-1].get("revision") if results and isinstance(results[-1], Mapping) else None

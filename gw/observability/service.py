@@ -41,8 +41,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
+import logging
 import re
 import sqlite3
 import time
@@ -182,12 +184,12 @@ def _coerce_int(value: Any | None, field: str) -> int | None:
         return None
     try:
         return int(text)
-    except ValueError:
+    except ValueError as exc:
         raise CleanroomException(
             status_code=400,
             code="INVALID_REQUEST",
             message=f"{field} 必须是整数，实际收到：{text}",
-        )
+        ) from exc
 
 
 def _split_csv(value: str | None) -> list[str]:
@@ -222,10 +224,10 @@ def decode_cursor(cursor: str | None) -> int:
     try:
         decoded = base64.urlsafe_b64decode(payload + padding).decode("utf-8")
         offset = int(json.loads(decoded)["offset"])
-    except (binascii.Error, ValueError, KeyError, TypeError, UnicodeDecodeError):
+    except (binascii.Error, ValueError, KeyError, TypeError, UnicodeDecodeError) as exc:
         raise CleanroomException(
             status_code=400, code="INVALID_REQUEST", message="cursor 非法或已失效"
-        )
+        ) from exc
     if offset < 0:
         raise CleanroomException(
             status_code=400, code="INVALID_REQUEST", message="cursor 非法或已失效"
@@ -478,10 +480,8 @@ class ObservabilityService:
         requested = list(filters.metrics) or list(telemetry.KNOWN_METRICS)
         # 观测系统自身即真实采样源：每次读取先写入一次真实 psutil 读数（psutil 缺失时不写）。
         if any(name in telemetry.KNOWN_METRICS for name in requested):
-            try:
+            with contextlib.suppress(Exception):  # 即时采样失败不阻断历史指标查询
                 telemetry.record_sample()
-            except Exception:
-                pass
         start_ms, end_ms = filters.resolve_window(_now_ms())
         metrics: list[SeriesMetric] = []
         series: dict[str, list[Any]] = {}
@@ -683,10 +683,8 @@ class ObservabilityService:
                 from gw.asset_registry import dedup_confirm, index_jobs
 
                 ws_items = list(index_jobs.service().listing(auth_context))
-                try:
+                with contextlib.suppress(Exception):  # 去重任务列表不可用时保留已读索引任务
                     ws_items.extend(dedup_confirm.service().listing(auth_context))
-                except Exception:
-                    pass
                 for item in ws_items:
                     job_id = str(item.get("job_id") or "")
                     if not job_id:
@@ -1239,7 +1237,7 @@ class ObservabilityService:
                 else "NULL AS pipeline_id"
             )
             query_sql = (
-                f"SELECT r.run_id, r.project_id, r.version, r.run_json, r.state_json, {pipeline_select} "
+                f"SELECT r.run_id, r.project_id, r.version, r.run_json, r.state_json, {pipeline_select} "  # noqa: S608 - 仅由静态白名单 SQL 子句拼接，参数均走绑定
                 f"FROM runs r WHERE {where_sql} {order_sql}"
             )
 
@@ -1263,7 +1261,8 @@ class ObservabilityService:
                 try:
                     run_payload = json.loads(row["run_json"]) if row["run_json"] else {}
                     state_payload = json.loads(row["state_json"]) if row["state_json"] else {}
-                except Exception:
+                except Exception as exc:
+                    logging.getLogger(__name__).debug("跳过损坏的 Agent run 记录: %s", exc)
                     continue
                 if not isinstance(run_payload, Mapping):
                     run_payload = {}
@@ -1296,10 +1295,8 @@ class ObservabilityService:
             return [], False, "SOURCE_UNAVAILABLE:agent_runtime"
         finally:
             if connection is not None:
-                try:
+                with contextlib.suppress(Exception):  # 只读连接关闭异常忽略
                     connection.close()
-                except Exception:
-                    pass
 
         return projected, truncated, None
 
@@ -1546,10 +1543,8 @@ class ObservabilityService:
 
         # metrics_series：先落盘一次真实采样（观测系统自身即采样源），再读存储；
         # 无点=degraded（真实为空），存储不可读=not_integrated。
-        try:
+        with contextlib.suppress(Exception):  # 即时采样失败不阻断诊断汇总
             telemetry.record_sample()
-        except Exception:
-            pass
         try:
             metric_names = list(telemetry.KNOWN_METRICS)
             sample_total = sum(

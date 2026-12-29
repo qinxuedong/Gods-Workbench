@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -38,7 +37,6 @@ from concurrent.futures import Future
 from copy import deepcopy
 from difflib import SequenceMatcher
 from itertools import chain
-from pathlib import Path
 import sqlite3
 import struct
 import threading
@@ -49,7 +47,6 @@ from gw.asset_registry import dedup_confirm, repository as repo
 from gw.asset_registry.governance_rules import (
     NamingRules,
     SimilarNameGroup,
-    find_duplicate_groups,
     normalize_filename,
     validate_name,
 )

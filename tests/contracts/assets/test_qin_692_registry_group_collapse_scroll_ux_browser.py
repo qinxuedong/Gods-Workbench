@@ -1377,7 +1377,7 @@ def test_qin698_real_shell_page_scroll_start_matches_area_top_and_survives_reren
                 expected_asset_ids=runtime["asset_ids"],
             ) as (page, frame):
                 page_errors: list[str] = []
-                page.on("pageerror", lambda err: page_errors.append(str(err)))
+                page.on("pageerror", lambda err, sink=page_errors: sink.append(str(err)))
                 _wait_boot_deferred_renders_settled(frame, label=f"外壳{width}x{height}首屏延后重绘")
                 _wait_page_layout_settled(frame, label=f"外壳{width}x{height}初始布局")
 

@@ -41,7 +41,7 @@ from pathlib import Path
 import re
 import threading
 import time
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Mapping, Optional, Sequence, Tuple
 import uuid
 
 from gw.core import storage
@@ -1637,7 +1637,7 @@ class DedupConfirmJobs:
                         pending_batch.append((aid, path))
 
                 if invalidated_ids or missing_pending_ids:
-                    def persist_invalidations(raw: dict[str, Any]) -> None:
+                    def persist_invalidations(raw: dict[str, Any], *, _missing: set[str] = missing_pending_ids, _invalidated: set[str] = invalidated_ids) -> None:
                         cur = raw["jobs"].get(job_id)
                         if (
                             not cur
@@ -1648,7 +1648,7 @@ class DedupConfirmJobs:
                             return
                         for c_item in cur.get("_candidates", []):
                             cid = str(c_item.get("asset_id") or "")
-                            if cid in missing_pending_ids:
+                            if cid in _missing:
                                 if c_item.get("file_state") != "failed":
                                     c_item["file_state"] = "failed"
                                     c_item["sha256"] = None
@@ -1657,7 +1657,7 @@ class DedupConfirmJobs:
                                     failed_list = cur.setdefault("failed_assets", [])
                                     if cid not in failed_list:
                                         failed_list.append(cid)
-                            elif cid in invalidated_ids and c_item.get("file_state") in {"verified", "reused"}:
+                            elif cid in _invalidated and c_item.get("file_state") in {"verified", "reused"}:
                                 c_item["file_state"] = "pending"
                                 c_item["sha256"] = None
                         cur["processed_candidates"] = sum(

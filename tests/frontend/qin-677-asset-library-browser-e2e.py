@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import socket
 import subprocess
 import sys
@@ -192,7 +191,7 @@ def test_qin677_real_iframe_reentry_keeps_decoded_thumbnails_during_preview_dela
     old_count = qin603.PER_FOLDER
     qin603.PER_FOLDER = 120
     try:
-        allowed = qin603._seed_workspace(tmp_path, monkeypatch)
+        qin603._seed_workspace(tmp_path, monkeypatch)
     finally:
         qin603.PER_FOLDER = old_count
     server, base, stop = _start_browser_server()

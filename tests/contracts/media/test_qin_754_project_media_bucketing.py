@@ -32,7 +32,6 @@ from gw.core import storage
 from gw.core.errors import CleanroomException
 from gw.episode_pipeline import repository as episode_repo
 from gw.media import repository as media_repo
-from gw.projects_hub.service import default_projects_service
 
 ADMIN_HEADERS = {"Authorization": "Bearer qin754-admin", "X-User-Role": "admin"}
 OWNER_A_HEADERS = {"Authorization": "Bearer qin754-owner-a", "X-User-Role": "editor"}

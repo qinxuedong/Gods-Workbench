@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import socket
@@ -283,24 +284,18 @@ def _kill_process_tree(proc: subprocess.Popen) -> tuple[str, str]:
     stdout = ""
     stderr = ""
     if sys.platform == "win32":
-        try:
+        with contextlib.suppress(Exception):  # 进程已退出时 taskkill 失败可忽略
             subprocess.run(
                 ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
                 capture_output=True,
                 check=False,
             )
-        except Exception:
-            pass
-    try:
+    with contextlib.suppress(Exception):  # 进程已退出时 kill 失败可忽略
         proc.kill()
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):  # 清理阶段读取输出超时可忽略
         out, err = proc.communicate(timeout=2.0)
         stdout = out or ""
         stderr = err or ""
-    except Exception:
-        pass
     return stdout, stderr
 
 

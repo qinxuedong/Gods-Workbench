@@ -1,5 +1,4 @@
 import pytest
-from datetime import UTC, datetime
 from gw.core.errors import CleanroomException
 from gw.asset_review.service import (
     validate_version_binding,

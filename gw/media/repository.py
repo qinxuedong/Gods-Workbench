@@ -30,6 +30,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import ipaddress
 import logging
@@ -887,10 +888,8 @@ def _vendor_font(size: int):
         candidate = root / "web" / "vendor" / "fonts" / name
         if not candidate.is_file():
             continue
-        try:
+        with contextlib.suppress(Exception):  # 字体加载失败则尝试下一候选字体
             return ImageFont.truetype(str(candidate), size)
-        except Exception:
-            continue
     return None
 
 
@@ -1089,12 +1088,8 @@ def _derived_thumbnail_bytes(
 ) -> bytes:
     """非位图素材的派生预览：音频波形 / 字体样张 / 其余类型占位图。"""
     if render_kind == "audio":
-        try:
+        with contextlib.suppress(Exception):  # 音频波形生成失败时回退通用占位图
             return _audio_waveform_thumbnail_bytes(path, width, image_format)
-        except CleanroomException:
-            pass
-        except Exception:
-            pass
     if render_kind == "font":
         return _font_sample_thumbnail_bytes(path, width, image_format)
     return _placeholder_thumbnail_bytes(path, width, image_format, render_kind)
@@ -1121,10 +1116,8 @@ def _thumbnail_bytes(
         with image_source as image:
             # 缩略图只要 256px：让 JPEG 解码器直接以 1/2、1/4、1/8 尺度出图，
             # 大图可省一个数量级的解码时间（PNG 不支持 draft，按原样解码）。
-            try:
+            with contextlib.suppress(Exception):  # draft 只是加速，失败就按原尺寸解码
                 image.draft("RGB", (max(1, int(width)), max(1, int(width))))
-            except Exception:  # noqa: BLE001 - draft 只是加速，失败就按原尺寸解码
-                pass
             # 只有源本身带透明通道才保留 alpha；把不透明大图转 RGBA 会白白放大
             # 内存带宽，实测占单张耗时的三成以上。
             keep_alpha = image.mode in ("RGBA", "LA", "PA") or (
@@ -2324,7 +2317,8 @@ def _auto_preview_candidate_ids() -> list[str]:
             continue
         try:
             category = asset_repo._asset_category(asset)
-        except Exception:  # noqa: BLE001 - malformed legacy projection is not previewable
+        except Exception as exc:  # noqa: BLE001 - malformed legacy projection is not previewable
+            _PREVIEW_AUTO_LOG.debug("跳过不可预览的异常资产投影: %s", exc)
             continue
         if category not in {"image", "video"}:
             continue
@@ -2371,11 +2365,9 @@ def _run_auto_preview_item(asset_id: str) -> None:
     # 桌面端 Chromium/WebView2 原生不支持 JXL；配置为 jxl 时预热产出通用 .webp 快缓存，
     # 避免耗费大量 ffmpeg 进程后仍导致浏览器首次访问全量未命中。
     payload: dict[str, Any] = {"asset_id": asset_id, "w": PREVIEW_ALL_WIDTH}
-    try:
+    with contextlib.suppress(Exception):  # 设置不可读时沿用默认预热口径
         if _thumbnail_format(get_thumbnail_settings()) == "jxl":
             payload["fallback"] = "webp"
-    except Exception:  # noqa: BLE001 - 设置不可读时沿用默认预热口径
-        pass
     try:
         hit = preview_fast_cache(payload)
         if hit is not None:
@@ -3700,8 +3692,8 @@ def _fail_preview_all_job(job_id: str, code: str, exc: BaseException) -> None:
             error=code,
             finished_at=storage.now_iso(),
         )
-    except Exception:  # noqa: BLE001 - 状态文件不可写时已无补救余地
-        pass
+    except Exception as exc:  # noqa: BLE001 - 状态文件不可写时已无补救余地
+        _PREVIEW_AUTO_LOG.warning("写入预览全量任务失败状态异常 %s: %s", job_id, exc)
 
 
 def _drive_preview_all(

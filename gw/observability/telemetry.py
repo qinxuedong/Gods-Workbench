@@ -99,7 +99,8 @@ def gpu_telemetry() -> dict[str, Any] | None:
             total_mib = float(parts[2])
             used_mib = float(parts[3])
             util = float(parts[4])
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).debug("跳过非法 GPU 指标行: %s", exc)
             continue
         # 分母为 0 属驱动异常读数，跳过而不猜测。
         util_percent = util
@@ -476,7 +477,8 @@ def load_series(
     for _key, item in sorted((raw.get("samples") or {}).items()):
         try:
             ts_ms = int(item.get("ts_ms"))
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).debug("跳过无有效时间戳的采样点: %s", exc)
             continue
         if start_ms is not None and ts_ms < int(start_ms):
             continue

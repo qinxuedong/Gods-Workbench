@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 """QIN-775 根快照缓存契约测试。
@@ -14,7 +13,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 import sqlite3
 import threading
 import time

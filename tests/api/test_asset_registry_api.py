@@ -1,6 +1,5 @@
 """QIN-535：资产库图片版本媒体与参数化编辑回退接口测试。"""
 
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient

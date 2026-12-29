@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
@@ -130,7 +129,6 @@ def test_partial_overlap_and_disjoint_counts_union(facet_runtime):
 def test_registry_snapshot_isolation_between_steps(facet_runtime):
     """同一路径双身份与不同路径不合并（父根与子来源保持两条 facet）。"""
     allowed = facet_runtime
-    rid = _root_id(allowed)
     sub = allowed / "Sub"
     sub.mkdir()
     (sub / "s.txt").write_text("x", encoding="utf-8")

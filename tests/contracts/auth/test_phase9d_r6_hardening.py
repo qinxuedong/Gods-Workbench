@@ -339,9 +339,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from gw.core import config as gw_config
-from gw.core import session as session_store
-
 # ---------------------------------------------------------------------------
 # R6-8：重定向逐跳重校验必须同时锁「允许范围 + 起始 origin」
 # ---------------------------------------------------------------------------

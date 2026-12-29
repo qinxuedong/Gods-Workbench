@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import ipaddress
@@ -989,10 +990,8 @@ def probe_onnx_runtime(
         )
     finally:
         if backend is not None:
-            try:
+            with contextlib.suppress(Exception):  # 探针收尾忽略后端关闭异常
                 backend.close()
-            except Exception:
-                pass
     result["checked_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     _write_probe_cache(data_root, version, ort_version, result)
     return result
@@ -1618,15 +1617,13 @@ class LocalMultimodalEmbedder:
         if image is None:
             checker = getattr(engine, "is_image_owned_slot", None)
             if callable(checker):
-                try:
+                with contextlib.suppress(Exception):  # 增量跳过检查异常时回退正常向量编码
                     if checker(asset_id):
                         return engine.upsert_document(
                             asset_id=asset_id,
                             title=title,
                             content=content,
                         )
-                except Exception:
-                    pass
         try:
             embedding = (
                 self.encode_image(image)

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import io
 import json
@@ -146,7 +147,7 @@ def _contact_sheet(
     frames = []
     seen: set[str] = set()
     for sample_sec in _sample_times(segment):
-        try:
+        with contextlib.suppress(Exception):  # 单帧解码失败跳过，全部失败由下方统一报错
             encoded = frame_decoder(source, sample_sec)
             with Image.open(io.BytesIO(encoded)) as decoded:
                 frame = decoded.convert("RGB")
@@ -157,8 +158,6 @@ def _contact_sheet(
             if pixel_hash not in seen:
                 seen.add(pixel_hash)
                 frames.append(frame.copy())
-        except Exception:
-            continue
     if not frames:
         raise VideoDescriptionError("KEYFRAME_EXTRACTION_FAILED")
 

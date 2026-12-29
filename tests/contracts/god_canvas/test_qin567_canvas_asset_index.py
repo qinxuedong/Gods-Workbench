@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """QIN-567（GitHub #642）画布素材索引接线契约测试。
 
 覆盖 ``GET /api/canvas-assets`` 的 ``items`` 接入素材注册表与画布产物：
@@ -27,7 +26,6 @@ from gw.api import routes_god_canvas as routes_god_canvas
 from gw.api.app import create_app
 from gw.asset_registry import repository as registry_repo
 from gw.canvas_closure.models import (
-    GAP_ASSET_INDEX_SOURCE,
     GAP_CANVAS_ASSET_NODE_REFS_UNRESOLVED,
 )
 from gw.canvas_closure.service import CanvasClosureService, SharedFolderService

@@ -1519,7 +1519,6 @@ def _purge_profile_locked(provider: str, profile_id: str) -> bool:
     if pid == DEFAULT_PROFILE_ID:
         return False
     try:
-        directory = root / "cli_profiles" / provider_name / pid
         # 逐级检查已存在路径不含链接/重解析点
         current = root
         for part in ("cli_profiles", provider_name, pid):

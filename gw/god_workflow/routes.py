@@ -4882,8 +4882,8 @@ async def browse_directory(
         root.destroy()
         if raw_res:
             selected = str(raw_res).replace("/", "\\")
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("tkinter 目录选择器不可用，尝试降级: %s", exc)
 
     # 降级尝试 PowerShell FolderBrowserDialog（原生 Windows 支持）
     if not selected and os.name == "nt":
@@ -4912,7 +4912,7 @@ async def browse_directory(
             )
             if res.returncode == 0 and res.stdout.strip():
                 selected = res.stdout.strip()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("PowerShell 目录选择器执行失败: %s", exc)
 
     return {"status": "ok", "selected_dir": selected}

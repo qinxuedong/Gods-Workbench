@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 #
@@ -38,6 +37,7 @@ C16 路由只允许稳定 ``provider_id`` 与消息进入网关；Provider 密�
 """
 
 import asyncio
+import contextlib
 from typing import Any, Union
 
 from fastapi import APIRouter, Body, Header, Path, Query, Request, Response, status
@@ -371,7 +371,7 @@ def restore_storage_allowed_root(
 ):
     context = _require_storage_admin(authorization, x_user_role)
     snapshot = default_storage_allowed_roots_service.restore_root(root_id, payload)
-    try:
+    with contextlib.suppress(Exception):  # 后台重扫触发失败不阻断设置保存响应
         import time
         from gw.asset_registry import index_jobs
         root_record = next((r for r in snapshot.roots if r.id == root_id), None)
@@ -383,8 +383,6 @@ def restore_storage_allowed_root(
                 context,
                 key=f"rescan_{root_id}_{int(time.time())}",
             )
-    except Exception:
-        pass
     return snapshot
 
 

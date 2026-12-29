@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import contextlib
 import hashlib
 import io
 import json
@@ -37,10 +38,8 @@ def _clean_registry_caches():
     repo._REMOVED_ROOTS_CACHE = None
     registry_store.close_cached_writers()
     yield
-    try:
+    with contextlib.suppress(Exception):  # fixture 清理阶段忽略后台下载停止异常
         routes_asset_registry.shutdown_model_downloads(timeout=1.0)
-    except Exception:
-        pass
     registry_store.close_cached_writers()
     repo._REGISTRY_SNAPSHOT_CACHE = None
     repo._SNAPSHOT_PATHS_CACHE = None
@@ -1464,16 +1463,21 @@ def test_download_concurrent_start_single_thread_and_idempotent_snapshot(
             results: list[dict] = []
             errors: list[BaseException] = []
 
-            def _invoke(root: Path = data_root, sync=barrier) -> None:
+            def _invoke(
+                root: Path = data_root,
+                sync=barrier,
+                out_results: list[dict] = results,
+                out_errors: list[BaseException] = errors,
+            ) -> None:
                 try:
                     sync.wait(5.0)
-                    results.append(
+                    out_results.append(
                         routes_asset_registry._start_onnx_model_download(
                             data_root=root, mirror="hf-mirror"
                         )
                     )
                 except BaseException as exc:  # noqa: BLE001 - 收集断言诊断
-                    errors.append(exc)
+                    out_errors.append(exc)
 
             threads = [
                 threading.Thread(target=_invoke, daemon=True) for _ in range(2)

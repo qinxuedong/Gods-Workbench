@@ -50,12 +50,10 @@ class RuntimeBackgroundWorker:
             for run in runs:
                 if run.status not in {RunStatus.queued, RunStatus.running}:
                     continue
-                try:
+                # A later bounded pass may recover the durable state. Errors
+                # are intentionally not logged with prompts or provider data.
+                with contextlib.suppress(Exception):
                     await self._advance(run)
-                except Exception:
-                    # A later bounded pass may recover the durable state. Errors
-                    # are intentionally not logged with prompts or provider data.
-                    continue
             if cursor is None:
                 break
 

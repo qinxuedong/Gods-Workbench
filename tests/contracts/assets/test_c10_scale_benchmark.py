@@ -199,23 +199,23 @@ def test_c10_benchmark_records_observations_without_thresholds(tmp_path: Path) -
         manifest_path, thumbnail_root = _write_fixture(fixture_root, records)
 
         cold_raw, cold_ms = _timed(
-            lambda: json.loads(manifest_path.read_text(encoding="utf-8"))
+            lambda p=manifest_path: json.loads(p.read_text(encoding="utf-8"))
         )
         hot_raw, hot_ms = _timed(
-            lambda: json.loads(manifest_path.read_text(encoding="utf-8"))
+            lambda p=manifest_path: json.loads(p.read_text(encoding="utf-8"))
         )
         assert cold_raw == hot_raw
         loaded = cold_raw["assets"]
-        inventory_count, inventory_ms = _timed(lambda: len(loaded))
-        page, page_ms = _timed(lambda: loaded[:PAGE_SIZE])
+        inventory_count, inventory_ms = _timed(lambda items=loaded: len(items))
+        page, page_ms = _timed(lambda items=loaded: items[:PAGE_SIZE])
         search_result, search_ms = _timed(
-            lambda: [record for record in loaded if "scale-03" in record["tags"]]
+            lambda items=loaded: [record for record in items if "scale-03" in record["tags"]]
         )
         thumb_path = thumbnail_root / f"{loaded[-1]['thumbnail_key']}.bin"
-        thumb_bytes, thumbnail_ms = _timed(lambda: thumb_path.read_bytes())
+        thumb_bytes, thumbnail_ms = _timed(lambda p=thumb_path: p.read_bytes())
         derived, derived_ms = _timed(
-            lambda: [
-                hashlib.sha256(_canonical_json(record)).hexdigest() for record in loaded
+            lambda items=loaded: [
+                hashlib.sha256(_canonical_json(record)).hexdigest() for record in items
             ]
         )
 

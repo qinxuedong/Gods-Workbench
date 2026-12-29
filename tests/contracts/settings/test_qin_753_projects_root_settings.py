@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 """QIN-753（Issue #1063）后端契约测试：项目媒体根路径持久化配置、安全校验、并发 CAS、持久化恢复与项目目录解析器。"""

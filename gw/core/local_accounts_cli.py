@@ -15,6 +15,7 @@
 """本机本地账户初始化与恢复命令；不启动服务或调用网络接口。"""
 
 import argparse
+import contextlib
 import getpass
 import ipaddress
 import os
@@ -22,11 +23,9 @@ import sys
 import time
 
 if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
-    try:
+    with contextlib.suppress(Exception):  # 非交互控制台不支持 reconfigure 时静默跳过
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
 
 from gw.core import local_accounts
 from gw.core.errors import CleanroomException

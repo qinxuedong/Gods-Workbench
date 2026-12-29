@@ -683,7 +683,7 @@ def _qin565_registry(asset_count: int) -> dict:
         asset_id = "asset_%05d" % index
         segments = []
         cursor = 0.0
-        for shot in range(QIN565_SHOTS_PER_ASSET):
+        for _shot in range(QIN565_SHOTS_PER_ASSET):
             start = cursor
             end = round(start + rng.uniform(2.0, 9.0), 3)
             cursor = end

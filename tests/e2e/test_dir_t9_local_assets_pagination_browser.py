@@ -9,7 +9,6 @@ QIN-547 已把「上传资源」看板并入收集箱，QIN-566 恢复旧版外�
 from __future__ import annotations
 
 import json
-from urllib.parse import parse_qs, urlparse
 
 from gw.asset_library import repository as local_repo
 from playwright.sync_api import expect

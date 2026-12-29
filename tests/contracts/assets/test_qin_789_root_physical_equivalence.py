@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # Copyright 2026 qinxuedong (Gods-Workbench Authors)
 # SPDX-License-Identifier: FSL-1.1-Apache-2.0
 """QIN-789 (#1133) 同一物理 NAS 目录换盘符/UNC 挂载复用旧根与 asset_id 契约测试。"""
@@ -6,6 +5,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import json
 import os
 import threading
@@ -122,13 +122,11 @@ def test_removed_unc_root_reused_via_mapped_drive_preserves_asset_id_and_cold_re
     real_samefile = os.path.samefile
 
     def fake_samefile(left, right):
-        try:
+        with contextlib.suppress(Exception):  # 路径比较异常时回退到真实 samefile
             lk = storage.directory_path_key(str(Path(left)))
             rk = storage.directory_path_key(str(Path(right)))
             if {lk, rk} == {unc_key, mapped_key}:
                 return True
-        except Exception:
-            pass
         return real_samefile(left, right)
 
     monkeypatch.setattr(os.path, "samefile", fake_samefile)
@@ -252,14 +250,12 @@ def test_removed_root_without_removed_extra_local_entries_fallback(
     real_samefile = os.path.samefile
 
     def fake_samefile(left, right):
-        try:
+        with contextlib.suppress(Exception):  # 路径比较异常时回退到真实 samefile
             if {
                 storage.directory_path_key(str(Path(left))),
                 storage.directory_path_key(str(Path(right))),
             } == {unc_key, mapped_key}:
                 return True
-        except Exception:
-            pass
         return real_samefile(left, right)
 
     monkeypatch.setattr(os.path, "samefile", fake_samefile)
@@ -363,14 +359,12 @@ def test_confirm_rollback_restores_previous_state_when_registry_mutate_fails(
     real_samefile = os.path.samefile
 
     def fake_samefile(left, right):
-        try:
+        with contextlib.suppress(Exception):  # 路径比较异常时回退到真实 samefile
             if {
                 storage.directory_path_key(str(Path(left))),
                 storage.directory_path_key(str(Path(right))),
             } == {unc_key, mapped_key}:
                 return True
-        except Exception:
-            pass
         return real_samefile(left, right)
 
     monkeypatch.setattr(os.path, "samefile", fake_samefile)
@@ -451,14 +445,12 @@ def test_active_unc_root_reused_via_mapped_drive_preserves_asset_id(
     real_samefile = os.path.samefile
 
     def fake_samefile(left, right):
-        try:
+        with contextlib.suppress(Exception):  # 路径比较异常时回退到真实 samefile
             if {
                 storage.directory_path_key(str(Path(left))),
                 storage.directory_path_key(str(Path(right))),
             } == {unc_key, mapped_key}:
                 return True
-        except Exception:
-            pass
         return real_samefile(left, right)
 
     monkeypatch.setattr(os.path, "samefile", fake_samefile)
@@ -531,14 +523,12 @@ def _make_pair_samefile(monkeypatch: pytest.MonkeyPatch, left_dir: Path, right_d
     real_samefile = os.path.samefile
 
     def fake_samefile(a, b):
-        try:
+        with contextlib.suppress(Exception):  # 路径比较异常时回退到真实 samefile
             if {
                 storage.directory_path_key(str(Path(a))),
                 storage.directory_path_key(str(Path(b))),
             } == {lk, rk}:
                 return True
-        except Exception:
-            pass
         return real_samefile(a, b)
 
     monkeypatch.setattr(os.path, "samefile", fake_samefile)
