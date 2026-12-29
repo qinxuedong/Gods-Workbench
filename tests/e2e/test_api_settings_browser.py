@@ -3083,44 +3083,101 @@ def test_qin825_libtv_async_guards_slow_cancel_out_of_order_and_failure_preserve
         assert errors == []
 
 
+@pytest.mark.parametrize("initial_preference", ["default", "light"])
 @pytest.mark.parametrize("entry", ENTRIES)
-def test_api_settings_initial_theme_matches_host(entry, monkeypatch, tmp_path):
-    """深色偏好下 API 设置首屏必须保持深色，并与设置页宿主主题一致（防止无参 StudioTheme.apply() 翻亮）。"""
+def test_api_settings_initial_theme_matches_host(
+    entry, initial_preference, monkeypatch, tmp_path
+):
+    """冷启动首屏主题必须与宿主一致：覆盖默认深色、已存亮色与切换/刷新保持。"""
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        is_host = entry.startswith("/static/pages/")
+        host_frame = page.frame_locator("#iframeApiSettings") if is_host else None
+
+        def host_theme():
+            return page.evaluate("document.documentElement.getAttribute('data-theme')")
+
+        def assert_theme(theme_frame, theme):
+            assert theme_frame.locator(f"html[data-theme='{theme}']").count() == 1
+            if host_frame is not None:
+                assert host_theme() == theme
+            snapshot = theme_frame.locator("body").evaluate(
+                """() => {
+                    const html = document.documentElement;
+                    const body = document.body;
+                    const htmlCs = getComputedStyle(html);
+                    const bodyCs = getComputedStyle(body);
+                    const sidebarCs = getComputedStyle(document.querySelector('.sidebar'));
+                    return {
+                        htmlTheme: html.getAttribute('data-theme'),
+                        bodyTheme: body.getAttribute('data-theme'),
+                        htmlClass: html.className,
+                        bodyClass: body.className,
+                        rootBgImage: htmlCs.backgroundImage,
+                        htmlBg: htmlCs.backgroundColor,
+                        bodyBg: bodyCs.backgroundColor,
+                        sidebarBg: sidebarCs.backgroundColor,
+                        sidebarColor: sidebarCs.color,
+                    };
+                }"""
+            )
+            assert snapshot["htmlTheme"] == theme, snapshot
+            assert snapshot["bodyTheme"] == theme, snapshot
+            if theme == "dark":
+                assert "studio-theme-dark" in snapshot["htmlClass"], snapshot
+                assert "theme-light" not in snapshot["htmlClass"], snapshot
+                assert "studio-theme-dark" in snapshot["bodyClass"], snapshot
+                assert "theme-light" not in snapshot["bodyClass"], snapshot
+                # 深色容器梯度；若被翻成亮色会落到 rgb(234, 232, 226) / rgb(243, 242, 238)
+                assert "rgb(23, 25, 32)" in snapshot["rootBgImage"], snapshot
+                expected_sidebar = (
+                    "rgb(8, 10, 14)" if host_frame is not None else "rgb(16, 18, 23)"
+                )
+                assert snapshot["sidebarBg"] == expected_sidebar, snapshot
+            else:
+                assert "theme-light" in snapshot["htmlClass"], snapshot
+                assert "studio-theme-dark" not in snapshot["htmlClass"], snapshot
+                assert "theme-light" in snapshot["bodyClass"], snapshot
+                assert "studio-theme-dark" not in snapshot["bodyClass"], snapshot
+                assert snapshot["rootBgImage"] == "none", snapshot
+                assert snapshot["htmlBg"] == "rgb(234, 232, 226)", snapshot
+                assert snapshot["bodyBg"] == "rgb(234, 232, 226)", snapshot
+                expected_sidebar = (
+                    "rgb(252, 251, 248)"
+                    if host_frame is not None
+                    else "rgb(243, 242, 238)"
+                )
+                assert snapshot["sidebarBg"] == expected_sidebar, snapshot
+                assert snapshot["sidebarColor"] == "rgb(30, 32, 36)", snapshot
+
+        if initial_preference == "light":
+            # 先用同源页面写入持久化主题偏好，再冷启动目标入口（模拟用户上次选过亮色）。
+            page.goto(base + ENTRIES[0], wait_until="domcontentloaded")
+            page.evaluate(
+                """() => {
+                    for (const key of ['studio_theme', 'canvas_theme', 'theme']) {
+                        localStorage.setItem(key, 'light');
+                    }
+                }"""
+            )
+        expected = "light" if initial_preference == "light" else "dark"
         frame = open_settings(page, base, entry)
-        host_frame = (
-            page.frame_locator("#iframeApiSettings")
-            if entry.startswith("/static/pages/")
-            else None
-        )
+        assert_theme(frame, expected)
+
+        # 宿主切换主题时双向同步仍然有效
+        other = "dark" if expected == "light" else "light"
+        page.evaluate("theme => window.StudioTheme.set(theme)", other)
+        frame.locator(f"html[data-theme='{other}']").wait_for(state="attached")
         if host_frame is not None:
-            assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "dark"
-        assert frame.locator("html[data-theme='dark']").count() == 1
-        initial = frame.locator("body").evaluate(
-            """() => ({
-                theme: document.documentElement.dataset.theme,
-                rootBgImage: getComputedStyle(document.documentElement).backgroundImage,
-                sidebarBg: getComputedStyle(document.querySelector('.sidebar')).backgroundColor,
-            })"""
-        )
-        assert initial["theme"] == "dark", initial
-        # 深色容器梯度与面板底色；若被翻成亮色会落到 rgb(234, 232, 226) / rgb(243, 242, 238)
-        assert "rgb(23, 25, 32)" in initial["rootBgImage"], initial
-        expected_sidebar = (
-            "rgb(8, 10, 14)" if host_frame is not None else "rgb(16, 18, 23)"
-        )
-        assert initial["sidebarBg"] == expected_sidebar, initial
-        # 宿主切换主题时双向同步仍然有效，刷新后保持所选主题
-        page.evaluate("window.StudioTheme.set('light')")
-        frame.locator("html[data-theme='light']").wait_for(state="attached")
-        page.evaluate("window.StudioTheme.set('dark')")
-        frame.locator("html[data-theme='dark']").wait_for(state="attached")
+            assert host_theme() == other
+        assert frame.locator(f"html[data-theme='{other}']").count() == 1
+
+        # 切回目标主题后刷新：深色与亮色两种持久化偏好都必须保持
+        page.evaluate("theme => window.StudioTheme.set(theme)", expected)
+        frame.locator(f"html[data-theme='{expected}']").wait_for(state="attached")
         page.reload(wait_until="networkidle")
         frame = host_frame if host_frame is not None else page
         frame.locator("#providerList .empty").wait_for(state="attached")
-        assert frame.locator("html[data-theme='dark']").count() == 1
-        if host_frame is not None:
-            assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "dark"
+        assert_theme(frame, expected)
         assert errors == []
 
 
