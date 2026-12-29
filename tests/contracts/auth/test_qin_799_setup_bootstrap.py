@@ -86,6 +86,12 @@ def test_begin_immediate_transaction_stays_active_end_to_end(
     _configure_env(tmp_path, monkeypatch)
     tx_states: list[tuple[str, bool]] = []
 
+    orig_consume = setup_bootstrap._consume_and_create_admin
+
+    def _spy_consume(db, *args, **kwargs):
+        tx_states.append(("before_local_users_check", bool(db.in_transaction)))
+        return orig_consume(db, *args, **kwargs)
+
     orig_match = setup_bootstrap._match_bootstrap_token
 
     def _spy_match(db, code: str, moment: float):
@@ -100,6 +106,7 @@ def test_begin_immediate_transaction_stays_active_end_to_end(
         tx_states.append(("before_insert_admin", bool(db.in_transaction)))
         return orig_insert(db, username, password)
 
+    monkeypatch.setattr(setup_bootstrap, "_consume_and_create_admin", _spy_consume)
     monkeypatch.setattr(setup_bootstrap, "_match_bootstrap_token", _spy_match)
     monkeypatch.setattr(local_accounts, "_insert_admin_row", _spy_insert)
 
@@ -110,6 +117,7 @@ def test_begin_immediate_transaction_stays_active_end_to_end(
         "txadmin", "Password123", code, "192.168.1.40", now=2005.0
     )
     assert tx_states == [
+        ("before_local_users_check", True),
         ("before_match", True),
         ("after_match", True),
         ("before_insert_admin", True),
