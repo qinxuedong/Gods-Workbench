@@ -937,6 +937,10 @@ def install_plan() -> dict[str, Any]:
     node_ok = bool(node_info["available"] or can_install_node)
     regions_info: dict[str, Any] = {}
     any_unsupported = False
+    missing_node_guide = (
+        f"当前主机缺少满足要求的 Node.js（需要 {node_info['required']}）"
+        "且不支持自动托管安装，请先按官方指引手动安装 Node.js 与可灵 CLI。"
+    )
     for region in KLING_REGIONS:
         manifest = KLING_MANIFESTS[region]
         entry = managed_installed_entry(region)
@@ -954,6 +958,12 @@ def install_plan() -> dict[str, Any]:
             region_block_reason = "missing_node"
         with _install_control:
             running = region in _active_installs
+        if unpinned:
+            region_manual_guide: str | None = _MANUAL_INSTALL_GUIDE
+        elif region_installability == "missing_node":
+            region_manual_guide = missing_node_guide
+        else:
+            region_manual_guide = None
         regions_info[region] = {
             "region": region,
             "label": manifest["label"],
@@ -970,26 +980,29 @@ def install_plan() -> dict[str, Any]:
             "installability": region_installability,
             "block_reason": region_block_reason,
             "unpinned_dependencies": unpinned,
-            "manual_guide": _MANUAL_INSTALL_GUIDE if unpinned else None,
+            "manual_guide": region_manual_guide,
             "running": running,
             "task": state,
         }
     if any_unsupported:
         installability = "unsupported"
         block_reason: str | None = "unpinned_dependencies"
+        top_manual_guide: str | None = _MANUAL_INSTALL_GUIDE
     elif node_ok:
         installability = "available"
         block_reason = None
+        top_manual_guide = None
     else:
         installability = "missing_node"
         block_reason = "missing_node"
+        top_manual_guide = missing_node_guide
     return {
         "provider": PROVIDER,
         "platform": sys.platform,
         "arch": platform.machine().lower(),
         "installability": installability,
         "block_reason": block_reason,
-        "manual_guide": _MANUAL_INSTALL_GUIDE if any_unsupported else None,
+        "manual_guide": top_manual_guide,
         "node": {
             "available": node_info["available"],
             "source": node_info["source"],
@@ -1963,14 +1976,17 @@ def _login_worker(
     except Exception:  # noqa: BLE001
         with _login_control:
             _oauth_links.pop(pid, None)
-        if active.cancel_event.is_set():
-            state["state"] = "canceled"
-            state["login_reason"] = "canceled"
-        else:
-            state["state"] = "failed"
-            state["logged_in"] = None
-            state["login_reason"] = "login_error"
-        _save()
+        with active.state_lock:
+            if active.cancel_event.is_set():
+                state["state"] = "canceled"
+                state["logged_in"] = False
+                state["login_reason"] = "canceled"
+            else:
+                state["state"] = "failed"
+                state["logged_in"] = None
+                state["login_reason"] = "login_error"
+            state["updated_at"] = _now_iso()
+            _write_login_state(pid, state)
     finally:
         with _login_control:
             if _active_logins.get(pid) is active:

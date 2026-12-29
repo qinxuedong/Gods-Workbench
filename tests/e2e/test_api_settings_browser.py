@@ -3367,12 +3367,67 @@ def test_qin_826_kling_cli_panel_layout_contrast_and_interactions(
                             bg = isLight ? [255, 255, 255, 1] : [15, 17, 23, 1];
                         }
                         const contrast = (fg && bg) ? ratio(fg, bg) : 0;
-                        return { overflow, minBtnH, contrast };
+                        const selectedCard = panel.querySelector(".kling-profile-card[aria-pressed='true']");
+                        const unselectedCard = panel.querySelector(".kling-profile-card[aria-pressed='false']");
+                        const selBorder = selectedCard ? getComputedStyle(selectedCard).borderColor : '';
+                        const unselBorder = unselectedCard ? getComputedStyle(unselectedCard).borderColor : '';
+                        const compositeOver = (top, bottom) => {
+                            const a = top[3];
+                            return [
+                                Math.round(top[0] * a + bottom[0] * (1 - a)),
+                                Math.round(top[1] * a + bottom[1] * (1 - a)),
+                                Math.round(top[2] * a + bottom[2] * (1 - a)),
+                                1,
+                            ];
+                        };
+                        const effectiveBg = (el) => {
+                            const layers = [];
+                            let c = el;
+                            while (c) {
+                                const parsed = parseRgba(getComputedStyle(c).backgroundColor);
+                                if (parsed && parsed[3] > 0.01) {
+                                    layers.push(parsed);
+                                    if (parsed[3] >= 0.99) break;
+                                }
+                                c = c.parentElement;
+                            }
+                            const isLight = document.documentElement.dataset.theme === 'light';
+                            let base = isLight ? [255, 255, 255, 1] : [15, 17, 23, 1];
+                            for (let i = layers.length - 1; i >= 0; i--) {
+                                base = compositeOver(layers[i], base);
+                            }
+                            return base;
+                        };
+                        const cardBadge = selectedCard ? selectedCard.querySelector('.kling-badge') : null;
+                        const cardBadgeRect = cardBadge ? cardBadge.getBoundingClientRect() : null;
+                        const selBadge = document.getElementById('klingEnvStateBadge');
+                        const selBadgeRect = selBadge ? selBadge.getBoundingClientRect() : null;
+                        const selBadgeFg = selBadge ? parseRgba(getComputedStyle(selBadge).color) : null;
+                        const selBadgeBg = selBadge ? effectiveBg(selBadge) : null;
+                        const selBadgeContrast = (selBadgeFg && selBadgeBg) ? ratio(selBadgeFg, selBadgeBg) : 0;
+                        return {
+                            overflow,
+                            minBtnH,
+                            contrast,
+                            selBorder,
+                            unselBorder,
+                            cardBadgeText: cardBadge ? (cardBadge.textContent || '').trim() : '',
+                            cardBadgeVisible: !!(cardBadgeRect && cardBadgeRect.width > 0 && cardBadgeRect.height > 0),
+                            selBadgeText: selBadge ? (selBadge.textContent || '').trim() : '',
+                            selBadgeW: selBadgeRect ? selBadgeRect.width : 0,
+                            selBadgeH: selBadgeRect ? selBadgeRect.height : 0,
+                            selBadgeContrast,
+                        };
                     }"""
                 )
                 assert metrics["overflow"] <= 2, f"{theme}@{width} horizontal overflow: {metrics}"
                 assert metrics["minBtnH"] >= 28, f"{theme}@{width} button height < 28px: {metrics}"
                 assert metrics["contrast"] >= 4.5, f"{theme}@{width} contrast < 4.5: {metrics}"
+                assert metrics["selBorder"] and metrics["selBorder"] != metrics["unselBorder"], f"{theme}@{width} selected card border not distinct: {metrics}"
+                assert metrics["cardBadgeVisible"] and metrics["cardBadgeText"] == "cn", f"{theme}@{width} selected card overlay badge missing: {metrics}"
+                assert metrics["selBadgeText"] == "已登录", f"{theme}@{width} selected env badge missing: {metrics}"
+                assert metrics["selBadgeW"] > 0 and metrics["selBadgeH"] > 0, f"{theme}@{width} badge hidden: {metrics}"
+                assert metrics["selBadgeContrast"] >= 4.5, f"{theme}@{width} badge contrast < 4.5: {metrics}"
         assert errors == []
 
 
@@ -3629,8 +3684,9 @@ def test_qin_826_kling_cli_risk_install_failed_slow_hint_and_race(monkeypatch, t
                     "provider": "kling",
                     "platform": "win32",
                     "arch": "amd64",
-                    "installability": "available",
-                    "block_reason": None,
+                    "installability": "unsupported",
+                    "block_reason": "unpinned_dependencies",
+                    "manual_guide": "检测到未固定第三方运行依赖，请按手动指引安装。",
                     "node": {"available": True, "source": "system", "version": "v22.0.0", "required": "^18.17.0 || >=20.3.0", "can_auto_install_node": False},
                     "installed_regions": [],
                     "regions": {
@@ -3643,6 +3699,7 @@ def test_qin_826_kling_cli_risk_install_failed_slow_hint_and_race(monkeypatch, t
                             "upgrade_available": False,
                             "installability": "available",
                             "block_reason": None,
+                            "manual_guide": None,
                             "running": False,
                             "task": {
                                 "state": "failed",
@@ -3702,9 +3759,10 @@ def test_qin_826_kling_cli_risk_install_failed_slow_hint_and_race(monkeypatch, t
         page.locator("#klingSpecialPanel").wait_for(state="visible")
         page.wait_for_function("() => document.querySelectorAll('#klingProfileList .kling-profile-card').length === 2")
 
-        # B5：cn 上次失败时，详情展示 error_message 且绝不回退显示「已就绪」
+        # B5 + R2-B1：即使顶层因 global 聚合成 unsupported，选中 cn（自身 available）仍保留安装入口并展示 cn 失败详情，绝不误判仅手动安装或已就绪
         page.locator("#klingInstallRegionCnBtn").click()
         assert page.locator("#klingInstallStateBadge").text_content() == "上次失败"
+        assert page.locator("#klingInstallConfirmBtn").is_visible()
         progress_text = page.locator("#klingInstallProgress").text_content() or ""
         assert "SHA-512 校验失败" in progress_text
         assert "已就绪" not in progress_text
@@ -3715,15 +3773,35 @@ def test_qin_826_kling_cli_risk_install_failed_slow_hint_and_race(monkeypatch, t
         assert page.locator("#klingInstallConfirmBtn").is_hidden()
         assert "未固定第三方运行依赖" in (page.locator("#klingInstallProgress").text_content() or "")
 
-        # 3s 慢提示 + 切档取消/乱序保护：点 p_slow 后等待 3s 提示出现且不提前判成功，随即切回 default 确认迟到响应不覆盖 UI
+        # 3s / 20s 慢提示 + >30s 兜底超时（可控时钟）+ 切档取消/乱序保护
+        page.clock.install()
         page.locator("#klingProfileList .kling-profile-card[data-profile-id='p_slow']").click()
-        page.locator("#klingSlowHint").wait_for(state="visible", timeout=6000)
+        page.clock.fast_forward(1000)
+        assert page.locator("#klingSlowHint").is_hidden()
+        assert page.locator("#klingEnvStateBadge").text_content() != "已登录"
+
+        page.clock.fast_forward(2500)  # 累计 3.5s
+        assert page.locator("#klingSlowHint").is_visible()
         assert "较慢" in (page.locator("#klingSlowHint").text_content() or "")
         assert page.locator("#klingEnvStateBadge").text_content() != "已登录"
 
+        page.clock.fast_forward(17000)  # 累计 20.5s
+        assert page.locator("#klingSlowHint").is_visible()
+        assert "操作仍在服务端执行" in (page.locator("#klingSlowHint").text_content() or "")
+        assert page.locator("#klingEnvStateBadge").text_content() != "已登录"
+
+        page.clock.fast_forward(10500)  # 累计 31.0s > KLING_SHORT_TIMEOUT_MS (30s)
+        page.wait_for_function("() => document.getElementById('klingSlowHint')?.hidden === true")
+        assert page.locator("#klingEnvStateBadge").text_content() != "已登录"
+
+        # 先切回 default 再切 p_slow，并在慢提示期间切回 default，验证迟到响应不覆盖 default 状态
         page.locator("#klingProfileList .kling-profile-card[data-profile-id='default']").click()
         page.wait_for_function("() => document.getElementById('klingEnvStateBadge')?.textContent === '未登录'")
-        # 释放迟到的 p_slow 响应（若已被 AbortController 取消则忽略），确认 UI 依然维持 default「未登录」
+        page.locator("#klingProfileList .kling-profile-card[data-profile-id='p_slow']").click()
+        page.clock.fast_forward(3500)
+        assert page.locator("#klingSlowHint").is_visible()
+        page.locator("#klingProfileList .kling-profile-card[data-profile-id='default']").click()
+        page.wait_for_function("() => document.getElementById('klingEnvStateBadge')?.textContent === '未登录'")
         for held in held_slow_routes:
             try:
                 fulfill_json(
@@ -3749,4 +3827,36 @@ def test_qin_826_kling_cli_risk_install_failed_slow_hint_and_race(monkeypatch, t
                 pass
         page.wait_for_timeout(300)
         assert page.locator("#klingEnvStateBadge").text_content() == "未登录"
+        assert errors == []
+
+
+def test_qin_826_kling_cli_missing_node_real_backend_dom(monkeypatch, tmp_path):
+    """R2-B2 零 HTTP mock 真实后端 DOM 验证：缺合规 Node 不可自动安装时绝不显示已就绪，隐藏安装钮并展示版本要求与手动指引。"""
+    from gw.core import cli_kling
+
+    monkeypatch.setattr(
+        cli_kling,
+        "resolve_node_runtime",
+        lambda: {
+            "available": False,
+            "source": None,
+            "executable": None,
+            "version": None,
+            "required": cli_kling.NODE_REQUIREMENT_TEXT,
+            "can_auto_install_node": False,
+        },
+    )
+
+    with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _writes):
+        page.goto(base + ENTRIES[0], wait_until="networkidle")
+        page.locator("#cliProviderList [data-special-panel='kling']").click()
+        page.locator("#klingSpecialPanel").wait_for(state="visible")
+        page.locator("#klingInstallRegionCnBtn").click()
+        page.wait_for_function("() => document.getElementById('klingInstallStateBadge')?.textContent === '缺少 Node.js'")
+        assert page.locator("#klingInstallConfirmBtn").is_hidden()
+        assert page.locator("#klingInstallUpgradeBtn").is_hidden()
+        progress_text = page.locator("#klingInstallProgress").text_content() or ""
+        assert cli_kling.NODE_REQUIREMENT_TEXT in progress_text
+        assert "手动" in progress_text
+        assert "已就绪" not in progress_text
         assert errors == []

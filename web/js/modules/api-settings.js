@@ -4622,7 +4622,7 @@ function klingRenderInstallPlan(data){
     }
 
     const activeRegionInfo = selected ? regions[selected] : null;
-    const job = activeRegionInfo?.task || (anyRunningRegion ? regions[anyRunningRegion]?.task : null);
+    const job = anyRunningRegion ? (regions[anyRunningRegion]?.task || activeRegionInfo?.task) : (activeRegionInfo?.task || null);
     if(anyRunningRegion){
         klingSetBadge('klingInstallStateBadge', `安装中 (${anyRunningRegion})`, 'warn');
         if(progressEl) progressEl.textContent = job?.stage_message || job?.message || `正在执行 ${anyRunningRegion} 区域安装任务…`;
@@ -4631,11 +4631,17 @@ function klingRenderInstallPlan(data){
         if(cancelBtn) cancelBtn.hidden = false;
     } else if(selected && activeRegionInfo){
         if(cancelBtn) cancelBtn.hidden = true;
-        if(activeRegionInfo.installability === 'unsupported' || data?.installability === 'unsupported'){
+        if(activeRegionInfo.installability === 'unsupported'){
             klingSetBadge('klingInstallStateBadge', '仅支持手动安装', 'failed');
             if(installBtn) installBtn.hidden = true;
             if(upgradeBtn) upgradeBtn.hidden = true;
-            if(progressEl) progressEl.textContent = activeRegionInfo.manual_guide || data?.manual_guide || '官方发行包存在未固定运行依赖，请按手动指引安装。';
+            if(progressEl) progressEl.textContent = activeRegionInfo.manual_guide || '官方发行包存在未固定运行依赖，请按手动指引安装。';
+        } else if(activeRegionInfo.installability === 'missing_node' || activeRegionInfo.block_reason === 'missing_node'){
+            klingSetBadge('klingInstallStateBadge', '缺少 Node.js', 'warn');
+            if(installBtn) installBtn.hidden = true;
+            if(upgradeBtn) upgradeBtn.hidden = true;
+            const reqNode = nodeInfo?.required ? `（需要 Node.js ${nodeInfo.required}）` : '';
+            if(progressEl) progressEl.textContent = activeRegionInfo.manual_guide || data?.manual_guide || `当前主机缺少满足要求的 Node.js${reqNode}，请先按官方指引手动安装 Node.js 与可灵 CLI。`;
         } else if(activeRegionInfo.installed && !activeRegionInfo.upgrade_available){
             klingSetBadge('klingInstallStateBadge', '已是最新', 'done');
             if(installBtn) installBtn.hidden = true;

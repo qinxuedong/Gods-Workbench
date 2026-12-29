@@ -897,6 +897,10 @@ def test_b6_unpinned_dependencies_degrades_synchronously_and_accepts_pinned(klin
     assert body["regions"]["global"]["installability"] == "unsupported"
     assert body["regions"]["global"]["block_reason"] == "unpinned_dependencies"
     assert body["regions"]["global"]["manual_guide"]
+    # R2-B1：global 不可自动安装时，cn 区自身仍保持 available 且不受跨区污染
+    assert body["regions"]["cn"]["installability"] == "available"
+    assert body["regions"]["cn"]["block_reason"] is None
+    assert body["regions"]["cn"]["manual_guide"] is None
 
     post_resp = client.post(
         "/api/cli/kling/install",
@@ -905,3 +909,37 @@ def test_b6_unpinned_dependencies_degrades_synchronously_and_accepts_pinned(klin
     )
     assert post_resp.status_code == 409
     assert post_resp.json()["detail"]["code"] == "CLI_INSTALL_UNSUPPORTED"
+
+    # R2-B2：缺合规 Node 且不可自动托管安装时，GET 返回非空 manual_guide 且 POST 同步 409 CLI_NODE_MISSING
+    cli_kling._install_preflight_path("global").unlink(missing_ok=True)
+    monkeypatch.setattr(
+        cli_kling,
+        "resolve_node_runtime",
+        lambda: {
+            "available": False,
+            "source": None,
+            "executable": None,
+            "version": None,
+            "required": cli_kling.NODE_REQUIREMENT_TEXT,
+            "can_auto_install_node": False,
+        },
+    )
+    plan_missing = client.get("/api/cli/kling/install", headers=ADMIN_HEADERS)
+    assert plan_missing.status_code == 200
+    missing_body = plan_missing.json()
+    assert missing_body["installability"] == "missing_node"
+    assert missing_body["block_reason"] == "missing_node"
+    assert missing_body["manual_guide"]
+    assert cli_kling.NODE_REQUIREMENT_TEXT in missing_body["manual_guide"]
+    assert missing_body["regions"]["cn"]["installability"] == "missing_node"
+    assert missing_body["regions"]["cn"]["block_reason"] == "missing_node"
+    assert missing_body["regions"]["cn"]["manual_guide"]
+    assert cli_kling.NODE_REQUIREMENT_TEXT in missing_body["regions"]["cn"]["manual_guide"]
+
+    post_missing = client.post(
+        "/api/cli/kling/install",
+        json={"region": "cn", "action": "install", "confirmed": True},
+        headers=ADMIN_HEADERS,
+    )
+    assert post_missing.status_code == 409
+    assert post_missing.json()["detail"]["code"] == "CLI_NODE_MISSING"
