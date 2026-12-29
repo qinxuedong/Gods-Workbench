@@ -47,7 +47,7 @@ from gw.asset_library.route_helpers import (
     required_query_param as _required,
     required_query_version as _required_query_version,
 )
-from gw.asset_library.service import default_asset_library_service as library_service
+from gw.asset_library.service import default_asset_library_service
 from gw.core.asset_visibility import asset_request_scope
 from gw.core.auth import (
     require_authenticated as _read,
@@ -109,7 +109,7 @@ def get_asset_library(
 ):
     """返回当前身份可见的素材库树；空库返回空数组，不伪造素材。"""
     _read(authorization, x_user_role)
-    return AssetLibraryResponse(library=library_service.get_snapshot())
+    return AssetLibraryResponse(library=default_asset_library_service.get_snapshot())
 
 
 @router.post("/api/asset-library/libraries", response_model=LibraryCreateResponse, summary="创建素材库", status_code=status.HTTP_201_CREATED)
@@ -120,7 +120,7 @@ def create_asset_library(
 ):
     """创建素材库；要求写权限，重名或目录版本冲突失败关闭。"""
     _write(authorization, x_user_role)
-    library, snapshot = library_service.create_library(payload)
+    library, snapshot = default_asset_library_service.create_library(payload)
     return LibraryCreateResponse(library=library, asset_library=snapshot)
 
 
@@ -132,7 +132,7 @@ def create_asset_library_category(
 ):
     """在指定素材库下创建分类；要求写权限，父库不存在或版本冲突失败关闭。"""
     _write(authorization, x_user_role)
-    category, library = library_service.create_category(payload)
+    category, library = default_asset_library_service.create_category(payload)
     return CategoryCreateResponse(category=category, library=library)
 
 
@@ -172,7 +172,7 @@ async def start_asset_classification_background(
     _write(authorization, x_user_role)
     payload = await _body(request)
     ids = _ids(payload)
-    result = library_service.classify_items(ids)
+    result = default_asset_library_service.classify_items(ids)
     return repo.record_classification_job(result.get("results", []), len(ids))
 
 
@@ -387,7 +387,7 @@ async def rename_asset_library_category(
     """重命名分类（CAS）。"""
     _write(authorization, x_user_role)
     payload = await _body(request)
-    return library_service.rename_category(category_id, str(payload.get("name") or ""), payload.get("expected_version"))
+    return default_asset_library_service.rename_category(category_id, str(payload.get("name") or ""), payload.get("expected_version"))
 
 
 @router.delete("/api/asset-library/categories/{category_id}", status_code=status.HTTP_200_OK)
@@ -399,7 +399,7 @@ def delete_asset_library_category(
 ):
     """删除分类（CAS）。"""
     _write(authorization, x_user_role)
-    return library_service.delete_category(category_id, _optional_int(request, "expected_version"))
+    return default_asset_library_service.delete_category(category_id, _optional_int(request, "expected_version"))
 
 
 @router.post("/api/asset-library/items/batch", status_code=status.HTTP_201_CREATED)
@@ -410,7 +410,7 @@ async def create_asset_library_items_batch(
 ):
     """批量创建素材条目，返回真实 asset_id。"""
     _write(authorization, x_user_role)
-    return library_service.create_items(await _body(request))
+    return default_asset_library_service.create_items(await _body(request))
 
 
 @router.post("/api/asset-library/items/classify", status_code=status.HTTP_200_OK)
@@ -421,7 +421,7 @@ async def classify_asset_library_items(
 ):
     """对真实条目做确定性扩展名归类并写回。"""
     _write(authorization, x_user_role)
-    return library_service.classify_items(_ids(await _body(request)))
+    return default_asset_library_service.classify_items(_ids(await _body(request)))
 
 
 @router.post("/api/asset-library/items/delete", status_code=status.HTTP_200_OK)
@@ -437,7 +437,7 @@ async def delete_asset_library_items(
     expected_versions = _expected_versions(payload)
     linked, plain = [], []
     ids = _ids(payload)
-    snapshots = {str(asset_id): library_service.find_item_snapshot(str(asset_id)) for asset_id in ids}
+    snapshots = {str(asset_id): default_asset_library_service.find_item_snapshot(str(asset_id)) for asset_id in ids}
     missing = [asset_id for asset_id, snapshot in snapshots.items() if snapshot is None]
     if missing:
         raise CleanroomException(404, "ASSET_NOT_FOUND", "素材不存在",
@@ -452,11 +452,11 @@ async def delete_asset_library_items(
     for asset_id in linked:
         snapshot = snapshots[asset_id] or {}
         version = (expected_versions or {}).get(str(snapshot.get("library_id") or ""), expected_version)
-        library_service.ensure_item_version(asset_id, version)
+        default_asset_library_service.ensure_item_version(asset_id, version)
     deleted: list[str] = []
     results: list[dict[str, Any]] = []
     if plain:
-        plain_result = library_service.delete_items(plain, expected_version, expected_versions)
+        plain_result = default_asset_library_service.delete_items(plain, expected_version, expected_versions)
         deleted.extend(plain_result["deleted"])
         results.extend(plain_result["results"])
     for asset_id in linked:
@@ -478,7 +478,7 @@ async def move_asset_library_items(
     payload = await _body(request)
     expected_version = _required_payload_version(payload)
     expected_versions = _expected_versions(payload)
-    return library_service.move_items(_ids(payload), str(payload.get("category_id") or ""),
+    return default_asset_library_service.move_items(_ids(payload), str(payload.get("category_id") or ""),
                                       expected_version, expected_versions)
 
 
@@ -491,7 +491,7 @@ async def update_asset_library_item(
 ):
     """修改素材条目（名称/所属分类，CAS）。"""
     _write(authorization, x_user_role)
-    return library_service.update_item(item_id, await _body(request))
+    return default_asset_library_service.update_item(item_id, await _body(request))
 
 
 @router.delete("/api/asset-library/items/{item_id}", status_code=status.HTTP_200_OK)
@@ -504,11 +504,11 @@ def delete_asset_library_item(
     """删除单个素材条目；桥接登记条目改走注册表删除（同进同出，可恢复）。"""
     context = _write(authorization, x_user_role)
     expected_version = _required_query_version(request)
-    snapshot = library_service.find_item_snapshot(item_id)
+    snapshot = default_asset_library_service.find_item_snapshot(item_id)
     if _registry_linked_item(snapshot):
-        library_service.ensure_item_version(item_id, expected_version)
+        default_asset_library_service.ensure_item_version(item_id, expected_version)
         return _delete_item_via_registry(item_id, context)
-    return library_service.delete_item(item_id, expected_version)
+    return default_asset_library_service.delete_item(item_id, expected_version)
 
 
 @router.post("/api/asset-library/items/{item_id}/avatar-status", status_code=status.HTTP_200_OK)
@@ -549,7 +549,7 @@ async def rename_asset_library(
     """重命名素材库（CAS）。"""
     _write(authorization, x_user_role)
     payload = await _body(request)
-    return library_service.rename_library(library_id, str(payload.get("name") or ""), payload.get("expected_version"))
+    return default_asset_library_service.rename_library(library_id, str(payload.get("name") or ""), payload.get("expected_version"))
 
 
 @router.delete("/api/asset-library/libraries/{library_id}", status_code=status.HTTP_200_OK)
@@ -561,7 +561,7 @@ def delete_asset_library(
 ):
     """删除素材库（CAS）。"""
     _write(authorization, x_user_role)
-    return library_service.delete_library(library_id, _optional_int(request, "expected_version"))
+    return default_asset_library_service.delete_library(library_id, _optional_int(request, "expected_version"))
 
 
 @router.post("/api/asset-library/workflows/upload", status_code=status.HTTP_200_OK)
