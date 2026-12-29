@@ -12,14 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""免 SSH 首次管理员一次性引导码：冷启动签发、单事务原子消费与防暴力限流。
-
-安全不变量：
-- 仅在 ``local_account`` 模式且认证库零管理员时生成，且只向服务端控制台日志打印一次；
-- 数据库只保存随机盐 + ``scrypt`` 哈希，绝不落盘明文，也绝不出现在未鉴权 API 响应中；
-- 消费引导码、写入首个管理员、签发恢复码与建立会话在同一 ``BEGIN IMMEDIATE`` 事务内完成，
-  直接复用 ``gw.core.local_accounts`` 事务内原语，任一步失败整体回滚。
-"""
+"""免 SSH 首次管理员一次性引导码：冷启动签发、单事务原子消费与防暴力限流。"""
 
 from __future__ import annotations
 
@@ -50,23 +43,18 @@ _BOOTSTRAP_LOCK = threading.Lock()
 
 
 def _ensure_schema(db: sqlite3.Connection) -> None:
-    db.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS local_setup_bootstrap_tokens (
-            token_id TEXT PRIMARY KEY,
-            salt BLOB NOT NULL,
-            token_hash BLOB NOT NULL,
-            created_at REAL NOT NULL,
-            expires_at REAL NOT NULL,
-            consumed_at REAL
-        );
-        CREATE TABLE IF NOT EXISTS local_setup_bootstrap_limits (
-            client_key TEXT PRIMARY KEY,
-            window_start REAL NOT NULL,
-            attempts INTEGER NOT NULL
-        );
-        """
+    """在开启写事务前幂等建表，严禁在 ``BEGIN IMMEDIATE`` 内使用 ``executescript``。"""
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS local_setup_bootstrap_tokens ("
+        "token_id TEXT PRIMARY KEY, salt BLOB NOT NULL, token_hash BLOB NOT NULL, "
+        "created_at REAL NOT NULL, expires_at REAL NOT NULL, consumed_at REAL)"
     )
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS local_setup_bootstrap_limits ("
+        "client_key TEXT PRIMARY KEY, window_start REAL NOT NULL, attempts INTEGER NOT NULL)"
+    )
+    if db.in_transaction:
+        db.commit()
 
 
 def _ttl_seconds() -> int:
@@ -88,42 +76,51 @@ def _print_banner(code: str, ttl_seconds: int, stream: TextIO | None = None) -> 
         f"  [首次初始化引导码]（仅显示一次，约 {minutes} 分钟内有效，用后即废）",
         f"  {code}",
         "  请在浏览器打开工作台，输入此引导码创建首位管理员。",
-        "  等价命令行：python -m gw.core.local_accounts_cli setup-admin",
+        "  等价命令行（须先停止 app 服务释放数据锁）：docker compose ... run --rm --no-deps -it app python -m gw.core.local_accounts_cli setup-admin",
         "=" * 60,
     )
     print("\n".join(lines), file=target, flush=True)
 
 
-def init_on_startup(
-    *, stream: TextIO | None = None, now: float | None = None
-) -> str | None:
-    """服务冷启动钩子：仅在空库且 ``local_account`` 模式下生成并打印一次性引导码。"""
-    if writes_blocked():
-        return None
-    if load_runtime_auth_config().mode != AUTH_MODE_LOCAL_ACCOUNT:
+def init_on_startup(*, stream: TextIO | None = None, now: float | None = None) -> str | None:
+    """服务冷启动钩子：在单一 ``BEGIN IMMEDIATE`` 事务内按需签发唯一有效引导码。"""
+    if writes_blocked() or load_runtime_auth_config().mode != AUTH_MODE_LOCAL_ACCOUNT:
         return None
     moment = time.time() if now is None else float(now)
     ttl = _ttl_seconds()
-    code: str | None = None
-    with local_accounts.database() as db:
-        db.execute("BEGIN IMMEDIATE")
+    with _BOOTSTRAP_LOCK, local_accounts.database() as db:
         _ensure_schema(db)
-        has_user = db.execute("SELECT 1 FROM local_users LIMIT 1").fetchone()
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM local_users LIMIT 1").fetchone() is not None:
+            db.execute(
+                "UPDATE local_setup_bootstrap_tokens SET consumed_at=? WHERE consumed_at IS NULL",
+                (moment,),
+            )
+            return None
+        active = db.execute(
+            "SELECT 1 FROM local_setup_bootstrap_tokens "
+            "WHERE consumed_at IS NULL AND expires_at > ? LIMIT 1",
+            (moment,),
+        ).fetchone()
+        if active is not None:
+            return None
         db.execute(
             "UPDATE local_setup_bootstrap_tokens SET consumed_at=? WHERE consumed_at IS NULL",
             (moment,),
         )
-        if has_user is not None:
-            return None
         code = f"GWS-{secrets.token_urlsafe(18)}"
-        token_id = "sbt-" + secrets.token_hex(8)
         salt = secrets.token_bytes(16)
-        digest = local_accounts.password_hash(code, salt)
         db.execute(
-            """INSERT INTO local_setup_bootstrap_tokens
-               (token_id, salt, token_hash, created_at, expires_at, consumed_at)
-               VALUES (?, ?, ?, ?, ?, NULL)""",
-            (token_id, salt, digest, moment, moment + ttl),
+            "INSERT INTO local_setup_bootstrap_tokens "
+            "(token_id, salt, token_hash, created_at, expires_at, consumed_at) "
+            "VALUES (?, ?, ?, ?, ?, NULL)",
+            (
+                "sbt-" + secrets.token_hex(8),
+                salt,
+                local_accounts.password_hash(code, salt),
+                moment,
+                moment + ttl,
+            ),
         )
     _print_banner(code, ttl, stream=stream)
     return code
@@ -151,9 +148,7 @@ def has_active_bootstrap_token(*, now: float | None = None) -> bool:
         return False
 
 
-def _record_rate_limit(
-    db: sqlite3.Connection, client_key: str, moment: float
-) -> bool:
+def _record_rate_limit(db: sqlite3.Connection, client_key: str, moment: float) -> bool:
     cutoff = moment - BOOTSTRAP_RATE_WINDOW_SECONDS
     db.execute("DELETE FROM local_setup_bootstrap_limits WHERE window_start < ?", (cutoff,))
     limit = db.execute(
@@ -163,10 +158,10 @@ def _record_rate_limit(
     if limit is not None and int(limit["attempts"]) >= BOOTSTRAP_RATE_LIMIT:
         return True
     db.execute(
-        """INSERT INTO local_setup_bootstrap_limits VALUES (?, ?, 1)
-           ON CONFLICT(client_key) DO UPDATE SET
-             window_start=CASE WHEN window_start < ? THEN excluded.window_start ELSE window_start END,
-             attempts=CASE WHEN window_start < ? THEN 1 ELSE attempts + 1 END""",
+        "INSERT INTO local_setup_bootstrap_limits VALUES (?, ?, 1) "
+        "ON CONFLICT(client_key) DO UPDATE SET "
+        "window_start=CASE WHEN window_start < ? THEN excluded.window_start ELSE window_start END, "
+        "attempts=CASE WHEN window_start < ? THEN 1 ELSE attempts + 1 END",
         (client_key, moment, cutoff, cutoff),
     )
     return False
@@ -199,9 +194,48 @@ def _match_bootstrap_token(
         break
     if matched_active is not None:
         return matched_active, None
-    if matched_expired:
-        return None, "SETUP_BOOTSTRAP_EXPIRED"
-    return None, "SETUP_BOOTSTRAP_INVALID"
+    return None, "SETUP_BOOTSTRAP_EXPIRED" if matched_expired else "SETUP_BOOTSTRAP_INVALID"
+
+
+def _consume_and_create_admin(
+    db: sqlite3.Connection,
+    username: str,
+    password: str,
+    bootstrap_code: str,
+    client_key: str,
+    moment: float,
+) -> tuple[tuple[dict, str, list[str]] | None, CleanroomException | None]:
+    """在已持有的 ``BEGIN IMMEDIATE`` 事务内复查、限流、消费引导码并建号。"""
+    if db.execute("SELECT 1 FROM local_users LIMIT 1").fetchone() is not None:
+        return None, CleanroomException(409, "LOCAL_ACCOUNT_EXISTS", "管理员已经创建，请直接登录")
+    if _record_rate_limit(db, client_key, moment):
+        return None, CleanroomException(
+            429, "SETUP_BOOTSTRAP_RATE_LIMITED", "引导码尝试过于频繁，请一分钟后重试"
+        )
+    token_id, err_code = _match_bootstrap_token(db, bootstrap_code, moment)
+    if err_code == "SETUP_BOOTSTRAP_EXPIRED":
+        return None, CleanroomException(
+            410,
+            "SETUP_BOOTSTRAP_EXPIRED",
+            "初始化引导码已过期，请重启容器查看新引导码，或先停止 app 服务释放数据锁后用 run --rm --no-deps -it 执行 setup-admin",
+        )
+    if token_id is None:
+        return None, CleanroomException(
+            403, "SETUP_BOOTSTRAP_INVALID", "初始化引导码错误或已使用，请核对服务端控制台日志"
+        )
+    updated = db.execute(
+        "UPDATE local_setup_bootstrap_tokens SET consumed_at=? "
+        "WHERE token_id=? AND consumed_at IS NULL AND expires_at > ?",
+        (moment, token_id, moment),
+    )
+    if updated.rowcount != 1:
+        return None, CleanroomException(403, "SETUP_BOOTSTRAP_INVALID", "初始化引导码已失效，请重试")
+    user_id = local_accounts._insert_admin_row(db, username.lower(), password)
+    recovery_codes = local_accounts._issue_recovery_codes(db, user_id)
+    session_token = local_accounts._new_session(db, user_id)
+    row = db.execute("SELECT * FROM local_users WHERE user_id=?", (user_id,)).fetchone()
+    db.execute("DELETE FROM local_setup_bootstrap_limits WHERE client_key=?", (client_key,))
+    return (local_accounts._principal(row), session_token, recovery_codes), None
 
 
 def create_first_admin_with_bootstrap(
@@ -223,57 +257,12 @@ def create_first_admin_with_bootstrap(
         )
 
     moment = time.time() if now is None else float(now)
-    failure: CleanroomException | None = None
-    result: tuple[dict, str, list[str]] | None = None
     with _BOOTSTRAP_LOCK, local_accounts.database() as db:
-        db.execute("BEGIN IMMEDIATE")
         _ensure_schema(db)
-        if db.execute("SELECT 1 FROM local_users LIMIT 1").fetchone() is not None:
-            failure = CleanroomException(
-                409, "LOCAL_ACCOUNT_EXISTS", "管理员已经创建，请直接登录"
-            )
-        elif _record_rate_limit(db, client_key, moment):
-            failure = CleanroomException(
-                429, "SETUP_BOOTSTRAP_RATE_LIMITED", "引导码尝试过于频繁，请一分钟后重试"
-            )
-        else:
-            token_id, err_code = _match_bootstrap_token(db, bootstrap_code, moment)
-            if err_code == "SETUP_BOOTSTRAP_EXPIRED":
-                failure = CleanroomException(
-                    410,
-                    "SETUP_BOOTSTRAP_EXPIRED",
-                    "初始化引导码已过期，请重启容器查看新引导码或使用 setup-admin 命令",
-                )
-            elif token_id is None:
-                failure = CleanroomException(
-                    403,
-                    "SETUP_BOOTSTRAP_INVALID",
-                    "初始化引导码错误或已使用，请核对服务端控制台日志",
-                )
-            else:
-                updated = db.execute(
-                    "UPDATE local_setup_bootstrap_tokens SET consumed_at=? "
-                    "WHERE token_id=? AND consumed_at IS NULL AND expires_at > ?",
-                    (moment, token_id, moment),
-                )
-                if updated.rowcount != 1:
-                    failure = CleanroomException(
-                        403,
-                        "SETUP_BOOTSTRAP_INVALID",
-                        "初始化引导码已失效，请重试",
-                    )
-                else:
-                    user_id = local_accounts._insert_admin_row(db, username.lower(), password)
-                    recovery_codes = local_accounts._issue_recovery_codes(db, user_id)
-                    session_token = local_accounts._new_session(db, user_id)
-                    row = db.execute(
-                        "SELECT * FROM local_users WHERE user_id=?", (user_id,)
-                    ).fetchone()
-                    db.execute(
-                        "DELETE FROM local_setup_bootstrap_limits WHERE client_key=?",
-                        (client_key,),
-                    )
-                    result = (local_accounts._principal(row), session_token, recovery_codes)
+        db.execute("BEGIN IMMEDIATE")
+        result, failure = _consume_and_create_admin(
+            db, username, password, bootstrap_code, client_key, moment
+        )
 
     if failure is not None:
         audit_log.record_auth_event(
@@ -298,12 +287,7 @@ def create_first_admin_with_bootstrap(
 
 
 __all__ = [
-    "BOOTSTRAP_CODE_RE",
-    "BOOTSTRAP_RATE_LIMIT",
-    "BOOTSTRAP_RATE_WINDOW_SECONDS",
-    "BOOTSTRAP_TTL_ENV",
-    "DEFAULT_BOOTSTRAP_TTL_SECONDS",
-    "create_first_admin_with_bootstrap",
-    "has_active_bootstrap_token",
-    "init_on_startup",
+    "BOOTSTRAP_CODE_RE", "BOOTSTRAP_RATE_LIMIT", "BOOTSTRAP_RATE_WINDOW_SECONDS",
+    "BOOTSTRAP_TTL_ENV", "DEFAULT_BOOTSTRAP_TTL_SECONDS",
+    "create_first_admin_with_bootstrap", "has_active_bootstrap_token", "init_on_startup",
 ]

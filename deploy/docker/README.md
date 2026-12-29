@@ -13,7 +13,7 @@
 
 ```sh
 mkdir -p "<NAS持久化目录>"
-chown 1000:1000 "<NAS持久化目录>"
+chown 1000:1000 "<NAS持久化目录>"  # 与 .env 中 GW_UID:GW_GID 保持一致
 chmod 700 "<NAS持久化目录>"
 ```
 
@@ -39,14 +39,17 @@ docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml logs
   [首次初始化引导码]（仅显示一次，约 30 分钟内有效，用后即废）
   GWS-xxxxxxxxxxxxxxxxxxxxxxxx
   请在浏览器打开工作台，输入此引导码创建首位管理员。
+  等价命令行（须先停止 app 服务释放数据锁）：docker compose ... run --rm --no-deps -it app python -m gw.core.local_accounts_cli setup-admin
 ============================================================
 ```
 
 随后在局域网浏览器打开 `http://<NAS地址>:<GW_HOST_PORT>`，在「首次设置 · 创建管理员」弹窗中输入账号、密码与日志里的引导码即可完成建号并获取一次性恢复码。已有管理员后，再次重启容器不会再打印引导码，首次建号接口自动关闭（返回 `409`）。
 
-> **等价命令行入口**：习惯终端操作的用户仍可执行：
+> **等价命令行入口（须先停服释放数据锁）**：运行中的 `app` 容器持有数据目录跨进程排他锁，**请勿**在服务运行时直接 `docker compose exec`（会触发 `LOCK_HELD` 保护而失败）。如需改用 CLI 创建首位管理员，请先停止 `app` 服务，再通过一次性交互容器执行，完成后重新启动：
 > ```sh
-> docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml exec -it app python -m gw.core.local_accounts_cli setup-admin
+> docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml stop app
+> docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml run --rm --no-deps -it app python -m gw.core.local_accounts_cli setup-admin
+> docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml up -d
 > ```
 
 ## 二、`GW_ALLOWED_HOSTS` 避坑指引

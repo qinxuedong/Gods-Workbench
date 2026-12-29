@@ -52,7 +52,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from pydantic import ValidationError
 
-from gw.core import storage
+from gw.core import runtime_paths, storage
 from gw.cinematography.schema import MasterEntityType
 from gw.asset_registry import audit_sink
 from gw.asset_registry import media_probe
@@ -313,7 +313,6 @@ _SNAPSHOT_PATHS_CACHE_LOCK = threading.Lock()
 
 def _snapshot_paths() -> Tuple[Path, Path]:
     global _SNAPSHOT_PATHS_CACHE
-    from gw.core import runtime_paths
 
     configuration = tuple(
         (name, os.environ.get(name)) for name in runtime_paths.RUNTIME_PATH_ENV_NAMES
@@ -6557,7 +6556,7 @@ def _index_scan_runtime_data_root() -> Path | None:
             return None
         return Path(storage.normalize_directory_path(raw_data_root))
     if mode == "prod":
-        prod_root = os.environ.get("GW_PROD_ROOT", "").strip()
+        prod_root = os.environ.get(runtime_paths.PROD_ROOT_ENV, "").strip()
         if prod_root:
             return Path(storage.normalize_directory_path(prod_root)) / "data"
         localappdata = os.environ.get("LOCALAPPDATA", "").strip()

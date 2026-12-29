@@ -1402,11 +1402,12 @@
       if (typeof document === 'undefined' || !document.head || typeof document.createElement !== 'function') return Promise.resolve(null);
       this._localSetupModalPromise = new Promise(resolve => {
         const done = () => resolve(window.GWLocalSetupModal || null);
+        const fail = el => { this._localSetupModalPromise = null; el?.remove?.(); resolve(null); };
         const existing = document.querySelector?.('script[data-gw-local-setup-modal]');
-        if (existing) { existing.addEventListener('load', done, { once: true }); existing.addEventListener('error', () => resolve(null), { once: true }); return; }
+        if (existing) { existing.addEventListener('load', done, { once: true }); existing.addEventListener('error', () => fail(existing), { once: true }); return; }
         const script = document.createElement('script');
         script.src = '/static/js/core/local-setup-modal.js'; script.async = true; script.dataset.gwLocalSetupModal = '1';
-        script.onload = done; script.onerror = () => resolve(null); document.head.appendChild(script);
+        script.onload = done; script.onerror = () => fail(script); document.head.appendChild(script);
       });
       return this._localSetupModalPromise;
     },
@@ -1421,7 +1422,7 @@
       this.loadLocalSetupModal().then(mod => {
         if (!mod || !document.getElementById('accountModal')?.classList.contains('open')) return;
         const active = document.getElementById('localAccountForm');
-        if (active && (active.querySelector('#localUsername')?.value || active.querySelector('#localBootstrapCode')?.value)) return;
+        if (active && (active.querySelector('#localUsername')?.value || active.querySelector('#localPassword')?.value || active.querySelector('#localBootstrapCode')?.value)) return;
         if (!this.authState.authenticated && this.authState.auth_mode === 'local_account') mod.render(this, dialog);
       });
     },
@@ -1493,29 +1494,28 @@
     },
 
     handleLocalAccountSubmit: async function(event) {
-      const mod = window.GWLocalSetupModal || await this.loadLocalSetupModal();
-      if (mod) return mod.submit(this, event);
       event.preventDefault();
       const form = event.target, button = form.querySelector('#localLoginSubmit'), error = form.querySelector('#localLoginError');
+      if (form.dataset?.gwSubmitting === '1' || button?.disabled) return;
+      const mod = window.GWLocalSetupModal || await this.loadLocalSetupModal();
+      if (mod) return mod.submit(this, event);
       const secret = form.querySelector('#localPassword').value, confirmEl = form.querySelector('#localPasswordConfirm');
       error.classList.add('hidden');
       if (confirmEl && confirmEl.value !== secret) { error.textContent = '两次输入的密码不一致。'; error.classList.remove('hidden'); return; }
+      if (form.dataset) form.dataset.gwSubmitting = '1';
       button.disabled = true; button.setAttribute('aria-busy', 'true');
       try {
-        const setup = Boolean(this.authState.setup_required);
-        const payload = { username: form.querySelector('#localUsername').value.trim(), password: secret };
-        const code = form.querySelector('#localBootstrapCode')?.value?.trim();
+        const setup = Boolean(this.authState.setup_required), payload = { username: form.querySelector('#localUsername').value.trim(), password: secret }, code = form.querySelector('#localBootstrapCode')?.value?.trim();
         if (setup && code) payload.bootstrap_code = code;
-        const res = await this.requestLocalAccount(setup ? 'setupLocalAccount' : 'loginLocalAccount', setup ? '/api/asset-auth/local/setup' : '/api/asset-auth/local/login', payload);
-        const data = await res.json().catch(() => ({}));
+        const res = await this.requestLocalAccount(setup ? 'setupLocalAccount' : 'loginLocalAccount', setup ? '/api/asset-auth/local/setup' : '/api/asset-auth/local/login', payload), data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          if (setup && (res.status === 409 || data.detail?.code === 'LOCAL_ACCOUNT_EXISTS')) { this.authState.setup_required = false; this.authState.setup_bootstrap_available = false; await this.syncAuth({ quiet: true }).catch(() => {}); this.renderAccountModalContent(); return; }
+          if (setup && (res.status === 409 || data.detail?.code === 'LOCAL_ACCOUNT_EXISTS')) { this.authState.setup_required = false; this.authState.setup_bootstrap_available = false; await this.syncAuth({ quiet: true }).catch(() => {}); this.authState.setup_required = false; this.authState.setup_bootstrap_available = false; this.renderAccountModalContent(); document.getElementById('accountModalDialog')?.insertAdjacentHTML?.('afterbegin', `<p id="localAccountStatusBanner" role="status" class="mb-3 bay-inset p-2.5 rounded-lg border border-amber-400/30 gw-type-body-sm text-amber-200">${escapeHtml(data.detail?.message || '管理员已创建，请使用账号密码登录。')}</p>`); return; }
           throw new Error(data.detail?.message || '登录失败，请稍后重试。');
         }
-        form.reset();
+        form.reset(); if (setup) { this.authState.setup_required = false; this.authState.setup_bootstrap_available = false; }
         if (Array.isArray(data.recovery_codes) && data.recovery_codes.length) { this.renderLocalRecoveryCodes(data.recovery_codes); return; }
         window.location.reload();
-      } catch (failure) { error.textContent = failure.message || '无法连接本地登录服务。'; error.classList.remove('hidden'); button.disabled = false; button.setAttribute('aria-busy', 'false'); }
+      } catch (failure) { if (form.dataset) form.dataset.gwSubmitting = '0'; error.textContent = failure.message || '无法连接本地登录服务。'; error.classList.remove('hidden'); button.disabled = false; button.setAttribute('aria-busy', 'false'); }
     },
 
     showLocalRecoveryReset: function() {

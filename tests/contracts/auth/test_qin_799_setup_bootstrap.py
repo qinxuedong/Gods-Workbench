@@ -5,7 +5,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
+import os
+import subprocess
+import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,7 +21,7 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from gw.api import routes_auth, routes_local_accounts
-from gw.core import local_accounts, setup_bootstrap
+from gw.core import local_accounts, setup_bootstrap, storage
 from gw.core.errors import CleanroomException
 
 
@@ -58,6 +63,7 @@ def test_cold_start_prints_once_stores_only_hash_and_hot_start_is_silent(
     assert setup_bootstrap.BOOTSTRAP_CODE_RE.fullmatch(code)
     banner = stream.getvalue()
     assert code in banner
+    assert "run --rm --no-deps -it" in banner
     assert "setup-admin" in banner
     assert setup_bootstrap.has_active_bootstrap_token(now=1001.0) is True
 
@@ -71,6 +77,94 @@ def test_cold_start_prints_once_stores_only_hash_and_hot_start_is_silent(
     assert setup_bootstrap.init_on_startup(stream=hot_stream, now=1010.0) is None
     assert hot_stream.getvalue() == ""
     assert setup_bootstrap.has_active_bootstrap_token(now=1011.0) is False
+
+
+def test_begin_immediate_transaction_stays_active_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """护栏：BEGIN IMMEDIATE 后直至事务提交前全程保持 db.in_transaction=True。"""
+    _configure_env(tmp_path, monkeypatch)
+    tx_states: list[tuple[str, bool]] = []
+
+    orig_match = setup_bootstrap._match_bootstrap_token
+
+    def _spy_match(db, code: str, moment: float):
+        tx_states.append(("before_match", bool(db.in_transaction)))
+        result = orig_match(db, code, moment)
+        tx_states.append(("after_match", bool(db.in_transaction)))
+        return result
+
+    orig_insert = local_accounts._insert_admin_row
+
+    def _spy_insert(db, username: str, password: str):
+        tx_states.append(("before_insert_admin", bool(db.in_transaction)))
+        return orig_insert(db, username, password)
+
+    monkeypatch.setattr(setup_bootstrap, "_match_bootstrap_token", _spy_match)
+    monkeypatch.setattr(local_accounts, "_insert_admin_row", _spy_insert)
+
+    code = setup_bootstrap.init_on_startup(stream=io.StringIO(), now=2000.0)
+    assert code is not None
+
+    setup_bootstrap.create_first_admin_with_bootstrap(
+        "txadmin", "Password123", code, "192.168.1.40", now=2005.0
+    )
+    assert tx_states == [
+        ("before_match", True),
+        ("after_match", True),
+        ("before_insert_admin", True),
+    ]
+
+
+def test_concurrent_init_on_startup_across_connections_prints_single_valid_banner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """护栏：绕开进程内互斥锁，两路独立连接对齐并发冷启动仅签发并打印 1 个有效引导码。"""
+    _configure_env(tmp_path, monkeypatch)
+    monkeypatch.setattr(setup_bootstrap, "_BOOTSTRAP_LOCK", contextlib.nullcontext())
+
+    # 模拟服务运行态已持有数据目录锁，使两路独立 SQLite 连接同时冲入 BEGIN IMMEDIATE。
+    data_root = storage.data_root()
+    data_root.mkdir(parents=True, exist_ok=True)
+    storage.acquire_data_dir_lock(data_root)
+    try:
+        # 预先建表，随后用栅栏让两路独立连接同时冲入 BEGIN IMMEDIATE。
+        with local_accounts.database() as db:
+            setup_bootstrap._ensure_schema(db)
+
+        barrier = threading.Barrier(2)
+        orig_ensure = setup_bootstrap._ensure_schema
+
+        def _aligned_ensure(db) -> None:
+            orig_ensure(db)
+            barrier.wait(timeout=5.0)
+
+        monkeypatch.setattr(setup_bootstrap, "_ensure_schema", _aligned_ensure)
+
+        def _run_startup(_idx: int) -> tuple[str | None, str]:
+            buf = io.StringIO()
+            issued = setup_bootstrap.init_on_startup(stream=buf, now=3000.0)
+            return issued, buf.getvalue()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(_run_startup, (1, 2)))
+    finally:
+        monkeypatch.setattr(setup_bootstrap, "_ensure_schema", orig_ensure)
+        storage.release_data_dir_lock(data_root)
+
+    issued_codes = [code for code, _ in outcomes if code is not None]
+    banners = [text for _, text in outcomes if text]
+    assert len(issued_codes) == 1
+    assert len(banners) == 1
+    assert issued_codes[0] in banners[0]
+
+    # 打印出的唯一引导码必须真实可用，未被另一路作废。
+    principal, session_token, recovery_codes = setup_bootstrap.create_first_admin_with_bootstrap(
+        "firstadmin", "Password123", issued_codes[0], "192.168.1.41", now=3010.0
+    )
+    assert principal["username"] == "firstadmin"
+    assert session_token
+    assert len(recovery_codes) == 8
 
 
 def test_status_exposes_boolean_only_and_lan_without_code_stays_403(
@@ -108,13 +202,14 @@ def test_bootstrap_invalid_expired_rate_limit_and_valid_setup_flow(
     code = setup_bootstrap.init_on_startup(stream=stream, now=now)
     assert code is not None
 
-    # 过期校验 -> 410
+    # 过期校验 -> 410，且文案明确提示停服后用 run --rm --no-deps -it
     with pytest.raises(CleanroomException) as expired_exc:
         setup_bootstrap.create_first_admin_with_bootstrap(
             "admin1", "Password123", code, "192.168.1.60", now=now + 5000.0
         )
     assert expired_exc.value.status_code == 410
     assert expired_exc.value.code == "SETUP_BOOTSTRAP_EXPIRED"
+    assert "run --rm --no-deps -it" in expired_exc.value.message
 
     # 错误码 + 限流 -> 403 后触发 429
     for _ in range(setup_bootstrap.BOOTSTRAP_RATE_LIMIT):
@@ -166,24 +261,42 @@ def test_bootstrap_invalid_expired_rate_limit_and_valid_setup_flow(
     assert status_after["setup_bootstrap_available"] is False
 
 
-def test_concurrent_dual_submit_yields_exact_one_success_and_one_409(
+def test_concurrent_dual_submit_across_connections_yields_exact_one_201_and_one_409(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """护栏：绕开进程内互斥锁，两路独立连接对齐并发建号依赖 SQLite BEGIN IMMEDIATE 严格一成一拒。"""
     _configure_env(tmp_path, monkeypatch)
     code = setup_bootstrap.init_on_startup(stream=io.StringIO())
     assert code is not None
 
-    def _attempt(idx: int) -> tuple[str, int]:
-        try:
-            setup_bootstrap.create_first_admin_with_bootstrap(
-                f"admin{idx}", "Password123", code, f"192.168.1.{80 + idx}"
-            )
-            return ("ok", 201)
-        except CleanroomException as exc:
-            return (exc.code, exc.status_code)
+    monkeypatch.setattr(setup_bootstrap, "_BOOTSTRAP_LOCK", contextlib.nullcontext())
+    data_root = storage.data_root()
+    data_root.mkdir(parents=True, exist_ok=True)
+    storage.acquire_data_dir_lock(data_root)
+    try:
+        barrier = threading.Barrier(2)
+        orig_ensure = setup_bootstrap._ensure_schema
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        outcomes = list(pool.map(_attempt, (1, 2)))
+        def _aligned_ensure(db) -> None:
+            orig_ensure(db)
+            barrier.wait(timeout=5.0)
+
+        monkeypatch.setattr(setup_bootstrap, "_ensure_schema", _aligned_ensure)
+
+        def _attempt(idx: int) -> tuple[str, int]:
+            try:
+                setup_bootstrap.create_first_admin_with_bootstrap(
+                    f"admin{idx}", "Password123", code, f"192.168.1.{80 + idx}"
+                )
+                return ("ok", 201)
+            except CleanroomException as exc:
+                return (exc.code, exc.status_code)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(_attempt, (1, 2)))
+    finally:
+        monkeypatch.setattr(setup_bootstrap, "_ensure_schema", orig_ensure)
+        storage.release_data_dir_lock(data_root)
 
     statuses = sorted(status for _, status in outcomes)
     assert statuses == [201, 409]
@@ -228,3 +341,91 @@ def test_mid_transaction_failure_rolls_back_atomically_and_keeps_token_usable(
     assert principal["username"] == "admin1"
     assert session_token
     assert len(recovery_codes) == 8
+
+
+def test_cli_setup_admin_subprocess_equivalence_and_lock_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """真实子进程验证 CLI setup-admin 与引导码流程状态等价，以及持锁态被 LOCK_HELD 拒绝。"""
+    prod_root = _configure_env(tmp_path, monkeypatch)
+    repo_root = Path(__file__).resolve().parents[3]
+    env = os.environ.copy()
+    env.update(
+        {
+            "GW_RUNTIME_MODE": "prod",
+            "GW_PROD_ROOT": str(prod_root),
+            "GW_AUTH_MODE": "local_account",
+            "GW_TRUSTED_LOCAL": "0",
+            "PYTHONUTF8": "1",
+        }
+    )
+    for legacy_key in ("GW_DATA_DIR", "GW_LOCAL_AUTH_DB", "GW_VIDEO_DATA_DIR"):
+        env.pop(legacy_key, None)
+
+    cli_driver = (
+        "import getpass, sys; "
+        "from gw.core import local_accounts_cli; "
+        "getpass.getpass = lambda _p='': input(); "
+        "sys.exit(local_accounts_cli.main(['setup-admin']))"
+    )
+
+    # 1. 服务运行中持锁态：CLI 子进程必须被跨进程锁拒绝（LOCK_HELD）。
+    data_root = storage.data_root()
+    data_root.mkdir(parents=True, exist_ok=True)
+    storage.acquire_data_dir_lock(data_root)
+    try:
+        locked = subprocess.run(
+            [sys.executable, "-c", cli_driver],
+            cwd=str(repo_root),
+            env=env,
+            input="cliadmin\nPass12345\nPass12345\n",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+            check=False,
+        )
+        assert locked.returncode == 1
+        assert "LOCK_HELD" in (locked.stdout + locked.stderr)
+    finally:
+        storage.release_data_dir_lock(data_root)
+
+    # 2. 停服释放数据锁后：CLI 子进程成功创建首管并输出恢复码。
+    created = subprocess.run(
+        [sys.executable, "-c", cli_driver],
+        cwd=str(repo_root),
+        env=env,
+        input="cliadmin\nPass12345\nPass12345\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+        check=False,
+    )
+    assert created.returncode == 0, created.stdout + created.stderr
+    assert "管理员创建成功" in created.stdout
+
+    # 3. 随后启动服务：init_on_startup 静默不发引导码，status/setup 封闭，CLI 账户可正常登录。
+    stream = io.StringIO()
+    assert setup_bootstrap.init_on_startup(stream=stream) is None
+    assert stream.getvalue() == ""
+
+    client = TestClient(_build_app(), client=("192.168.1.95", 51234))
+    status = client.get("/api/asset-auth/status").json()
+    assert status["setup_required"] is False
+    assert status["setup_bootstrap_available"] is False
+
+    blocked_setup = client.post(
+        "/api/asset-auth/local/setup",
+        json={"username": "otheradmin", "password": "Password123", "bootstrap_code": "GWS-1234567890abcdef"},
+    )
+    assert blocked_setup.status_code == 409
+    assert blocked_setup.json()["detail"]["code"] == "LOCAL_ACCOUNT_EXISTS"
+
+    logged_in = client.post(
+        "/api/asset-auth/local/login",
+        json={"username": "cliadmin", "password": "Pass12345"},
+    )
+    assert logged_in.status_code == 200
+    assert logged_in.json()["authenticated"] is True
+    assert logged_in.json()["principal"]["username"] == "cliadmin"
