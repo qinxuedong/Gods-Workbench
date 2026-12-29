@@ -171,7 +171,7 @@ function klingProviderInvalidateInFlight(){
     }
     if(klingProviderModelsAbort){
         try { klingProviderModelsAbort.abort(); } catch(_) {}
-        klingProviderModelsAbort = null;
+        klingProviderModelsAbort = null; providerProbePending = false;
     }
 }
 const MODEL_LIST_KEYS = Object.freeze(['image_models', 'video_models', 'audio_models', 'chat_models']);
@@ -2023,7 +2023,7 @@ async function performModelProbe(kind){
                 signal: ctrl?.signal,
             }, '读取可灵 CLI 模型目录失败');
             if(gen !== klingProviderModelsGen || selectedId !== item.id) return;
-            const t2v = data?.commands?.text_to_video || data?.commands?.['text-to-video'] || {};
+            const t2v = data?.commands?.text_to_video || data?.commands?.['text-to-video'] || data?.availableModels?.text_to_video || data?.availableModels?.['text-to-video'] || data?.body?.availableModels?.text_to_video || data?.body?.availableModels?.['text-to-video'] || {};
             const rawModels = Array.isArray(t2v?.models) ? t2v.models : (Array.isArray(t2v) ? t2v : []);
             const videoModels = [];
             const modelNames = {};
@@ -2040,7 +2040,7 @@ async function performModelProbe(kind){
             });
             const normalized = {
                 ok: true,
-                models: videoModels,
+                all: videoModels, models: videoModels,
                 image_models: [],
                 chat_models: [],
                 video_models: videoModels,
@@ -5540,10 +5540,11 @@ async function loadKlingModels(){
                         const text = Array.isArray(pv) ? pv.join(', ') : (typeof pv === 'object' ? JSON.stringify(pv) : String(pv));
                         if(text) summaryParts.push(`${pk}: ${text}`);
                     }
+                    const modelLabels = models.map(m => typeof m === 'string' ? m : String(m?.model || m?.id || m?.name || '')).filter(Boolean);
                     return `
                         <div class="kling-model-item">
                             <div class="kling-model-name">${escapeHtml(cmd)}</div>
-                            <div class="kling-model-key">${escapeHtml(models.length ? models.join(', ') : '未列出模型')}</div>
+                            <div class="kling-model-key">${escapeHtml(modelLabels.length ? modelLabels.join(', ') : '未列出模型')}</div>
                             ${summaryParts.length ? `<div class="kling-meta-label">${escapeHtml(summaryParts.join(' · '))}</div>` : ''}
                         </div>
                     `;

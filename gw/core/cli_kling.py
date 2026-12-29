@@ -1435,17 +1435,30 @@ def _looks_not_logged_in(stdout_text: str, stderr_text: str) -> bool:
     return any(hint in combined for hint in _NOT_LOGGED_IN_HINTS)
 
 
+def _unwrap_cli_envelope(payload: dict[str, Any]) -> dict[str, Any]:
+    """解包官方 @klingai/cli-cn {ok, status, body} 响应信封，同时兼容平铺旧格式。"""
+    body = payload.get("body")
+    return body if isinstance(body, dict) else payload
+
+
 def _sanitize_who_am_i_identity(payload: dict[str, Any]) -> str | None:
     """仅提取白名单展示字段并经 cli_profiles.mask_account() 不可逆脱敏。"""
+    body = _unwrap_cli_envelope(payload)
+    containers = [body] if body is payload else [body, payload]
     candidates: list[Any] = []
-    for key in ("display_name", "nickname", "account_label", "username", "user_name"):
-        if key in payload:
-            candidates.append(payload.get(key))
-    user_obj = payload.get("user") or payload.get("account") or payload.get("profile")
-    if isinstance(user_obj, dict):
-        for key in ("display_name", "nickname", "account_label", "username", "name"):
-            if key in user_obj:
-                candidates.append(user_obj.get(key))
+    for container in containers:
+        for key in ("display_name", "nickname", "account_label", "username", "user_name"):
+            if key in container:
+                candidates.append(container.get(key))
+        user_obj = (
+            container.get("user")
+            or container.get("account")
+            or container.get("profile")
+        )
+        if isinstance(user_obj, dict):
+            for key in ("display_name", "nickname", "account_label", "username", "name"):
+                if key in user_obj:
+                    candidates.append(user_obj.get(key))
     for raw in candidates:
         if isinstance(raw, str) and raw.strip():
             return cli_profiles.mask_account(raw.strip())
@@ -1483,28 +1496,40 @@ def _normalize_command_spec(spec: Any) -> dict[str, Any] | None:
 
 
 def _extract_model_catalog(payload: dict[str, Any]) -> dict[str, Any]:
-    """从 who_am_i 结构化提取各生成命令的模型与参数规格（不硬编码模型名）。"""
+    """从 who_am_i 结构化提取各生成命令的模型与参数规格（兼容官方 body.availableModels 与既有平铺结构）。"""
     commands_out: dict[str, Any] = {}
-    sources = [
-        payload.get("commands"),
-        payload.get("capabilities"),
-        payload.get("models"),
-        payload.get("tools"),
-    ]
+    body = _unwrap_cli_envelope(payload)
+    containers = [body] if body is payload else [body, payload]
+    sources: list[Any] = []
+    for container in containers:
+        for key in (
+            "availableModels",
+            "available_models",
+            "commands",
+            "capabilities",
+            "models",
+            "tools",
+            "catalog",
+        ):
+            val = container.get(key)
+            if isinstance(val, dict):
+                sources.append(val)
     for src in sources:
-        if isinstance(src, dict):
-            for cmd_name, spec in src.items():
-                if not isinstance(cmd_name, str):
-                    continue
-                normalized = _normalize_command_spec(spec)
-                if normalized is not None:
-                    commands_out[cmd_name] = normalized
-    # 也检查顶层直接以命令名作为键的结构
-    for cmd_name in _EXPECTED_COMMANDS:
-        if cmd_name not in commands_out and isinstance(payload.get(cmd_name), dict):
-            normalized = _normalize_command_spec(payload[cmd_name])
+        for cmd_name, spec in src.items():
+            if not isinstance(cmd_name, str) or cmd_name in commands_out:
+                continue
+            normalized = _normalize_command_spec(spec)
             if normalized is not None:
                 commands_out[cmd_name] = normalized
+    # 也检查顶层（含 body 顶层）直接以命令名作为键的结构
+    for container in containers:
+        for cmd_name in _EXPECTED_COMMANDS:
+            if cmd_name not in commands_out and isinstance(
+                container.get(cmd_name), (dict, list)
+            ):
+                normalized = _normalize_command_spec(container[cmd_name])
+                if normalized is not None:
+                    commands_out[cmd_name] = normalized
     return commands_out
 
 
@@ -1544,7 +1569,29 @@ def _run_who_am_i_unlocked(ctx: dict[str, Any]) -> dict[str, Any]:
                 "payload": None,
                 "commands": {},
             }
-        if payload.get("logged_in") is False or payload.get("authenticated") is False:
+        body = _unwrap_cli_envelope(payload)
+        if payload.get("ok") is False:
+            if _looks_not_logged_in(out, err) or payload.get("status") in (401, 403):
+                return {
+                    "logged_in": False,
+                    "login_reason": "not_logged_in",
+                    "masked_account": None,
+                    "payload": payload,
+                    "commands": {},
+                }
+            return {
+                "logged_in": None,
+                "login_reason": "probe_failed",
+                "masked_account": None,
+                "payload": payload,
+                "commands": {},
+            }
+        if (
+            payload.get("logged_in") is False
+            or payload.get("authenticated") is False
+            or body.get("logged_in") is False
+            or body.get("authenticated") is False
+        ):
             return {
                 "logged_in": False,
                 "login_reason": "not_logged_in",
@@ -2554,9 +2601,11 @@ def kling_generation_ready(profile_id: str | None = None) -> tuple[bool, str]:
 def kling_get_text_to_video_schema(
     profile_id: str | None = None,
     model: str = "",
+    *,
+    catalog: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """委托复用 kling_get_model_schema，提取 text_to_video 目标模型的参数规格。"""
-    schema = kling_get_model_schema(profile_id)
+    schema = catalog if catalog is not None else kling_get_model_schema(profile_id)
     commands = schema.get("commands") or {}
     t2v = commands.get("text_to_video") or commands.get("text-to-video") or {}
     if isinstance(t2v, dict):
@@ -2586,18 +2635,57 @@ def kling_get_text_to_video_schema(
             "所选视频模型未在当前可灵 CLI 账户的 text_to_video 目录中声明",
         )
     merged_params = dict(top_params)
+    declared_flags: dict[str, str] = {}
+
+    def _record_declared_flag(raw_name: str) -> None:
+        norm = raw_name.strip().lower().replace("_", "").replace("-", "")
+        if norm == "duration":
+            declared_flags.setdefault("duration", raw_name.strip())
+        elif norm == "aspectratio":
+            declared_flags.setdefault("aspect_ratio", raw_name.strip())
+        elif norm == "prompt":
+            declared_flags.setdefault("prompt", raw_name.strip())
+        elif norm == "model":
+            declared_flags.setdefault("model", raw_name.strip())
+
+    for k in top_params:
+        if isinstance(k, str) and k.strip():
+            _record_declared_flag(k)
+
     if isinstance(matched_entry, dict):
+        # 官方 @klingai/cli-cn 条目使用 arguments: [{name, required, default, allowedValues}]
+        raw_arguments = matched_entry.get("arguments")
+        if isinstance(raw_arguments, list):
+            for arg in raw_arguments:
+                if not isinstance(arg, dict):
+                    continue
+                arg_name = arg.get("name")
+                if isinstance(arg_name, str) and arg_name.strip():
+                    clean_name = arg_name.strip()
+                    merged_params[clean_name] = arg
+                    _record_declared_flag(clean_name)
         entry_params = (
             matched_entry.get("params") or matched_entry.get("parameters") or {}
         )
         if isinstance(entry_params, dict):
-            merged_params.update(entry_params)
-        for key in ("durations", "duration", "aspect_ratios", "aspect_ratio"):
+            for k, v in entry_params.items():
+                if isinstance(k, str) and k.strip():
+                    merged_params[k] = v
+                    _record_declared_flag(k)
+        for key in (
+            "durations",
+            "duration",
+            "aspect_ratios",
+            "aspect_ratio",
+            "aspectRatio",
+        ):
             if key in matched_entry and key not in merged_params:
                 merged_params[key] = matched_entry[key]
+                _record_declared_flag(key)
     return {
         "model": model,
         "params": merged_params,
+        "declared_flags": declared_flags,
         "raw": matched_entry if isinstance(matched_entry, dict) else {},
         "profile_id": schema["profile_id"],
         "region": schema["region"],
@@ -2609,7 +2697,14 @@ def _extract_choice_list(spec: Any) -> list[Any] | None:
     if isinstance(spec, (list, tuple)):
         return list(spec)
     if isinstance(spec, dict):
-        for key in ("enum", "choices", "values", "allowed"):
+        for key in (
+            "allowedValues",
+            "allowed_values",
+            "enum",
+            "choices",
+            "values",
+            "allowed",
+        ):
             val = spec.get(key)
             if isinstance(val, (list, tuple)):
                 return list(val)
@@ -2624,9 +2719,10 @@ def validate_and_build_submit_args(
     aspect_ratio: str,
     model_schema: dict[str, Any] | None = None,
 ) -> list[str]:
-    """依据模型参数规格校验时长与宽高比，并构造防前导 `-` 注入的安全 argv。"""
+    """依据模型参数规格校验时长与宽高比，并构造固定白名单子命令与防前导 `-` 注入的安全 argv。"""
     params = (model_schema or {}).get("params") or {}
     raw = (model_schema or {}).get("raw") or {}
+    declared_flags = (model_schema or {}).get("declared_flags") or {}
 
     dur_spec = (
         params.get("duration")
@@ -2672,13 +2768,16 @@ def validate_and_build_submit_args(
                     "当前可灵模型不支持所选视频时长",
                 )
 
-    ratio_spec = (
-        params.get("aspect_ratio")
-        if "aspect_ratio" in params
-        else params.get(
-            "aspect_ratios", raw.get("aspect_ratios", raw.get("aspect_ratio"))
-        )
-    )
+    ratio_spec = None
+    for ratio_key in ("aspectRatio", "aspect_ratio", "aspect_ratios"):
+        if ratio_key in params:
+            ratio_spec = params[ratio_key]
+            break
+    if ratio_spec is None:
+        for ratio_key in ("aspectRatio", "aspect_ratio", "aspect_ratios"):
+            if ratio_key in raw:
+                ratio_spec = raw[ratio_key]
+                break
     allowed_ratios = _extract_choice_list(ratio_spec)
     if allowed_ratios and aspect_ratio not in {str(r) for r in allowed_ratios}:
         raise CleanroomException(
@@ -2687,24 +2786,22 @@ def validate_and_build_submit_args(
             "当前可灵模型不支持所选视频宽高比",
         )
 
-    subcommand = str(raw.get("subcommand") or "text_to_video").strip() or "text_to_video"
-    dur_arg = str(int(dur_float)) if dur_float.is_integer() else str(dur_float)
-    argv = [
-        subcommand,
-        f"--model={model}",
-        f"--duration={dur_arg}",
-        f"--aspect-ratio={aspect_ratio}",
-    ]
-    prompt_spec = params.get("prompt")
-    positional = bool(
-        raw.get("prompt_positional")
-        or (isinstance(prompt_spec, dict) and prompt_spec.get("positional"))
+    # 严格固定命令白名单，禁止动态接受任意子命令；flag 名按官方声明解析（默认 aspectRatio）
+    model_flag = str(declared_flags.get("model") or "model")
+    duration_flag = str(declared_flags.get("duration") or "duration")
+    aspect_flag = str(
+        declared_flags.get("aspect_ratio")
+        or ("aspect_ratio" if "aspect_ratio" in params else "aspectRatio")
     )
-    if positional:
-        argv.extend(["--", prompt])
-    else:
-        argv.append(f"--prompt={prompt}")
-    return argv
+    prompt_flag = str(declared_flags.get("prompt") or "prompt")
+    dur_arg = str(int(dur_float)) if dur_float.is_integer() else str(dur_float)
+    return [
+        "text_to_video",
+        f"--{model_flag}={model}",
+        f"--{duration_flag}={dur_arg}",
+        f"--{aspect_flag}={aspect_ratio}",
+        f"--{prompt_flag}={prompt}",
+    ]
 
 
 def _run_cancellable_kling_command(
@@ -2782,6 +2879,66 @@ def _run_cancellable_kling_command(
     return rc, out_text, err_text, reason
 
 
+_DO_NOT_RESUBMIT_EXIT_CODE = 3
+_CLI_CONTRACT_ERROR_HINTS = (
+    "unknown command",
+    "unknown option",
+    "unknown flag",
+    "unknown argument",
+    "未知参数",
+    "未知命令",
+    "validationerror",
+    "missing required argument",
+    "unexpected argument",
+    "invalid option",
+)
+
+
+def _extract_generation_id(payload: dict[str, Any] | None) -> str | None:
+    if not isinstance(payload, dict):
+        return None
+    body = payload.get("body") if isinstance(payload.get("body"), dict) else {}
+    body_data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    data_obj = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    for candidate in (
+        body.get("generationId"),
+        body.get("generation_id"),
+        body_data.get("generationId"),
+        body_data.get("generation_id"),
+        payload.get("generationId"),
+        payload.get("generation_id"),
+        data_obj.get("generationId"),
+        data_obj.get("generation_id"),
+        body.get("task_id"),
+        payload.get("task_id"),
+    ):
+        if isinstance(candidate, str) and _KLING_UPSTREAM_ID_RE.fullmatch(
+            candidate.strip()
+        ):
+            return candidate.strip()
+    return None
+
+
+def _extract_submission_status(payload: dict[str, Any] | None) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    body = payload.get("body") if isinstance(payload.get("body"), dict) else {}
+    for candidate in (
+        payload.get("submissionStatus"),
+        payload.get("submission_status"),
+        body.get("submissionStatus"),
+        body.get("submission_status"),
+    ):
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip().lower()
+    return ""
+
+
+def _looks_cli_contract_error(stdout_text: str, stderr_text: str) -> bool:
+    combined = f"{stdout_text}\n{stderr_text}".lower()
+    return any(hint in combined for hint in _CLI_CONTRACT_ERROR_HINTS)
+
+
 def kling_submit_video(
     ctx: dict[str, Any],
     *,
@@ -2830,6 +2987,19 @@ def kling_submit_video(
 
     if reason == "cancelled":
         return {"cancelled": True}
+    payload = _extract_json_payload(out)
+    sub_status = _extract_submission_status(payload)
+    gen_id = _extract_generation_id(payload)
+
+    # 官方 DO_NOT_RESUBMIT_EXIT_CODE = 3：已提交带 generationId 则承接轮询防孤儿扣费，否则标结果未知禁重提
+    if rc == _DO_NOT_RESUBMIT_EXIT_CODE:
+        if sub_status == "submitted" and gen_id:
+            return {"generation_id": gen_id}
+        raise CleanroomException(
+            503,
+            "VIDEO_CREATE_RESULT_UNKNOWN",
+            "可灵 CLI 提交结果未知（退出码 3）；已停止自动重提以避免重复扣费",
+        )
     if reason == "timeout" or rc == 130:
         raise CleanroomException(
             503,
@@ -2848,30 +3018,33 @@ def kling_submit_video(
             "VIDEO_PROVIDER_FAILED",
             _sanitize_kling_error(err or out) or "可灵 CLI 提交视频生成失败",
         )
-    payload = _extract_json_payload(out)
     if not isinstance(payload, dict):
         raise CleanroomException(
             503,
             "VIDEO_CREATE_RESULT_UNKNOWN",
             "可灵 CLI 提交返回格式无效，结果未知；已停止自动重提",
         )
-    data_obj = payload.get("data") if isinstance(payload.get("data"), dict) else {}
-    gen_id = (
-        payload.get("generationId")
-        or payload.get("generation_id")
-        or data_obj.get("generationId")
-        or data_obj.get("generation_id")
-        or payload.get("task_id")
-    )
-    if not isinstance(gen_id, str) or not _KLING_UPSTREAM_ID_RE.fullmatch(
-        gen_id.strip()
-    ):
+    if payload.get("ok") is False:
+        if sub_status == "submitted" and gen_id:
+            return {"generation_id": gen_id}
+        if sub_status == "unknown":
+            raise CleanroomException(
+                503,
+                "VIDEO_CREATE_RESULT_UNKNOWN",
+                "可灵 CLI 提交结果未知；已停止自动重提以避免重复扣费",
+            )
+        raise CleanroomException(
+            502,
+            "VIDEO_PROVIDER_FAILED",
+            _sanitize_kling_error(err or out) or "可灵 CLI 提交视频生成失败",
+        )
+    if not gen_id:
         raise CleanroomException(
             503,
             "VIDEO_CREATE_RESULT_UNKNOWN",
             "可灵 CLI 未返回合法 generationId，已停止自动重提以避免重复扣费",
         )
-    return {"generation_id": gen_id.strip()}
+    return {"generation_id": gen_id}
 
 
 def kling_query_task(
@@ -2885,6 +3058,11 @@ def kling_query_task(
     if not isinstance(upstream_task_id, str) or not _KLING_UPSTREAM_ID_RE.fullmatch(
         upstream_task_id.strip()
     ):
+        raise CleanroomException(
+            400, "VIDEO_PROVIDER_RESPONSE_INVALID", "无效的可灵上游任务 ID"
+        )
+    clean_id = upstream_task_id.strip()
+    if clean_id.startswith("-"):
         raise CleanroomException(
             400, "VIDEO_PROVIDER_RESPONSE_INVALID", "无效的可灵上游任务 ID"
         )
@@ -2904,7 +3082,7 @@ def kling_query_task(
     try:
         rc, out, err, reason = _run_cancellable_kling_command(
             list(ctx["argv_prefix"]),
-            ["query_task", f"--id={upstream_task_id.strip()}"],
+            ["query_tasks", clean_id],
             env=dict(ctx["env"]),
             cwd=Path(ctx["cwd"]),
             timeout_seconds=KLING_QUERY_TIMEOUT_SECONDS,
@@ -2926,6 +3104,12 @@ def kling_query_task(
                 "VIDEO_PROVIDER_CREDENTIALS_MISSING",
                 "可灵 CLI 登录态已失效，请重新登录",
             )
+        if _looks_cli_contract_error(out, err):
+            raise CleanroomException(
+                502,
+                "VIDEO_PROVIDER_FAILED",
+                _sanitize_kling_error(err or out) or "可灵 CLI 查询命令参数契约错误",
+            )
         raise CleanroomException(
             503,
             "KLING_QUERY_UNAVAILABLE",
@@ -2938,20 +3122,45 @@ def kling_query_task(
             "VIDEO_PROVIDER_RESPONSE_INVALID",
             "可灵 CLI 查询返回了无法解析的 JSON",
         )
-    data_obj = payload.get("data") if isinstance(payload.get("data"), dict) else payload
-    status_val = str(data_obj.get("status") or payload.get("status") or "").strip().lower()
-    works_val = (
-        data_obj.get("works")
-        if isinstance(data_obj.get("works"), list)
-        else (payload.get("works") if isinstance(payload.get("works"), list) else [])
-    )
-    err_raw = (
-        data_obj.get("error")
-        or data_obj.get("message")
-        or payload.get("error")
-        or payload.get("message")
-        or ""
-    )
+    body = payload.get("body") if isinstance(payload.get("body"), dict) else None
+    if body is not None:
+        inner = body.get("data") if isinstance(body.get("data"), dict) else body
+        raw_status = inner.get("status")
+        if raw_status is None and inner is not body:
+            raw_status = body.get("status")
+        works_val = (
+            inner.get("works")
+            if isinstance(inner.get("works"), list)
+            else (body.get("works") if isinstance(body.get("works"), list) else [])
+        )
+        err_raw = (
+            inner.get("error")
+            or inner.get("message")
+            or body.get("error")
+            or body.get("message")
+            or payload.get("error")
+            or payload.get("message")
+            or ""
+        )
+    else:
+        inner = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        raw_status = inner.get("status")
+        if raw_status is None and inner is not payload:
+            raw_status = payload.get("status")
+        works_val = (
+            inner.get("works")
+            if isinstance(inner.get("works"), list)
+            else (payload.get("works") if isinstance(payload.get("works"), list) else [])
+        )
+        err_raw = (
+            inner.get("error")
+            or inner.get("message")
+            or payload.get("error")
+            or payload.get("message")
+            or ""
+        )
+    # 绝不将外层 HTTP 状态码（如 int 200）误读为任务状态
+    status_val = raw_status.strip().lower() if isinstance(raw_status, str) else ""
     return {
         "status": status_val,
         "works": works_val,

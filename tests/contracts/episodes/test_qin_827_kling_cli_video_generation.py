@@ -24,6 +24,7 @@ from gw.core.auth import AuthContext
 from gw.core.errors import CleanroomException
 from gw.settings import probes as provider_probes
 from gw.settings.service import ProviderService
+from gw.video_tasks import routes as video_routes
 from gw.video_tasks.service import VideoTaskService
 from gw.video_tasks.store import VideoTaskStore
 
@@ -33,6 +34,12 @@ CONTEXT = {
     "canvas_id": "cv-kling-test",
     "entity_id": "ent-kling-test",
 }
+EDITOR_HEADERS = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
+ADMIN_HEADERS = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "admin"}
+MINIMAL_MP4_BYTES = (
+    b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41"
+    b"\x00\x00\x00\x08free\x00\x00\x00\x08mdat"
+)
 
 
 def _auth(name: str = "alice", role: str = "editor") -> AuthContext:
@@ -76,6 +83,29 @@ def _make_real_mp4(path: Path) -> bool:
     return done.returncode == 0 and path.is_file()
 
 
+def _prepare_mp4_fixture(path: Path, monkeypatch: pytest.MonkeyPatch) -> bool:
+    """优先生成真实 MP4；无 ffmpeg 环境写入合法 ISO BMFF 头部并仅放行 _probe 元数据解析。"""
+    if _make_real_mp4(path):
+        return True
+    path.write_bytes(MINIMAL_MP4_BYTES)
+    orig_has_mp4 = VideoTaskService._has_mp4_header
+
+    def _stub_probe(p: Path, *, require_mp4_container: bool = False) -> dict[str, Any]:
+        if require_mp4_container and not orig_has_mp4(p):
+            raise CleanroomException(
+                502, "VIDEO_PROVIDER_RESPONSE_INVALID", "下载的视频产物不是合法 MP4 文件"
+            )
+        return {
+            "width": 64,
+            "height": 64,
+            "duration_seconds": 0.5,
+            "video_codec": "h264",
+        }
+
+    monkeypatch.setattr(VideoTaskService, "_probe", staticmethod(_stub_probe))
+    return False
+
+
 def _start_file_server(root: Path) -> tuple[socketserver.TCPServer, str]:
     class QuietHandler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -92,15 +122,18 @@ def _start_file_server(root: Path) -> tuple[socketserver.TCPServer, str]:
 
 
 def _write_fake_kling_cli(script_path: Path, state_path: Path) -> None:
+    """严格模拟官方 @klingai/cli-cn@0.5.13 契约的假 CLI 子进程。"""
     script_path.write_text(
         textwrap.dedent(
             f"""
             import json
+            import os
             import sys
             import time
             from pathlib import Path
 
             STATE = Path({str(state_path)!r})
+            DECLARED_T2V_FLAGS = {{"model", "duration", "aspectRatio", "aspect_ratio", "prompt"}}
 
             def load_state():
                 if STATE.is_file():
@@ -113,28 +146,49 @@ def _write_fake_kling_cli(script_path: Path, state_path: Path) -> None:
             args = sys.argv[1:]
             st = load_state()
             st.setdefault("invocations", []).append(args)
+            st.setdefault("traces", []).append({{
+                "argv": args,
+                "cwd": os.getcwd(),
+                "profile_marker": os.environ.get("KLING_PROFILE_MARKER", ""),
+            }})
             save_state(st)
 
             if not args:
+                sys.stderr.write("Usage: kling <command>\\n")
                 sys.exit(2)
 
             cmd = args[0]
             if cmd == "who_am_i":
                 if st.get("not_logged_in"):
-                    print(json.dumps({{"logged_in": False}}))
+                    print(json.dumps({{"ok": False, "status": 401, "body": {{"logged_in": False}}}}))
                     sys.exit(0)
                 print(json.dumps({{
-                    "logged_in": True,
-                    "display_name": "KlingTester",
-                    "commands": {{
-                        "text_to_video": {{
-                            "models": [
+                    "ok": True,
+                    "status": 200,
+                    "body": {{
+                        "user": {{"display_name": "KlingTester"}},
+                        "availableModels": {{
+                            "text_to_video": [
                                 {{
-                                    "id": "kling-v2-master",
-                                    "params": {{
-                                        "duration": [5, 10],
-                                        "aspect_ratio": ["16:9", "9:16", "1:1"]
-                                    }}
+                                    "model": "kling-v2-master",
+                                    "arguments": [
+                                        {{
+                                            "name": "duration",
+                                            "required": False,
+                                            "default": "5",
+                                            "allowedValues": ["5", "10"]
+                                        }},
+                                        {{
+                                            "name": "aspectRatio",
+                                            "required": False,
+                                            "default": "16:9",
+                                            "allowedValues": st.get("allowed_ratios", ["16:9", "9:16", "1:1"])
+                                        }},
+                                        {{
+                                            "name": "prompt",
+                                            "required": True
+                                        }}
+                                    ]
                                 }}
                             ]
                         }}
@@ -143,22 +197,68 @@ def _write_fake_kling_cli(script_path: Path, state_path: Path) -> None:
                 sys.exit(0)
 
             if cmd == "text_to_video":
+                # 严格执行官方 matchDeclaredArguments：拒绝 --aspect-ratio 与裸 -- 位置参数
+                for tok in args[1:]:
+                    if tok == "--":
+                        sys.stderr.write("ValidationError: unexpected argument --\\n")
+                        sys.exit(2)
+                    if not tok.startswith("--") or "=" not in tok:
+                        sys.stderr.write(f"ValidationError: unexpected positional argument {{tok}}\\n")
+                        sys.exit(2)
+                    flag_name = tok[2:].split("=", 1)[0]
+                    if flag_name not in DECLARED_T2V_FLAGS:
+                        sys.stderr.write(
+                            f"ValidationError: 未知参数 --{{flag_name}}。模型 kling-v2-master 声明的生成参数: duration, aspectRatio\\n"
+                        )
+                        sys.exit(2)
+
                 sleep_sec = float(st.get("submit_sleep", 0))
                 if sleep_sec > 0:
                     time.sleep(sleep_sec)
                 mode = st.get("submit_mode", "ok")
+                if mode == "exit_3_unknown":
+                    print(json.dumps({{
+                        "ok": False,
+                        "status": 0,
+                        "submissionStatus": "unknown",
+                        "retryable": False,
+                        "error": "network timeout after request sent"
+                    }}))
+                    sys.exit(3)
+                if mode == "exit_3_submitted":
+                    print(json.dumps({{
+                        "ok": False,
+                        "status": 502,
+                        "submissionStatus": "submitted",
+                        "retryable": False,
+                        "body": {{"generationId": st.get("generation_id", "kling-gen-rc3")}}
+                    }}))
+                    sys.exit(3)
                 if mode == "exit_130":
                     sys.exit(130)
                 if mode == "missing_id":
-                    print(json.dumps({{"ok": True}}))
+                    print(json.dumps({{"ok": True, "status": 200, "body": {{}}}}))
                     sys.exit(0)
                 if mode == "insufficient":
                     sys.stderr.write("Error: insufficient inspiration credits Bearer secret-tok-999 13800138000\\n")
                     sys.exit(1)
-                print(json.dumps({{"generationId": st.get("generation_id", "kling-gen-001")}}))
+                print(json.dumps({{
+                    "ok": True,
+                    "status": 200,
+                    "body": {{"generationId": st.get("generation_id", "kling-gen-001")}}
+                }}))
                 sys.exit(0)
 
-            if cmd == "query_task":
+            if cmd == "query_tasks":
+                if len(args) < 2 or args[1].startswith("-"):
+                    sys.stderr.write("ValidationError: unknown option or missing generationId\\n")
+                    sys.exit(2)
+                if st.get("query_contract_error"):
+                    sys.stderr.write("ValidationError: unknown option --bad\\n")
+                    sys.exit(2)
+                query_sleep = float(st.get("query_sleep", 0))
+                if query_sleep > 0:
+                    time.sleep(query_sleep)
                 q_count = int(st.get("query_count", 0)) + 1
                 st["query_count"] = q_count
                 save_state(st)
@@ -168,9 +268,14 @@ def _write_fake_kling_cli(script_path: Path, state_path: Path) -> None:
                     {{"status": "succeeded", "works": [{{"urlWithoutWatermark": st.get("artifact_url", "")}}]}}
                 ]
                 idx = min(q_count - 1, len(seq) - 1)
-                print(json.dumps(seq[idx]))
+                print(json.dumps({{
+                    "ok": True,
+                    "status": 200,
+                    "body": seq[idx]
+                }}))
                 sys.exit(0)
 
+            sys.stderr.write(f"Unknown command: {{cmd}}\\n")
             sys.exit(2)
             """
         ).strip()
@@ -187,7 +292,7 @@ def _setup_kling_env(
     region: str = "cn",
     region_mode: str = "bound",
     region_ambiguous: bool = False,
-) -> tuple[Path, Path]:
+) -> tuple[Path, Path, Path]:
     monkeypatch.setenv("GW_DATA_ROOT", str(tmp_path / "data"))
     monkeypatch.setenv("GW_ENABLE_CLI_EXECUTION", "1")
     script_path = tmp_path / "fake_kling_cli.py"
@@ -220,7 +325,7 @@ def _setup_kling_env(
             "node_executable": sys.executable,
             "cli_script": str(script_path),
             "argv_prefix": [sys.executable, str(script_path)],
-            "env": {"PATH": ""},
+            "env": {"PATH": "", "KLING_PROFILE_MARKER": target},
             "cwd": str(cwd),
             "managed_profiles_supported": True,
         }
@@ -243,20 +348,23 @@ def _setup_kling_env(
         ],
         1,
     )
-    return script_path, state_path
+    return script_path, state_path, cwd
 
 
-def _make_service(
+def _make_service_and_client(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
     allow_private: bool = True,
-) -> tuple[VideoTaskService, AuthContext]:
+    store: VideoTaskStore | None = None,
+) -> tuple[VideoTaskService, TestClient, AuthContext]:
     from gw.video_tasks import service as video_service_module
 
     ctx = _auth()
-    store = VideoTaskStore(tmp_path / "video")
-    service = VideoTaskService(store, allow_private_artifacts_for_test=allow_private)
+    task_store = store or VideoTaskStore(tmp_path / "video")
+    service = VideoTaskService(
+        task_store, allow_private_artifacts_for_test=allow_private
+    )
     service._validate_context = lambda *_args: None
     owner = service.actor(ctx)
     monkeypatch.setattr(
@@ -264,20 +372,27 @@ def _make_service(
         "_get_source_owner_key",
         lambda *_args: owner,
     )
-    store.register_project_owner(PROJECT_ID, owner, owner)
-    return service, ctx
+    task_store.register_project_owner(PROJECT_ID, owner, owner)
+    monkeypatch.setattr(video_routes, "get_video_service", lambda: service)
+    monkeypatch.setattr(video_routes, "_read_context", lambda *_args: ctx)
+    monkeypatch.setattr(video_routes, "require_edit_access", lambda *_args: ctx)
+    client = TestClient(create_app())
+    return service, client, ctx
 
 
-def _wait_job(
-    service: VideoTaskService, job_id: str, ctx: AuthContext, timeout: float = 15.0
+def _wait_job_http(
+    client: TestClient, job_id: str, timeout: float = 15.0
 ) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
+    last: dict[str, Any] = {}
     while time.monotonic() < deadline:
-        view = service.get_job(job_id, ctx)
-        if view["status"] in {"succeeded", "failed", "cancelled", "interrupted"}:
-            return view
+        resp = client.get(f"/api/video-tasks/{job_id}", headers=EDITOR_HEADERS)
+        assert resp.status_code == 200, resp.text
+        last = resp.json()
+        if last["status"] in {"succeeded", "failed", "canceled", "cancelled", "interrupted"}:
+            return last
         time.sleep(0.05)
-    return service.get_job(job_id, ctx)
+    return last
 
 
 def test_put_providers_cli_profile_governance_and_probe_503(
@@ -297,60 +412,57 @@ def test_put_providers_cli_profile_governance_and_probe_503(
         "cli_profile_id": "team_cn",
     }
 
-    # editor 新增非默认 cli_profile_id 被 403 拦截
-    editor_headers = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
-    admin_headers = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "admin"}
     r_editor = client.put(
         "/api/providers?expected_version=1",
         json=[kling_item],
-        headers=editor_headers,
+        headers=EDITOR_HEADERS,
     )
     assert r_editor.status_code == 403
 
-    # admin 允许保存非默认 cli_profile_id
     r_admin = client.put(
         "/api/providers?expected_version=1",
         json=[kling_item],
-        headers=admin_headers,
+        headers=ADMIN_HEADERS,
     )
     assert r_admin.status_code == 200
     rev = r_admin.json()["revision"]
 
-    # editor 变更已有 cli_profile_id 再次被 403 拦截
     changed = {**kling_item, "cli_profile_id": "team_global"}
     r_editor_change = client.put(
         f"/api/providers?expected_version={rev}",
         json=[changed],
-        headers=editor_headers,
+        headers=EDITOR_HEADERS,
     )
     assert r_editor_change.status_code == 403
 
-    # probes.fetch_models 对 kling 返回 503 PROVIDER_MODEL_DISCOVERY_NOT_INTEGRATED
     with pytest.raises(CleanroomException) as exc:
         provider_probes.fetch_models({"protocol": "kling", "provider_id": "kling-cn"})
     assert exc.value.status_code == 503
     assert exc.value.code == "PROVIDER_MODEL_DISCOVERY_NOT_INTEGRATED"
 
 
-def test_kling_cli_end_to_end_generation_and_leading_dash_prompt(
+def test_kling_cli_testclient_end_to_end_and_official_contract(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     media_dir = tmp_path / "media"
     media_dir.mkdir()
     mp4_path = media_dir / "sample.mp4"
-    if not _make_real_mp4(mp4_path):
-        pytest.skip("本机未安装 ffmpeg，跳过真实 MP4 生成校验")
+    _prepare_mp4_fixture(mp4_path, monkeypatch)
 
     server, base_url = _start_file_server(media_dir)
     try:
-        _, state_path = _setup_kling_env(tmp_path, monkeypatch)
+        _, state_path, expected_cwd = _setup_kling_env(tmp_path, monkeypatch)
         state_path.write_text(
             json.dumps({"artifact_url": f"{base_url}/sample.mp4"}), encoding="utf-8"
         )
-        service, ctx = _make_service(tmp_path, monkeypatch, allow_private=True)
+        service, client, _ = _make_service_and_client(
+            tmp_path, monkeypatch, allow_private=True
+        )
         try:
-            job = service.create_generation(
-                {
+            resp = client.post(
+                "/api/video-tasks",
+                headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-e2e-http"},
+                json={
                     "prompt": "--dangerous-flag 蓝天白云航拍",
                     "provider_id": "kling-prod",
                     "model": "kling-v2-master",
@@ -358,85 +470,157 @@ def test_kling_cli_end_to_end_generation_and_leading_dash_prompt(
                     "aspect_ratio": "16:9",
                     "production_context": dict(CONTEXT),
                 },
-                "idem-kling-e2e-1",
-                ctx,
             )
-            final = _wait_job(service, job["job_id"], ctx)
+            assert resp.status_code == 202, resp.text
+            job = resp.json()
+            final = _wait_job_http(client, job["job_id"])
             assert final["status"] == "succeeded", final
             raw_row = service.store.get_by_id(job["job_id"])
             assert raw_row["upstream_task_id"] == "kling-gen-001"
             assert final["media"]["width"] == 64
             assert final["media"]["height"] == 64
 
-            # 验证前导 `-` prompt 以 `--prompt=...` 安全传入，且轮询经过 submitted->processing->succeeded
+            # 验证受保护 /content 端点可正常回读
+            content_resp = client.get(
+                f"/api/video-tasks/{job['job_id']}/content", headers=EDITOR_HEADERS
+            )
+            assert content_resp.status_code == 200
+            assert content_resp.headers["content-type"] == "video/mp4"
+
+            # 校验真实子进程 argv、cwd、env 与去重 who_am_i
             st = json.loads(state_path.read_text(encoding="utf-8"))
-            submit_calls = [c for c in st["invocations"] if c and c[0] == "text_to_video"]
-            assert len(submit_calls) == 1
-            assert "--prompt=--dangerous-flag 蓝天白云航拍" in submit_calls[0]
-            assert st["query_count"] == 3
+            who_calls = [t for t in st["traces"] if t["argv"] == ["who_am_i"]]
+            assert len(who_calls) == 1
+            submit_traces = [
+                t for t in st["traces"] if t["argv"] and t["argv"][0] == "text_to_video"
+            ]
+            assert len(submit_traces) == 1
+            assert submit_traces[0]["argv"] == [
+                "text_to_video",
+                "--model=kling-v2-master",
+                "--duration=5",
+                "--aspectRatio=16:9",
+                "--prompt=--dangerous-flag 蓝天白云航拍",
+            ]
+            assert Path(submit_traces[0]["cwd"]).resolve() == expected_cwd.resolve()
+            assert submit_traces[0]["profile_marker"] == "team_cn"
+
+            query_traces = [
+                t for t in st["traces"] if t["argv"] and t["argv"][0] == "query_tasks"
+            ]
+            assert len(query_traces) == 3
+            assert all(t["argv"] == ["query_tasks", "kling-gen-001"] for t in query_traces)
         finally:
             service.shutdown()
     finally:
         server.shutdown()
 
 
-def test_kling_cli_preflight_blocks_ambiguous_float_duration_and_ratio(
+def test_kling_cli_preflight_blocks_float_out_of_range_ratio_and_ambiguous_via_http(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    _, state_path = _setup_kling_env(tmp_path, monkeypatch)
-    service, ctx = _make_service(tmp_path, monkeypatch)
+    _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
+    service, client, _ = _make_service_and_client(tmp_path, monkeypatch)
     try:
-        # 浮点时长 5.5 禁止静默取整，422 拦截且零提交
-        with pytest.raises(CleanroomException) as exc_dur:
-            service.create_generation(
-                {
-                    "prompt": "test",
-                    "provider_id": "kling-prod",
-                    "model": "kling-v2-master",
-                    "duration": 5.5,
-                    "aspect_ratio": "16:9",
-                    "production_context": dict(CONTEXT),
-                },
-                "idem-kling-dur",
-                ctx,
-            )
-        assert exc_dur.value.status_code == 422
-        assert exc_dur.value.code == "VIDEO_MODEL_UNSUPPORTED"
+        # 1) 浮点时长 5.5 禁止静默取整
+        r_float = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-float"},
+            json={
+                "prompt": "test",
+                "provider_id": "kling-prod",
+                "model": "kling-v2-master",
+                "duration": 5.5,
+                "aspect_ratio": "16:9",
+                "production_context": dict(CONTEXT),
+            },
+        )
+        assert r_float.status_code == 422
+        assert r_float.json()["detail"]["code"] == "VIDEO_MODEL_UNSUPPORTED"
 
-        # region_ambiguous=True 阻断并提示切换托管档案
+        # 2) 超范围整数时长 99（基于官方 arguments[].allowedValues=["5","10"]）
+        r_range = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-dur-99"},
+            json={
+                "prompt": "test",
+                "provider_id": "kling-prod",
+                "model": "kling-v2-master",
+                "duration": 99,
+                "aspect_ratio": "16:9",
+                "production_context": dict(CONTEXT),
+            },
+        )
+        assert r_range.status_code == 422
+        assert r_range.json()["detail"]["code"] == "VIDEO_MODEL_UNSUPPORTED"
+
+        # 3) 超范围宽高比（模型仅声明 ["16:9", "1:1"]，提交 "9:16" 触发 422 VIDEO_ASPECT_RATIO_UNSUPPORTED）
+        state_path.write_text(
+            json.dumps({"allowed_ratios": ["16:9", "1:1"]}), encoding="utf-8"
+        )
+        r_ratio = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-ratio"},
+            json={
+                "prompt": "test",
+                "provider_id": "kling-prod",
+                "model": "kling-v2-master",
+                "duration": 5,
+                "aspect_ratio": "9:16",
+                "production_context": dict(CONTEXT),
+            },
+        )
+        assert r_ratio.status_code == 422
+        assert r_ratio.json()["detail"]["code"] == "VIDEO_ASPECT_RATIO_UNSUPPORTED"
+
+        # 直接验证模型级 21:9 也会被 validate_and_build_submit_args 拦截
+        schema = cli_kling.kling_get_text_to_video_schema("team_cn", "kling-v2-master")
+        with pytest.raises(CleanroomException) as exc_21_9:
+            cli_kling.validate_and_build_submit_args(
+                model="kling-v2-master",
+                prompt="test",
+                duration=5,
+                aspect_ratio="21:9",
+                model_schema=schema,
+            )
+        assert exc_21_9.value.code == "VIDEO_ASPECT_RATIO_UNSUPPORTED"
+
+        # 4) region_ambiguous=True 阻断并提示切换托管档案
         state_path.write_text(json.dumps({"override_ambiguous": True}), encoding="utf-8")
-        with pytest.raises(CleanroomException) as exc_amb:
-            service.create_generation(
-                {
-                    "prompt": "test",
-                    "provider_id": "kling-prod",
-                    "model": "kling-v2-master",
-                    "duration": 5,
-                    "aspect_ratio": "16:9",
-                    "production_context": dict(CONTEXT),
-                },
-                "idem-kling-amb",
-                ctx,
-            )
-        assert exc_amb.value.code == "VIDEO_PROVIDER_MISCONFIGURED"
+        r_amb = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-amb"},
+            json={
+                "prompt": "test",
+                "provider_id": "kling-prod",
+                "model": "kling-v2-master",
+                "duration": 5,
+                "aspect_ratio": "16:9",
+                "production_context": dict(CONTEXT),
+            },
+        )
+        assert r_amb.status_code == 503
+        assert r_amb.json()["detail"]["code"] == "VIDEO_PROVIDER_MISCONFIGURED"
 
-        # 验证全程未触发 text_to_video（零扣费）
+        # 校验全程零提交（零扣费）
         st = json.loads(state_path.read_text(encoding="utf-8"))
         assert not any(c and c[0] == "text_to_video" for c in st.get("invocations", []))
     finally:
         service.shutdown()
 
 
-@pytest.mark.parametrize("submit_mode", ["exit_130", "missing_id"])
+@pytest.mark.parametrize("submit_mode", ["exit_3_unknown", "exit_130", "missing_id"])
 def test_kling_cli_submit_unknown_result_marks_interrupted_no_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, submit_mode: str
 ):
-    _, state_path = _setup_kling_env(tmp_path, monkeypatch)
+    _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
     state_path.write_text(json.dumps({"submit_mode": submit_mode}), encoding="utf-8")
-    service, ctx = _make_service(tmp_path, monkeypatch)
+    service, client, _ = _make_service_and_client(tmp_path, monkeypatch)
     try:
-        job = service.create_generation(
-            {
+        resp = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": f"idem-kling-{submit_mode}"},
+            json={
                 "prompt": "unknown result check",
                 "provider_id": "kling-prod",
                 "model": "kling-v2-master",
@@ -444,10 +628,9 @@ def test_kling_cli_submit_unknown_result_marks_interrupted_no_retry(
                 "aspect_ratio": "16:9",
                 "production_context": dict(CONTEXT),
             },
-            f"idem-kling-{submit_mode}",
-            ctx,
         )
-        final = _wait_job(service, job["job_id"], ctx)
+        assert resp.status_code == 202
+        final = _wait_job_http(client, resp.json()["job_id"])
         assert final["status"] == "interrupted"
         assert final["error"]["code"] == "VIDEO_CREATE_RESULT_UNKNOWN"
         assert final["result_unknown"] is True
@@ -457,20 +640,123 @@ def test_kling_cli_submit_unknown_result_marks_interrupted_no_retry(
         service.shutdown()
 
 
+def test_kling_cli_submit_rc3_submitted_with_generation_id_resumes_polling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """官方退出码 3 且 submissionStatus=submitted 带合法 generationId 时承接轮询防孤儿扣费。"""
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    mp4_path = media_dir / "sample.mp4"
+    _prepare_mp4_fixture(mp4_path, monkeypatch)
+
+    server, base_url = _start_file_server(media_dir)
+    try:
+        _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
+        state_path.write_text(
+            json.dumps(
+                {
+                    "submit_mode": "exit_3_submitted",
+                    "generation_id": "kling-gen-rc3",
+                    "artifact_url": f"{base_url}/sample.mp4",
+                }
+            ),
+            encoding="utf-8",
+        )
+        service, client, _ = _make_service_and_client(
+            tmp_path, monkeypatch, allow_private=True
+        )
+        try:
+            resp = client.post(
+                "/api/video-tasks",
+                headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-rc3-sub"},
+                json={
+                    "prompt": "rc3 submitted check",
+                    "provider_id": "kling-prod",
+                    "model": "kling-v2-master",
+                    "duration": 5,
+                    "aspect_ratio": "16:9",
+                    "production_context": dict(CONTEXT),
+                },
+            )
+            assert resp.status_code == 202
+            final = _wait_job_http(client, resp.json()["job_id"])
+            assert final["status"] == "succeeded", final
+            raw_row = service.store.get_by_id(resp.json()["job_id"])
+            assert raw_row["upstream_task_id"] == "kling-gen-rc3"
+        finally:
+            service.shutdown()
+    finally:
+        server.shutdown()
+
+
+def test_kling_cli_insufficient_credits_and_query_contract_error_fail_fast(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
+    state_path.write_text(json.dumps({"submit_mode": "insufficient"}), encoding="utf-8")
+    service, client, _ = _make_service_and_client(tmp_path, monkeypatch)
+    try:
+        resp = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-insuff"},
+            json={
+                "prompt": "credits check",
+                "provider_id": "kling-prod",
+                "model": "kling-v2-master",
+                "duration": 5,
+                "aspect_ratio": "16:9",
+                "production_context": dict(CONTEXT),
+            },
+        )
+        assert resp.status_code == 202
+        final = _wait_job_http(client, resp.json()["job_id"])
+        assert final["status"] == "failed"
+        assert final["error"]["code"] == "VIDEO_PROVIDER_FAILED"
+        assert "灵感值" in final["error"]["message"]
+        assert "secret-tok-999" not in final["error"]["message"]
+        assert "13800138000" not in final["error"]["message"]
+
+        # 查询阶段遇到参数契约错误立即标 failed，不死等 30 分钟
+        state_path.write_text(
+            json.dumps({"submit_mode": "ok", "query_contract_error": True}),
+            encoding="utf-8",
+        )
+        resp2 = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-qerr"},
+            json={
+                "prompt": "query contract fail fast",
+                "provider_id": "kling-prod",
+                "model": "kling-v2-master",
+                "duration": 5,
+                "aspect_ratio": "16:9",
+                "production_context": dict(CONTEXT),
+            },
+        )
+        assert resp2.status_code == 202
+        final2 = _wait_job_http(client, resp2.json()["job_id"], timeout=8.0)
+        assert final2["status"] == "failed"
+        assert final2["error"]["code"] == "VIDEO_PROVIDER_FAILED"
+    finally:
+        service.shutdown()
+
+
 def test_kling_cli_set_upstream_task_exception_marks_interrupted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    _, state_path = _setup_kling_env(tmp_path, monkeypatch)
+    _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
     state_path.write_text(json.dumps({"submit_mode": "ok"}), encoding="utf-8")
-    service, ctx = _make_service(tmp_path, monkeypatch)
+    service, client, _ = _make_service_and_client(tmp_path, monkeypatch)
     monkeypatch.setattr(
         service.store,
         "set_upstream_task",
         lambda *_a, **_kw: (_ for _ in ()).throw(OSError("disk full")),
     )
     try:
-        job = service.create_generation(
-            {
+        resp = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-db-fail"},
+            json={
                 "prompt": "db write failure",
                 "provider_id": "kling-prod",
                 "model": "kling-v2-master",
@@ -478,10 +764,9 @@ def test_kling_cli_set_upstream_task_exception_marks_interrupted(
                 "aspect_ratio": "16:9",
                 "production_context": dict(CONTEXT),
             },
-            "idem-kling-db-fail",
-            ctx,
         )
-        final = _wait_job(service, job["job_id"], ctx)
+        assert resp.status_code == 202
+        final = _wait_job_http(client, resp.json()["job_id"])
         assert final["status"] == "interrupted"
         assert final["error"]["code"] == "VIDEO_CREATE_RESULT_UNKNOWN"
         assert final["result_unknown"] is True
@@ -492,6 +777,9 @@ def test_kling_cli_set_upstream_task_exception_marks_interrupted(
 def test_kling_cli_ssrf_no_fallback_and_non_mp4_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
+    """SSRF 拒绝无水印 URL 不回落；非 MP4 产物即便无 ffprobe 也稳定返回 VIDEO_PROVIDER_RESPONSE_INVALID。"""
+    from gw.video_tasks import service as video_service_module
+
     media_dir = tmp_path / "media"
     media_dir.mkdir()
     bad_file = media_dir / "fake.mp4"
@@ -499,8 +787,7 @@ def test_kling_cli_ssrf_no_fallback_and_non_mp4_rejected(
 
     server, base_url = _start_file_server(media_dir)
     try:
-        # 1) allow_private=False: urlWithoutWatermark 指向回环被拦截，绝不回落 works[].url
-        _, state_path = _setup_kling_env(tmp_path, monkeypatch)
+        _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
         state_path.write_text(
             json.dumps(
                 {
@@ -519,10 +806,14 @@ def test_kling_cli_ssrf_no_fallback_and_non_mp4_rejected(
             ),
             encoding="utf-8",
         )
-        service_prod, ctx = _make_service(tmp_path, monkeypatch, allow_private=False)
+        service_prod, client_prod, _ = _make_service_and_client(
+            tmp_path, monkeypatch, allow_private=False
+        )
         try:
-            job = service_prod.create_generation(
-                {
+            resp = client_prod.post(
+                "/api/video-tasks",
+                headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-ssrf"},
+                json={
                     "prompt": "ssrf check",
                     "provider_id": "kling-prod",
                     "model": "kling-v2-master",
@@ -530,20 +821,28 @@ def test_kling_cli_ssrf_no_fallback_and_non_mp4_rejected(
                     "aspect_ratio": "16:9",
                     "production_context": dict(CONTEXT),
                 },
-                "idem-kling-ssrf",
-                ctx,
             )
-            final = _wait_job(service_prod, job["job_id"], ctx)
+            assert resp.status_code == 202
+            final = _wait_job_http(client_prod, resp.json()["job_id"])
             assert final["status"] == "failed"
             assert final["error"]["code"] == "VIDEO_PROVIDER_RESPONSE_INVALID"
         finally:
             service_prod.shutdown()
 
-        # 2) allow_private=True: 下载非 MP4 文件触发 _probe 校验失败 VIDEO_PROVIDER_RESPONSE_INVALID
-        service_dev, ctx2 = _make_service(tmp_path / "s2", monkeypatch, allow_private=True)
+        # 显式模拟无 ffprobe 的干净 CI 环境，非 MP4 仍须精确返回 VIDEO_PROVIDER_RESPONSE_INVALID
+        monkeypatch.setattr(
+            video_service_module,
+            "resolve_ffmpeg_tool",
+            lambda _name: type("R", (), {"path": None})(),
+        )
+        service_dev, client_dev, _ = _make_service_and_client(
+            tmp_path / "s2", monkeypatch, allow_private=True
+        )
         try:
-            job2 = service_dev.create_generation(
-                {
+            resp2 = client_dev.post(
+                "/api/video-tasks",
+                headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-bad-mp4"},
+                json={
                     "prompt": "non mp4 check",
                     "provider_id": "kling-prod",
                     "model": "kling-v2-master",
@@ -551,10 +850,9 @@ def test_kling_cli_ssrf_no_fallback_and_non_mp4_rejected(
                     "aspect_ratio": "16:9",
                     "production_context": dict(CONTEXT),
                 },
-                "idem-kling-bad-mp4",
-                ctx2,
             )
-            final2 = _wait_job(service_dev, job2["job_id"], ctx2)
+            assert resp2.status_code == 202
+            final2 = _wait_job_http(client_dev, resp2.json()["job_id"])
             assert final2["status"] == "failed"
             assert final2["error"]["code"] == "VIDEO_PROVIDER_RESPONSE_INVALID"
         finally:
@@ -563,19 +861,37 @@ def test_kling_cli_ssrf_no_fallback_and_non_mp4_rejected(
         server.shutdown()
 
 
-def test_kling_cli_restart_recovery_and_deleted_profile_marks_interrupted(
+def test_kling_cli_cold_start_recovery_via_new_service_instance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    _, state_path = _setup_kling_env(tmp_path, monkeypatch)
-    service, ctx = _make_service(tmp_path, monkeypatch)
+    """AC5: 实例化新 VideoTaskService 触发真实 recoverable() 冷启动恢复扫描。"""
+    from gw.video_tasks import service as video_service_module
+
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    mp4_path = media_dir / "recovered.mp4"
+    _prepare_mp4_fixture(mp4_path, monkeypatch)
+
+    server, base_url = _start_file_server(media_dir)
     try:
-        # 构造一条已拿到 upstream_task_id 的运行中任务，模拟重启前档案已被删除
-        row, _ = service.store.create_job(
-            actor=service.actor(ctx),
+        _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
+        ctx = _auth()
+        store = VideoTaskStore(tmp_path / "video_cold")
+        owner = VideoTaskService.actor(ctx)
+        monkeypatch.setattr(
+            video_service_module.default_projects_service,
+            "_get_source_owner_key",
+            lambda *_args: owner,
+        )
+        store.register_project_owner(PROJECT_ID, owner, owner)
+
+        # 任务 A：已派发远端创建但无 upstream_task_id -> 重启标 interrupted(result_unknown=True) 绝不重提
+        row_unknown, _ = store.create_job(
+            actor=owner,
             operation="video-generation",
-            key="idem-kling-recover-del",
+            key="idem-cold-unknown",
             request={
-                "prompt": "recover test",
+                "prompt": "cold unknown",
                 "provider_id": "kling-prod",
                 "model": "kling-v2-master",
                 "duration": 5.0,
@@ -592,27 +908,196 @@ def test_kling_cli_restart_recovery_and_deleted_profile_marks_interrupted(
             provider_id="kling-prod",
             model="kling-v2-master",
         )
-        service.store.mark_running(row["job_id"])
-        assert service.store.begin_remote_create(row["job_id"]) is True
-        assert service.store.set_upstream_task(row["job_id"], "kling-gen-recover-1") is True
-        state_path.write_text(json.dumps({"deleted_profile": "team_cn"}), encoding="utf-8")
+        store.mark_running(row_unknown["job_id"])
+        assert store.begin_remote_create(row_unknown["job_id"]) is True
 
-        service._run_generation(
-            service.store.get_by_id(row["job_id"]),
-            json.loads(service.store.get_by_id(row["job_id"])["request_json"]),
+        # 任务 B：有 upstream_task_id 但原档案已被删 -> 重启标 interrupted 并保留 upstream_task_id
+        row_deleted, _ = store.create_job(
+            actor=owner,
+            operation="video-generation",
+            key="idem-cold-deleted",
+            request={
+                "prompt": "cold deleted profile",
+                "provider_id": "kling-prod",
+                "model": "kling-v2-master",
+                "duration": 5.0,
+                "aspect_ratio": "16:9",
+                "production_context": dict(CONTEXT),
+                "_cli_video_protocol": "kling_cli",
+                "_cli_profile_id": "deleted_prof",
+                "_cli_region": "cn",
+                "_cli_region_mode": "bound",
+            },
+            project_id=PROJECT_ID,
+            canvas_id=CONTEXT["canvas_id"],
+            entity_id=CONTEXT["entity_id"],
+            provider_id="kling-prod",
+            model="kling-v2-master",
         )
-        after = service.get_job(row["job_id"], ctx)
-        assert after["status"] == "interrupted"
-        assert after["error"]["code"] == "VIDEO_PROVIDER_CREDENTIALS_MISSING"
-        assert service.store.get_by_id(row["job_id"])["upstream_task_id"] == "kling-gen-recover-1"
+        store.mark_running(row_deleted["job_id"])
+        assert store.begin_remote_create(row_deleted["job_id"]) is True
+        assert store.set_upstream_task(row_deleted["job_id"], "kling-gen-del-1") is True
+
+        # 任务 C：有 upstream_task_id 且原档案仍在 -> 重启按快照继续轮询直至 succeeded
+        row_resume, _ = store.create_job(
+            actor=owner,
+            operation="video-generation",
+            key="idem-cold-resume",
+            request={
+                "prompt": "cold resume",
+                "provider_id": "kling-prod",
+                "model": "kling-v2-master",
+                "duration": 5.0,
+                "aspect_ratio": "16:9",
+                "production_context": dict(CONTEXT),
+                "_cli_video_protocol": "kling_cli",
+                "_cli_profile_id": "team_cn",
+                "_cli_region": "cn",
+                "_cli_region_mode": "bound",
+            },
+            project_id=PROJECT_ID,
+            canvas_id=CONTEXT["canvas_id"],
+            entity_id=CONTEXT["entity_id"],
+            provider_id="kling-prod",
+            model="kling-v2-master",
+        )
+        store.mark_running(row_resume["job_id"])
+        assert store.begin_remote_create(row_resume["job_id"]) is True
+        assert store.set_upstream_task(row_resume["job_id"], "kling-gen-res-1") is True
+
+        state_path.write_text(
+            json.dumps(
+                {
+                    "deleted_profile": "deleted_prof",
+                    "query_sequence": [
+                        {
+                            "status": "succeeded",
+                            "works": [{"urlWithoutWatermark": f"{base_url}/recovered.mp4"}],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        # 实例化全新 VideoTaskService 触发真实 __init__ recoverable() 恢复链路
+        service_new, client_new, _ = _make_service_and_client(
+            tmp_path, monkeypatch, allow_private=True, store=store
+        )
+        try:
+            view_unknown = _wait_job_http(client_new, row_unknown["job_id"])
+            assert view_unknown["status"] == "interrupted"
+            assert view_unknown["result_unknown"] is True
+
+            view_deleted = _wait_job_http(client_new, row_deleted["job_id"])
+            assert view_deleted["status"] == "interrupted"
+            assert view_deleted["error"]["code"] == "VIDEO_PROVIDER_CREDENTIALS_MISSING"
+            assert store.get_by_id(row_deleted["job_id"])["upstream_task_id"] == "kling-gen-del-1"
+
+            view_resume = _wait_job_http(client_new, row_resume["job_id"])
+            assert view_resume["status"] == "succeeded", view_resume
+
+            st = json.loads(state_path.read_text(encoding="utf-8"))
+            assert not any(c and c[0] == "text_to_video" for c in st.get("invocations", []))
+        finally:
+            service_new.shutdown()
     finally:
-        service.shutdown()
+        server.shutdown()
 
 
-def test_kling_cli_cancel_kills_process_and_error_sanitization(
+def test_kling_cli_profile_switch_isolation_and_concurrent_no_double_submit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    # 验证错误脱敏与灵感值余额映射
+    """AC5: 运行中切换 Provider 档案不串号；同 job 并发触发不双提交。"""
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    mp4_path = media_dir / "iso.mp4"
+    _prepare_mp4_fixture(mp4_path, monkeypatch)
+
+    server, base_url = _start_file_server(media_dir)
+    try:
+        _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch, profile_id="team_cn")
+        state_path.write_text(
+            json.dumps(
+                {
+                    "query_sleep": 0.15,
+                    "query_sequence": [
+                        {"status": "processing"},
+                        {
+                            "status": "succeeded",
+                            "works": [{"urlWithoutWatermark": f"{base_url}/iso.mp4"}],
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        service, client, _ = _make_service_and_client(
+            tmp_path, monkeypatch, allow_private=True
+        )
+        try:
+            resp = client.post(
+                "/api/video-tasks",
+                headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-iso"},
+                json={
+                    "prompt": "profile isolation check",
+                    "provider_id": "kling-prod",
+                    "model": "kling-v2-master",
+                    "duration": 5,
+                    "aspect_ratio": "16:9",
+                    "production_context": dict(CONTEXT),
+                },
+            )
+            assert resp.status_code == 202
+            job_id = resp.json()["job_id"]
+
+            # 任务运行期间经真实 HTTP 路由修改 Provider 绑定档案为 team_global
+            cur_get = client.get("/api/providers", headers=ADMIN_HEADERS)
+            assert cur_get.status_code == 200
+            cur_rev = cur_get.json()["revision"]
+            put_resp = client.put(
+                f"/api/providers?expected_version={cur_rev}",
+                headers=ADMIN_HEADERS,
+                json=[
+                    {
+                        "id": "kling-prod",
+                        "name": "可灵生产账号",
+                        "protocol": "kling",
+                        "base_url": "",
+                        "video_protocol": "kling_cli",
+                        "video_models": ["kling-v2-master"],
+                        "cli_profile_id": "team_global",
+                    }
+                ],
+            )
+            assert put_resp.status_code == 200
+
+            # 同时模拟热启动重复调度与底层 begin_remote_create 并发争抢，验证绝不双提交
+            service.schedule(job_id)
+            assert service.store.begin_remote_create(job_id) is False
+            final = _wait_job_http(client, job_id)
+            assert final["status"] == "succeeded", final
+
+            st = json.loads(state_path.read_text(encoding="utf-8"))
+            submit_traces = [
+                t for t in st["traces"] if t["argv"] and t["argv"][0] == "text_to_video"
+            ]
+            query_traces = [
+                t for t in st["traces"] if t["argv"] and t["argv"][0] == "query_tasks"
+            ]
+            assert len(submit_traces) == 1
+            assert len(query_traces) >= 1
+            # 全程轮询均锁定原快照档案 team_cn，绝不串号到 team_global
+            assert all(t["profile_marker"] == "team_cn" for t in query_traces)
+        finally:
+            service.shutdown()
+    finally:
+        server.shutdown()
+
+
+def test_kling_cli_cancel_via_http_kills_process_and_cleans_cancel_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     sanitized_balance = cli_kling._sanitize_kling_error(
         "Bearer secret-123 insufficient balance 13912345678 /Users/alice/kling.log"
     )
@@ -627,13 +1112,14 @@ def test_kling_cli_cancel_kills_process_and_error_sanitization(
     assert "13912345678" not in sanitized_generic
     assert "C:\\Users\\alice" not in sanitized_generic
 
-    # 验证 cancel() 能立即终止正在运行的 submit 子进程
-    _, state_path = _setup_kling_env(tmp_path, monkeypatch)
+    _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
     state_path.write_text(json.dumps({"submit_sleep": 10.0}), encoding="utf-8")
-    service, ctx = _make_service(tmp_path, monkeypatch)
+    service, client, _ = _make_service_and_client(tmp_path, monkeypatch)
     try:
-        job = service.create_generation(
-            {
+        resp = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-cancel-http"},
+            json={
                 "prompt": "cancel during submit",
                 "provider_id": "kling-prod",
                 "model": "kling-v2-master",
@@ -641,30 +1127,41 @@ def test_kling_cli_cancel_kills_process_and_error_sanitization(
                 "aspect_ratio": "16:9",
                 "production_context": dict(CONTEXT),
             },
-            "idem-kling-cancel-1",
-            ctx,
         )
-        # 等待子进程注册
+        assert resp.status_code == 202
+        job_id = resp.json()["job_id"]
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
             with service._lock:
-                if job["job_id"] in service._active_processes:
+                if job_id in service._active_processes:
                     break
             time.sleep(0.05)
         t0 = time.monotonic()
-        cancelled = service.cancel(job["job_id"], ctx)
-        assert cancelled["status"] == "canceled"
+        cancel_resp = client.post(
+            f"/api/video-tasks/{job_id}/cancel", headers=EDITOR_HEADERS
+        )
+        assert cancel_resp.status_code == 200
+        assert cancel_resp.json()["status"] == "canceled"
         assert time.monotonic() - t0 < 5.0
+
+        # 等待后台收尾，确认 _cancel_events 不残留
+        wait_clean = time.monotonic() + 5.0
+        while time.monotonic() < wait_clean:
+            with service._lock:
+                if job_id not in service._cancel_events:
+                    break
+            time.sleep(0.05)
+        with service._lock:
+            assert job_id not in service._cancel_events
     finally:
         service.shutdown()
-        # 验证 shutdown 幂等
         service.shutdown()
 
 
 def test_kling_cli_l2_lock_busy_blocks_submit_and_backs_off_poll(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    _, state_path = _setup_kling_env(tmp_path, monkeypatch)
+    _, _, _ = _setup_kling_env(tmp_path, monkeypatch)
     ctx_kling = cli_kling.resolve_kling_generation_context("team_cn")
     lease = cli_profiles.try_acquire_profile_lock("kling", "team_cn", op="other")
     assert lease is not None

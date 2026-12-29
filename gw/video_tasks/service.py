@@ -307,6 +307,7 @@ class VideoTaskService:
         self._lock = threading.Lock()
         self._cancel_events: dict[str, threading.Event] = {}
         self._active_processes: dict[str, subprocess.Popen[Any]] = {}
+        self._preflight_schemas: dict[str, dict[str, Any]] = {}
         self._shutdown_called = False
         for job in self.store.recoverable():
             try:
@@ -524,26 +525,43 @@ class VideoTaskService:
         elif provider.video_protocol == "kling_cli":
             from gw.core import cli_kling
 
-            ready, reason = cli_kling.kling_generation_ready(provider.cli_profile_id)
+            if not cli_kling._kling_execution_enabled():
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    "可灵 CLI 未就绪：CLI_EXECUTION_DISABLED",
+                )
+            ready, reason = cli_kling.kling_cli_ready(provider.cli_profile_id)
             if not ready:
                 if reason == "CLI_REGION_AMBIGUOUS":
                     raise _err(
                         "VIDEO_PROVIDER_MISCONFIGURED",
                         "本机同时存在中国区与国际区可灵 CLI 且未绑定区域，请在 API 设置页可灵 CLI 面板切换至已绑定区域的托管档案",
                     )
-                if reason == "CLI_PROFILE_BUSY":
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    f"可灵 CLI 未就绪：{reason or 'CLI_NOT_INSTALLED'}",
+                )
+            try:
+                ctx = cli_kling.resolve_kling_generation_context(provider.cli_profile_id)
+                catalog = cli_kling.kling_get_model_schema(provider.cli_profile_id)
+            except CleanroomException as exc:
+                if exc.code == "CLI_REGION_AMBIGUOUS":
+                    raise _err(
+                        "VIDEO_PROVIDER_MISCONFIGURED",
+                        "本机同时存在中国区与国际区可灵 CLI 且未绑定区域，请在 API 设置页可灵 CLI 面板切换至已绑定区域的托管档案",
+                    ) from None
+                if exc.code == "CLI_PROFILE_BUSY":
                     raise _err(
                         "CLI_PROFILE_BUSY",
                         "该可灵档案正在执行其他操作，请稍候重试",
                         409,
-                    )
+                    ) from None
                 raise _err(
                     "VIDEO_PROVIDER_CREDENTIALS_MISSING",
-                    f"可灵 CLI 未就绪：{reason}",
-                )
-            ctx = cli_kling.resolve_kling_generation_context(provider.cli_profile_id)
+                    f"可灵 CLI 未就绪：{exc.code}",
+                ) from None
             model_schema = cli_kling.kling_get_text_to_video_schema(
-                provider.cli_profile_id, payload["model"]
+                provider.cli_profile_id, payload["model"], catalog=catalog
             )
             cli_kling.validate_and_build_submit_args(
                 model=payload["model"],
@@ -556,6 +574,7 @@ class VideoTaskService:
             normalized["_cli_profile_id"] = ctx["profile_id"]
             normalized["_cli_region"] = ctx["region"]
             normalized["_cli_region_mode"] = ctx["region_mode"]
+            preflight_kling_schema = model_schema
         elif not execution_config.provider_api_key(provider):
             raise _err("VIDEO_PROVIDER_CREDENTIALS_MISSING", "视频 Provider 凭据未配置")
         row, created = self.store.create_job(
@@ -570,6 +589,9 @@ class VideoTaskService:
             model=payload["model"],
         )
         if created:
+            if provider.video_protocol == "kling_cli":
+                with self._lock:
+                    self._preflight_schemas[row["job_id"]] = preflight_kling_schema
             self.schedule(row["job_id"])
         return _job_view(row)
 
@@ -690,22 +712,21 @@ class VideoTaskService:
         if provider.video_protocol == "kling_cli":
             from gw.core import cli_kling
 
-            ready, reason = cli_kling.kling_generation_ready(provider.cli_profile_id)
+            if not cli_kling._kling_execution_enabled():
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    "可灵 CLI 未就绪：CLI_EXECUTION_DISABLED",
+                )
+            ready, reason = cli_kling.kling_cli_ready(provider.cli_profile_id)
             if not ready:
                 if reason == "CLI_REGION_AMBIGUOUS":
                     raise _err(
                         "VIDEO_PROVIDER_MISCONFIGURED",
                         "本机同时存在中国区与国际区可灵 CLI 且未绑定区域，请在 API 设置页可灵 CLI 面板切换至已绑定区域的托管档案",
                     )
-                if reason == "CLI_PROFILE_BUSY":
-                    raise _err(
-                        "CLI_PROFILE_BUSY",
-                        "该可灵档案正在执行其他操作，请稍候重试",
-                        409,
-                    )
                 raise _err(
                     "VIDEO_PROVIDER_CREDENTIALS_MISSING",
-                    f"可灵 CLI 未就绪：{reason}",
+                    f"可灵 CLI 未就绪：{reason or 'CLI_NOT_INSTALLED'}",
                 )
             return provider, ""
         token = execution_config.provider_api_key(provider)
@@ -945,6 +966,7 @@ class VideoTaskService:
         with self._lock:
             self._active_processes.pop(job_id, None)
             self._cancel_events.pop(job_id, None)
+            self._preflight_schemas.pop(job_id, None)
 
     def _run_kling_cli_generation(
         self,
@@ -990,9 +1012,12 @@ class VideoTaskService:
 
             if not upstream_id:
                 self._require_project_binding(row["project_id"], row["actor_key"])
-                model_schema = cli_kling.kling_get_text_to_video_schema(
-                    profile_id, request["model"]
-                )
+                with self._lock:
+                    model_schema = self._preflight_schemas.pop(job_id, None)
+                if model_schema is None:
+                    model_schema = cli_kling.kling_get_text_to_video_schema(
+                        profile_id, request["model"]
+                    )
                 if not self.store.begin_remote_create(job_id):
                     return
                 try:
@@ -1117,7 +1142,9 @@ class VideoTaskService:
                     )
                     return
 
-                temporary = self.store.work_root / (job_id + ".download")
+                temporary = self.store.work_root / (
+                    f"{job_id}.{threading.get_ident()}.download"
+                )
                 temporary.unlink(missing_ok=True)
                 try:
                     self._require_project_binding(row["project_id"], row["actor_key"])
@@ -1398,7 +1425,24 @@ class VideoTaskService:
             temporary.unlink(missing_ok=True)
 
     @staticmethod
+    def _has_mp4_header(path: Path) -> bool:
+        try:
+            with path.open("rb") as f:
+                header = f.read(16)
+        except OSError:
+            return False
+        if len(header) < 12:
+            return False
+        return header[4:8] in (b"ftyp", b"moov", b"mdat", b"free", b"wide")
+
+    @staticmethod
     def _probe(path: Path, *, require_mp4_container: bool = False) -> dict[str, Any]:
+        if require_mp4_container and not VideoTaskService._has_mp4_header(path):
+            raise _err(
+                "VIDEO_PROVIDER_RESPONSE_INVALID",
+                "下载的视频产物不是合法 MP4 文件",
+                502,
+            )
         ffprobe = resolve_ffmpeg_tool("ffprobe").path
         if not ffprobe:
             raise _err("VIDEO_FFPROBE_UNAVAILABLE", "本机 ffprobe 不可用")
@@ -1482,10 +1526,8 @@ class VideoTaskService:
         result = self.store.cancel(job_id, actor)
         with self._lock:
             ev = self._cancel_events.get(job_id)
-            if ev is None:
-                ev = threading.Event()
-                self._cancel_events[job_id] = ev
-            ev.set()
+            if ev is not None:
+                ev.set()
             active_proc = self._active_processes.get(job_id)
         if active_proc is not None:
             from gw.core import cli_kling
