@@ -1,0 +1,23 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1192,
+  "authorization_basis": "GitHub Issue #1192 (QIN-823), 素材库搜索框接入图文双轨语义检索、设置页 FP16 ONNX 模型一键下载与前端补齐 QIN-726 VLM 图片自动打标入口，2026-12-28",
+  "files": [
+    "gw/api/routes_asset_registry.py",
+    "gw/asset_registry/hybrid_search.py",
+    "gw/asset_registry/repository.py",
+    "web/js/modules/asset-manager.js",
+    "web/js/controllers/assets-controller.js",
+    "web/pages/settings.html",
+    "tests/contracts/assets/test_qin_823_asset_hybrid_search.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "docs/governance/agent-reports-2026-09-21/P8-A1-FRONTEND-BACKEND-API-GAP.md",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
+    "tests/frontend/qin-823-asset-semantic-and-vlm-ui.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-537.json",
+    "tests/hygiene/fixtures/admissions/issue-1192.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-823 (#1192)：GET /api/asset-registry/assets 接入字面 + 视觉向量（c18_vectors 图片 + mvp1_shot_vectors 镜头）双轨 RRF 融合排序、统一查询编码缓存（模型重载清空缓存并保留累计统计）与显式排序保护；前端素材库搜索框补齐双轨状态徽标与 ?section=smart-search 开启引导、搜索态默认 relevance 排序状态机、三入口 VLM 图片自动打标未配置可点击引导与真实字段进度/刷新闭环；设置页补齐扁平下载字节进度与六态状态机。已按 PM 裁决（#8145525438）恢复 asset-manager.js 正常多行排版并仅更新 qin-631 中 asset-manager.js 的 3 处冻结行号，并在 P8-A1 守卫与报告登记新接口，同步 issue-537.json 哈希。未改动基础卫生账本与 ADMISSION_BASE_METADATA_SHA256。"
+}

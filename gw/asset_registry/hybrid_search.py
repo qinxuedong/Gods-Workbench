@@ -49,6 +49,69 @@ EXACT_LEXICAL_MATCH_WEIGHT = 3.0
 WEAK_ASSET_FALLBACK_WEIGHT = 0.35
 #: 镜头向量轨有效时，无向量命中、零镜头词面命中且非精确匹配的弱词面镜头降权系数。
 WEAK_SHOT_LEXICAL_WEIGHT = 0.5
+#: QIN-823：单库向量规模超过该阈值时，可平滑切换至两阶段检索（粗排 Top-200 + float32 精确重排）。
+TWO_STAGE_VECTOR_THRESHOLD = 200_000
+TWO_STAGE_COARSE_TOP_K = 200
+#: Chinese-CLIP 单位向量 L2 距离阈值（1.265 对应余弦相似度 >= 0.20），过滤无关图片噪声。
+DEFAULT_VISUAL_SEMANTIC_MAX_DISTANCE = 1.265
+VISUAL_SEMANTIC_MAX_DISTANCE_ENV = "GW_VISUAL_SEARCH_MAX_DISTANCE"
+#: QIN-823 资产列表双轨 RRF 融合参数（与精确文件名/标签有界保底）。
+ASSET_HYBRID_RRF_K = 60
+ASSET_EXACT_LEXICAL_BOOST = 0.05
+ASSET_STRONG_LEXICAL_WEIGHT = 1.0
+ASSET_WEAK_LEXICAL_WEIGHT = 0.4
+ASSET_VISUAL_RRF_WEIGHT = 1.0
+
+
+def compute_asset_hybrid_rrf_scores(
+    lexical_tiers: Mapping[str, int],
+    created_at_by_id: Mapping[str, str],
+    semantic_hits: Mapping[str, Mapping[str, Any]],
+) -> dict[str, float]:
+    """计算素材库搜索框的字面轨 + 视觉语义轨双轨 RRF 融合分。
+
+    - Tier 0（精确文件名/去扩展名/资产 ID/精确标签/精确内容标签）：``0.05 + 1/(60+lex_rank)``
+    - Tier 1（文件名/资产 ID/标签/内容标签子串）：``1.0/(60+lex_rank)``
+    - Tier 2（镜头标签/摘要/台词弱子串）：``0.4/(60+lex_rank)``
+    - 视觉语义轨（去重并过阈值后按距离升序排名）：``1.0/(60+vec_rank)``
+    """
+    scores: dict[str, float] = {}
+    if lexical_tiers:
+        # 稳定排序：asset_id 升序 → created_at 降序 → tier 升序
+        lex_ids = sorted(lexical_tiers.keys())
+        lex_ids.sort(key=lambda aid: str(created_at_by_id.get(aid) or ""), reverse=True)
+        lex_ids.sort(key=lambda aid: int(lexical_tiers[aid]))
+        for lex_rank, aid in enumerate(lex_ids, start=1):
+            tier = int(lexical_tiers[aid])
+            if tier <= 0:
+                lex_score = ASSET_EXACT_LEXICAL_BOOST + (
+                    ASSET_STRONG_LEXICAL_WEIGHT / (ASSET_HYBRID_RRF_K + lex_rank)
+                )
+            elif tier == 1:
+                lex_score = ASSET_STRONG_LEXICAL_WEIGHT / (ASSET_HYBRID_RRF_K + lex_rank)
+            else:
+                lex_score = ASSET_WEAK_LEXICAL_WEIGHT / (ASSET_HYBRID_RRF_K + lex_rank)
+            scores[aid] = scores.get(aid, 0.0) + lex_score
+
+    for aid, sem in semantic_hits.items():
+        vec_rank = int(sem.get("rank") or 0)
+        if vec_rank > 0:
+            vec_score = ASSET_VISUAL_RRF_WEIGHT / (ASSET_HYBRID_RRF_K + vec_rank)
+        else:
+            vec_score = float(sem.get("rrf") or 0.0)
+        scores[aid] = scores.get(aid, 0.0) + vec_score
+    return scores
+
+
+def resolve_visual_retrieval_strategy(vector_count: int) -> str:
+    """根据当前单库向量规模选择检索策略。
+
+    阶段 1（<= 20 万条）使用 float32 精确检索；超过 20 万条时返回两阶段粗排重排标识，
+    供后续平滑接入 int8/二值粗排 Top-200 + float32 精确重排。
+    """
+    if int(vector_count or 0) > TWO_STAGE_VECTOR_THRESHOLD:
+        return "two_stage_coarse_rerank"
+    return "exact_float32"
 
 _CJK_RANGES = "\u3400-\u4dbf\u4e00-\u9fff"
 _TOKEN_SPLIT = re.compile(rf"[^0-9a-zA-Z{_CJK_RANGES}]+")

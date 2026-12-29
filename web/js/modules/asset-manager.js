@@ -363,11 +363,16 @@ let registryTotalKnown = false;
 let registryBootstrapError = ''; let registryLoadError = '';
 let registryStatCategory = '';
 let registryQuery = '';
+let registrySearchMode = 'lexical_only';
+let registrySemanticReason = null;
 let registryKind = '';
 let registryCollectionId = '';
 let registryRootId = '';
 let registryRecentDays = 0;
 let registrySort = 'newest';
+let registrySortManualForQuery = false;
+let registryContentLabelBusy = false;
+let registryContentLabelJobSeq = 0;
 let registryIncludeTags = new Set();
 let registryExcludeTags = new Set();
 let registrySelectedIds = new Set();
@@ -1002,14 +1007,32 @@ function setStatus(text='准备就绪', options={}){
         else el.removeAttribute('data-gw-degradation');
     }
 }
-function showAssetNotice(message,type='success',duration=8000){
+function showAssetNotice(message,type='success',duration=8000,action=null){
     document.querySelector('[data-asset-notice]')?.remove();
     if(assetNoticeTimer){ clearTimeout(assetNoticeTimer); assetNoticeTimer = 0; } if(assetNoticeRemoveTimer){ clearTimeout(assetNoticeRemoveTimer); assetNoticeRemoveTimer = 0; }
     const notice=document.createElement('div');
-    notice.className=`asset-operation-notice is-${type === 'error' ? 'error' : 'success'}`;
+    const normalizedType = type === 'error' ? 'error' : (type === 'warning' ? 'warning' : 'success');
+    notice.className=`asset-operation-notice is-${normalizedType}`;
     notice.dataset.assetNotice='';
-    notice.setAttribute('role',type === 'error' ? 'alert' : 'status');
-    notice.innerHTML=`<i data-lucide="${type === 'error' ? 'circle-alert' : 'circle-check-big'}"></i><strong>${escapeHtml(message)}</strong><button type="button" data-asset-notice-close aria-label="关闭提示"><i data-lucide="x"></i></button>`;
+    notice.setAttribute('role',normalizedType === 'error' ? 'alert' : 'status');
+    if(normalizedType === 'warning'){
+        notice.style.borderColor='#9b7b3e';
+        notice.style.background='#282112';
+        notice.style.color='#f6e7c4';
+    }
+    const hasAction = Boolean(action && action.label && typeof action.onClick === 'function');
+    const actionHtml = hasAction
+        ? `<button class="hw-btn hw-btn-gold" type="button" data-asset-notice-action>${escapeHtml(action.label)}</button>`
+        : '';
+    const iconName = normalizedType === 'error' ? 'circle-alert' : (normalizedType === 'warning' ? 'clock-3' : 'circle-check-big');
+    notice.innerHTML=`<i data-lucide="${iconName}"></i><strong>${escapeHtml(message)}</strong>${actionHtml}<button type="button" data-asset-notice-close aria-label="关闭提示"><i data-lucide="x"></i></button>`;
+    if(hasAction){
+        notice.querySelector('[data-asset-notice-action]')?.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            action.onClick();
+        });
+    }
     document.body.appendChild(notice);
     refreshIcons();
     requestAnimationFrame(()=>notice.classList.add('is-visible'));
@@ -3669,6 +3692,10 @@ function registryFilterDefinition(){
         groupMode:registryGroupMode,
     };
 }
+function effectiveRegistrySort(){
+    if(registryQuery.trim() && !registrySortManualForQuery) return 'relevance';
+    return registrySort || 'newest';
+}
 function applyRegistryFilterDefinition(definition={}){
     registryQuery = String(definition.query || '');
     registryKind = String(definition.kind || '');
@@ -3676,7 +3703,9 @@ function applyRegistryFilterDefinition(definition={}){
     registryCollectionId = String(definition.collectionId || '');
     registryRootId = String(definition.rootId || '');
     registryRecentDays = Number(definition.recentDays || 0);
-    registrySort = String(definition.sort || 'newest');
+    const explicitSort = String(definition.sort || '');
+    registrySort = explicitSort && explicitSort !== 'relevance' ? explicitSort : 'newest';
+    registrySortManualForQuery = Boolean(registryQuery.trim() && explicitSort && explicitSort !== 'relevance');
     registryProjectFilterId = String(definition.project_id || definition.projectId || '');
     registryIncludeTags = new Set(Array.isArray(definition.includeTags) ? definition.includeTags : []);
     registryExcludeTags = new Set(Array.isArray(definition.excludeTags) ? definition.excludeTags : []);
@@ -3700,7 +3729,7 @@ function registryQueryString({offset=0, limit=null, cursor=''}={}){
     // 显式 limit 也不能把服务端上限顶大：dynamic_limit 永远不超过视口页大小。
     const viewportLimit = registryDynamicPageSize();
     const pageLimit = Math.min(REGISTRY_PAGE_SIZE, Math.max(1, Number(limit) || viewportLimit));
-    const params = new URLSearchParams({limit:String(pageLimit), offset:String(Math.max(0, Number(offset) || 0)), sort:registrySort || 'newest', view:'card'});
+    const params = new URLSearchParams({limit:String(pageLimit), offset:String(Math.max(0, Number(offset) || 0)), sort:(registryQuery.trim() && !(typeof registrySortManualForQuery !== 'undefined' && registrySortManualForQuery)) ? 'relevance' : (registrySort || 'newest'), view:'card'});
     // 默认呈现全局统一资产金库；仅当用户通过「项目素材」智能筛选选择项目时携带（解耦默认的 activeProjectId）
     // 【QIN-572】项目视图下默认传 __all__ 或选中的具体 project_id
     if(activeTab === 'projects' && !registryProjectFilterId) registryProjectFilterId = '__all__';
@@ -3795,7 +3824,11 @@ function applyRegistryAssetResponse(data={}, {append=false}={}){
     if(append){
         const existingIds = new Set(registryAssets.map(item => item.id));
         registryAssets = [...registryAssets, ...incoming.filter(item => !existingIds.has(item.id))];
-    } else registryAssets = incoming;
+    } else {
+        registryAssets = incoming;
+    }
+    registrySearchMode = String(data.search_mode || 'lexical_only');
+    registrySemanticReason = data.semantic_reason || null;
     registryTotalFromResponse(data);
     const responseOffset = Math.max(0, Number(data.offset) || 0);
     const responseNextOffset = data.next_offset === null || data.next_offset === undefined
@@ -4349,6 +4382,7 @@ async function openRegistryAssetFromGlobalSearch(assetId, startTime = null){
     if(!id) return;
     activeTab = 'registry';
     registryQuery = '';
+    registrySortManualForQuery = false;
     registryDetailPanelCollapsed = false;
     await refreshRegistryAssets(false);
     await prioritizedRegistryPreviewCall('openRegistryAsset', id);
@@ -5821,7 +5855,12 @@ function render(){
     scheduleRegistryOverviewStatsLayout();
 }
 function updateSearchQueryFromInput(id, value){
-    if(id === 'registrySearch') registryQuery = value || '';
+    if(id === 'registrySearch'){
+        const prevHasQuery = Boolean(registryQuery.trim());
+        registryQuery = value || '';
+        const nextHasQuery = Boolean(registryQuery.trim());
+        if(prevHasQuery !== nextHasQuery) registrySortManualForQuery = false;
+    }
     else if(id === 'assetSearch') assetQuery = value || '';
     else if(id === 'workflowSearch') workflowQuery = value || '';
     else if(id === 'promptSearch') promptQuery = value || '';
@@ -6517,6 +6556,7 @@ function renderRegistrySelectionBar(board=null){
             <div class="registry-selection-actions">
                 <button class="hw-btn${registryBulkPanel === 'canvas' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="canvas"><i data-lucide="layout-dashboard"></i><span>加入画布</span></button>
                 <button class="hw-btn${registryBulkPanel === 'tags' ? ' is-active' : ''}" type="button" data-registry-bulk-panel="tags"><i data-lucide="tags"></i><span>添加标签</span></button>
+                <button class="hw-btn" type="button" data-registry-bulk-content-labels${(typeof registryContentLabelBusy !== 'undefined' && registryContentLabelBusy) ? ' disabled aria-busy="true"' : ''} title="${(typeof registryContentLabelBusy !== 'undefined' && registryContentLabelBusy) ? 'VLM 自动打标任务正在运行，请稍候' : '调用已配置的 VLM 视觉模型为所选素材自动生成中文内容标签'}"><i data-lucide="sparkles"></i><span>${(typeof registryContentLabelBusy !== 'undefined' && registryContentLabelBusy) ? 'VLM 打标中…' : 'VLM 自动打标'}</span></button>
                 <button class="hw-btn" type="button" data-registry-${owning.version ? 'bulk-release' : 'structure-merge'}="version"${owning.version ? '' : mergeDisabled}${owning.version ? '' : mergeTitle}><i data-lucide="${versionIcon}"></i><span>${versionLabel}</span></button>
                 <button class="hw-btn" type="button" data-registry-${owning.group ? 'bulk-release' : 'structure-merge'}="group"${owning.group ? '' : mergeDisabled}${owning.group ? '' : mergeTitle}><i data-lucide="${groupIcon}"></i><span>${groupLabel}</span></button>
                 <button class="hw-btn" type="button" data-registry-${related ? 'bulk-release' : 'relate'}="relation"${selected.length < 2 ? 'disabled' : ''}><i data-lucide="${relationIcon}"></i><span>${relationLabel}</span></button>
@@ -6812,11 +6852,16 @@ function registrySelectOptions(kind){
             ...projects.map(p => ({value:String(p.id || ''), label:p.name || p.id}))
         ];
     }
+    if(kind === 'sort'){
+        return registryQuery.trim()
+            ? [{value:'relevance', label:'相关性'}, ...REGISTRY_SELECT_OPTIONS.sort]
+            : REGISTRY_SELECT_OPTIONS.sort;
+    }
     return REGISTRY_SELECT_OPTIONS[kind] || REGISTRY_SELECT_OPTIONS.sort;
 }
 function registrySelectCurrentValue(kind){
     if(kind === 'project') return registryProjectFilterId || '__all__';
-    return kind === 'sort' ? (registrySort || 'newest') : (registryGroupMode || 'none');
+    return kind === 'sort' ? effectiveRegistrySort() : (registryGroupMode || 'none');
 }
 function registrySelectCurrentLabel(kind){
     const value = registrySelectCurrentValue(kind);
@@ -7226,8 +7271,14 @@ function applyRegistrySelectValue(kind, value){
     }
     if(kind === 'sort'){
         const next = String(value || 'newest');
-        if(next === (registrySort || 'newest')) return;
-        registrySort = next;
+        const prevEffective = effectiveRegistrySort();
+        if(next === 'relevance'){
+            registrySortManualForQuery = false;
+        } else {
+            registrySort = next;
+            if(registryQuery.trim()) registrySortManualForQuery = true;
+        }
+        if(effectiveRegistrySort() === prevEffective) return;
         refreshRegistryAssets().catch(err => setStatus(err.message || '排序失败'));
         return;
     }
@@ -7509,7 +7560,10 @@ function renderRegistryToolbar(board, title, subtitle, options={}){
             ${governanceTrigger}${coverflowControl}
             <button class="hw-btn registry-refresh" type="button" data-refresh-assets title="刷新资产" aria-label="刷新资产"><i data-lucide="refresh-cw"></i><span>刷新</span></button>
             ${transferControl}
-            <label class="asset-search-wrap"><i data-lucide="search"></i><input id="registrySearch" class="asset-search" type="search" aria-label="搜索 ${escapeAttr(searchLabel)}" value="${escapeAttr(registryQuery)}" placeholder="搜索文件名 / 标签 / ID"></label>
+            <label class="asset-search-wrap"><i data-lucide="search"></i><input id="registrySearch" class="asset-search" type="search" aria-label="搜索 ${escapeAttr(searchLabel)}" value="${escapeAttr(registryQuery)}" placeholder="搜索文件名 / 标签 / 画面内容 / ID"></label>
+            ${registryQuery.trim() ? (registrySearchMode === 'hybrid'
+                ? '<span class="hw-btn registry-search-mode-pill is-hybrid" data-search-mode="hybrid" title="已启用本地视觉语义与关键词双轨检索"><i data-lucide="sparkles"></i><span>语义+关键词</span></span>'
+                : '<button class="hw-btn registry-search-mode-pill is-lexical" type="button" data-search-mode="lexical_only" data-open-visual-search-settings title="当前仅关键词匹配，点击前往设置页启用本地视觉搜图"><i data-lucide="scan-search"></i><span>仅关键词 · 前往设置开启</span></button>') : ''}
             <div class="registry-layout-switch btn-segmented-deck" role="group" aria-label="显示方式"><button class="btn-segmented-item btn-size-sm hw-btn-icon ${registryLayout === 'grid' ? 'is-active' : ''}" type="button" data-registry-layout="grid" title="方格视图" aria-label="方格视图" aria-pressed="${registryLayout === 'grid'}"><i data-lucide="grid-2x2"></i></button><button class="btn-segmented-item btn-size-sm hw-btn-icon ${registryLayout === 'list' ? 'is-active' : ''}" type="button" data-registry-layout="list" title="列表视图" aria-label="列表视图" aria-pressed="${registryLayout === 'list'}"><i data-lucide="list"></i></button></div>
             ${activeTab === 'projects' ? renderRegistrySelectCapsule({kind:'project', icon:'folder-kanban', label:'项目'}) : ''}
             ${renderRegistrySelectCapsule({kind:'sort', icon:'arrow-down-wide-narrow', label:'排序'})}
@@ -9325,7 +9379,8 @@ async function waitForShotVectorJob(jobId, sourceName){
             setWorkspaceTaskContext(job);
             if(job.status === 'succeeded'){
                 const result = job.result || {};
-                setStatus(`“${sourceName}”视觉向量补跑完成：${Number(result.assets || 0)} 项素材、${Number(result.shots || 0)} 个镜头、${Number(result.frames || 0)} 帧${result.failed ? `，${Number(result.failed)} 项失败` : ''}`);
+                const totalAssets = Number(result.assets || 0);
+                setStatus(`“${sourceName}”视觉向量补跑完成：图片 ${Number(result.images || 0)} 张、镜头 ${Number(result.shots || 0)} 个、${Number(result.frames || 0)} 帧（共处理 ${totalAssets} 项素材）${result.failed ? `，${Number(result.failed)} 项失败` : ''}`);
                 return job;
             }
             if(['failed','cancelled','interrupted'].includes(job.status)){
@@ -9354,9 +9409,240 @@ function submitShotVectorJob(rootId){
     }));
 }
 async function runShotVectorJob(rootId, sourceName){
-    if(!canRunShotVectorJob(`mine:root:${String(rootId || '')}`)) throw new Error('仅可对可管理的持久资源根补跑镜头视觉向量');
+    if(!canRunShotVectorJob(`mine:root:${String(rootId || '')}`)) throw new Error('仅可对可管理的持久资源根补跑视觉向量');
     const data = await submitShotVectorJob(rootId);
     return waitForShotVectorJob(data?.job_id, sourceName || '资源根');
+}
+function getVlmDescriptionSettings(){
+    return apiJsonResponse(assetManagerHttp.request('/api/asset-registry/video-descriptions/settings', {method:'GET', credentials:'same-origin'}));
+}
+function submitContentLabelJob({rootId='', assetIds=[]}={}){
+    const cleanRoot = String(rootId || '').trim();
+    const cleanIds = Array.isArray(assetIds) ? [...new Set(assetIds.map(v => String(v || '').trim()).filter(Boolean))] : [];
+    if(!cleanRoot && !cleanIds.length) return Promise.reject(new Error('请先选择素材或资源根'));
+    const body = cleanRoot ? {root_id: cleanRoot} : {asset_ids: cleanIds};
+    const nonce = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const scopeKey = cleanRoot || `assets-${cleanIds.length}`;
+    return apiJsonResponse(assetManagerHttp.request('/api/asset-registry/content-labels/jobs', {
+        method:'POST',
+        credentials:'same-origin',
+        headers:{'Content-Type':'application/json', 'Idempotency-Key':`content-labels:${scopeKey}:${nonce}`},
+        body:JSON.stringify(body),
+    }));
+}
+function showVlmConfigGuide(message=''){
+    const text = message || '尚未配置可用的 VLM 视觉模型，请前往「设置 → 智能检索与媒体分析」配置';
+    setStatus(text);
+    showAssetNotice(text, 'error', 8000, {
+        label: '前往设置',
+        onClick: () => openVisualSearchSettings(),
+    });
+}
+function formatContentLabelResultSummary(sourceName, status, result={}){
+    const assets = Number(result.assets || 0);
+    const generated = Number(result.generated || 0);
+    const reused = Number(result.reused || 0);
+    const skipped = Number(result.skipped || 0);
+    const failed = Number(result.failed || 0);
+    const details = [];
+    if(assets > 0) details.push(`共 ${assets} 项`);
+    details.push(`新生成 ${generated} 项`);
+    if(reused > 0) details.push(`复用 ${reused} 项`);
+    if(skipped > 0) details.push(`跳过 ${skipped} 项`);
+    if(failed > 0) details.push(`失败 ${failed} 项`);
+    if(status === 'succeeded'){
+        return `“${sourceName}”VLM 自动打标完成：${details.join('，')}`;
+    }
+    if(status === 'failed'){
+        return `“${sourceName}”VLM 自动打标失败：${details.join('，')}`;
+    }
+    return `“${sourceName}”VLM 自动打标${status === 'cancelled' ? '已取消' : '已中断'}`;
+}
+async function refreshAssetsAfterContentLabels(){
+    try {
+        invalidateRegistryAssetCache('content-labels');
+        await loadAll();
+        return true;
+    } catch(_) {
+        return false;
+    }
+}
+const VLM_UNCONFIGURED_ERROR_CODES = new Set(['VLM_MODEL_UNAVAILABLE', 'VLM_PROVIDER_UNAVAILABLE']);
+function extractApiErrorCode(err){
+    return String(err?.code || err?.detail?.code || '').trim().toUpperCase();
+}
+function isVlmUnconfiguredError(err){
+    return VLM_UNCONFIGURED_ERROR_CODES.has(extractApiErrorCode(err));
+}
+function syncRegistryContentLabelBusyUi(){
+    const busy = Boolean(registryContentLabelBusy);
+    document.querySelectorAll('[data-registry-bulk-content-labels]').forEach(btn => {
+        btn.disabled = busy;
+        if(busy){
+            btn.setAttribute('aria-busy', 'true');
+            btn.title = 'VLM 自动打标任务正在运行，请稍候';
+        } else {
+            btn.removeAttribute('aria-busy');
+            btn.title = '调用已配置的 VLM 视觉模型为所选素材自动生成中文内容标签';
+        }
+        const labelSpan = btn.querySelector('span');
+        if(labelSpan) labelSpan.textContent = busy ? 'VLM 打标中…' : 'VLM 自动打标';
+    });
+}
+async function waitForContentLabelJob(jobId, sourceName, options={}){
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    if(!jobId){
+        const invalidOutcome = {ok:false, status:'invalid_job', job:null, code:'INVALID_JOB', message:'服务未返回 VLM 自动打标任务编号'};
+        onProgress?.({status:invalidOutcome.status, message:invalidOutcome.message, job:null, code:invalidOutcome.code});
+        return invalidOutcome;
+    }
+    const pollIntervalMs = Number.isFinite(Number(options.pollIntervalMs)) ? Math.max(0, Number(options.pollIntervalMs)) : 600;
+    const slowNoticeMs = Number.isFinite(Number(options.slowNoticeMs)) ? Math.max(0, Number(options.slowNoticeMs)) : 2000;
+    const timeoutMs = Number.isFinite(Number(options.timeoutMs)) ? Math.max(1, Number(options.timeoutMs)) : 120000;
+    const maxConsecutiveErrors = Number.isFinite(Number(options.maxConsecutiveErrors)) ? Math.max(1, Number(options.maxConsecutiveErrors)) : 3;
+    const now = typeof options.now === 'function' ? options.now : () => Date.now();
+    const sleep = typeof options.sleep === 'function' ? options.sleep : (ms => new Promise(resolve => setTimeout(resolve, ms)));
+    const startedAt = now();
+    const deadline = startedAt + timeoutMs;
+    let slowNoticeEmitted = false;
+    let consecutiveErrors = 0;
+    while(now() < deadline){
+        try {
+            const data = await apiJsonResponse(assetManagerApi.getWorkspaceJob(jobId));
+            consecutiveErrors = 0;
+            const job = data?.job || data || {};
+            setWorkspaceTaskContext(job);
+            const status = String(job.status || '').trim().toLowerCase();
+            if(status === 'succeeded'){
+                const result = job.result || {};
+                const summary = formatContentLabelResultSummary(sourceName, 'succeeded', result);
+                const refreshed = await refreshAssetsAfterContentLabels();
+                const finalMsg = refreshed ? summary : `${summary}（列表刷新失败，请手动刷新查看最新标签）`;
+                setStatus(finalMsg);
+                showAssetNotice(finalMsg, 'success', 6000);
+                const outcome = {ok:true, status:'succeeded', job, result, refreshed, code:null, message:finalMsg};
+                onProgress?.({status:'succeeded', message:finalMsg, job, code:null});
+                return outcome;
+            }
+            if(status === 'failed'){
+                const result = job.result || {};
+                const generated = Number(result.generated || 0);
+                const failed = Number(result.failed || 0);
+                const hasPartial = generated > 0;
+                if(hasPartial) await refreshAssetsAfterContentLabels();
+                const reason = String(job.error_message || job.error_code || '部分素材打标失败').trim();
+                const summary = (generated > 0 || failed > 0)
+                    ? `“${sourceName}”VLM 自动打标失败：成功 ${generated} 项、失败 ${failed} 项（${reason}）`
+                    : `“${sourceName}”VLM 自动打标失败：${reason}`;
+                setStatus(summary);
+                showAssetNotice(summary, 'error', 8000);
+                const errCode = job.error_code || null;
+                const outcome = {ok:false, status:'failed', job, result, code:errCode, message:summary};
+                onProgress?.({status:'failed', message:summary, job, code:errCode});
+                return outcome;
+            }
+            if(status === 'cancelled' || status === 'interrupted'){
+                const scanned = Number(job.scanned ?? job.result?.assets ?? 0);
+                const suffix = job.error_code ? `，${job.error_code}` : '';
+                const summary = `“${sourceName}”VLM 自动打标${status === 'cancelled' ? '已取消' : '已中断'}（已处理 ${scanned} 项${suffix}）`;
+                setStatus(summary);
+                showAssetNotice(summary, 'error', 6000);
+                const errCode = job.error_code || null;
+                const outcome = {ok:false, status, job, code:errCode, message:summary};
+                onProgress?.({status, message:summary, job, code:errCode});
+                return outcome;
+            }
+            const scanned = Number(job.scanned ?? job.result?.assets ?? 0);
+            const elapsed = now() - startedAt;
+            if(!slowNoticeEmitted && elapsed >= slowNoticeMs){
+                slowNoticeEmitted = true;
+                const slowMsg = `“${sourceName}”VLM 自动打标正在处理中（已扫描 ${scanned} 项），请稍候…`;
+                setStatus(slowMsg);
+                onProgress?.({status:'running', message:slowMsg, job, code:null, scanned, elapsed});
+            } else {
+                const progressMsg = `“${sourceName}”正在进行 VLM 自动打标… 已扫描 ${scanned} 项`;
+                setStatus(progressMsg);
+                onProgress?.({status:'running', message:progressMsg, job, code:null, scanned, elapsed});
+            }
+        } catch(err) {
+            consecutiveErrors += 1;
+            if(consecutiveErrors >= maxConsecutiveErrors){
+                const errMsg = `“${sourceName}”读取 VLM 自动打标进度连续失败（${consecutiveErrors} 次）：${err?.message || '网络或服务异常'}`;
+                const errCode = extractApiErrorCode(err) || 'POLL_ERROR';
+                setStatus(errMsg);
+                showAssetNotice(errMsg, 'error', 8000);
+                const outcome = {ok:false, status:'poll_error', job:null, error:err, code:errCode, message:errMsg};
+                onProgress?.({status:'poll_error', message:errMsg, job:null, code:errCode});
+                return outcome;
+            }
+        }
+        await sleep(pollIntervalMs);
+    }
+    const timeoutMsg = `“${sourceName}”VLM 自动打标仍在后台运行，可稍后刷新查看`;
+    setStatus(timeoutMsg);
+    showAssetNotice(timeoutMsg, 'warning', 8000);
+    const timeoutOutcome = {ok:false, status:'timeout', job:null, code:'TIMEOUT', message:timeoutMsg};
+    onProgress?.({status:'timeout', message:timeoutMsg, job:null, code:'TIMEOUT'});
+    return timeoutOutcome;
+}
+async function runContentLabelJobWithGuard({rootId='', assetIds=[], sourceName='', options={}}={}){
+    const onProgress = typeof options?.onProgress === 'function' ? options.onProgress : null;
+    if(registryContentLabelBusy){
+        const busyMsg = '已有 VLM 图片自动打标任务正在运行，请等待当前任务完成';
+        setStatus(busyMsg);
+        showAssetNotice(busyMsg, 'error', 5000);
+        return {ok:false, status:'busy', seq:registryContentLabelJobSeq, job:null, code:'BUSY', message:busyMsg};
+    }
+    registryContentLabelBusy = true;
+    const seq = ++registryContentLabelJobSeq;
+    syncRegistryContentLabelBusyUi();
+    const labelTarget = sourceName || '资源根';
+    const submittingMsg = `正在为“${labelTarget}”提交 VLM 自动打标任务…`;
+    setStatus(submittingMsg);
+    onProgress?.({status:'submitting', message:submittingMsg, job:null, code:null});
+    try {
+        const data = await submitContentLabelJob({rootId, assetIds});
+        const outcome = await waitForContentLabelJob(data?.job_id, labelTarget, options);
+        return {...outcome, seq};
+    } catch(err) {
+        const msg = err?.message || 'VLM 自动打标提交失败';
+        const errCode = extractApiErrorCode(err);
+        if(isVlmUnconfiguredError(err)){
+            showVlmConfigGuide(msg);
+            const outcome = {ok:false, status:'unconfigured', seq, job:null, code:errCode, message:msg};
+            onProgress?.({status:'unconfigured', message:msg, job:null, code:errCode});
+            return outcome;
+        }
+        setStatus(msg);
+        showAssetNotice(msg, 'error', 8000);
+        const failCode = errCode || 'SUBMIT_ERROR';
+        const outcome = {ok:false, status:'submit_error', seq, job:null, error:err, code:failCode, message:msg};
+        onProgress?.({status:'submit_error', message:msg, job:null, code:failCode});
+        return outcome;
+    } finally {
+        if(seq === registryContentLabelJobSeq){
+            registryContentLabelBusy = false;
+            syncRegistryContentLabelBusyUi();
+        }
+    }
+}
+async function runContentLabelJob(rootId, sourceName, options={}){
+    if(!canRunShotVectorJob(`mine:root:${String(rootId || '')}`)) throw new Error('仅可对可管理的持久资源根运行 VLM 自动打标');
+    return runContentLabelJobWithGuard({rootId, sourceName: sourceName || '资源根', options});
+}
+async function runContentLabelJobForSelected(options={}){
+    const ids = [...registrySelectedIds].map(v => String(v || '').trim()).filter(Boolean);
+    if(!ids.length){ setStatus('请先勾选需要打标的素材'); return {ok:false, status:'empty_selection', job:null, code:'EMPTY_SELECTION', message:'请先勾选需要打标的素材'}; }
+    return runContentLabelJobWithGuard({assetIds: ids, sourceName: `已选 ${ids.length} 项素材`, options});
+}
+function openVisualSearchSettings(){
+    const targetUrl = '/static/pages/settings.html?section=smart-search';
+    if(typeof window !== 'undefined' && window.location){
+        if(window.top && window.top !== window){
+            try { window.top.location.href = targetUrl; return; } catch(_) {}
+        }
+        window.location.href = targetUrl;
+    }
 }
 function canRunShotVectorJob(key){
     const target = assetOrganizeTargetFromKey(key);
@@ -9367,7 +9653,8 @@ function canRunShotVectorJob(key){
 function renderAssetOrganizeMenu(target){
     const label = assetOrganizeFolderLabel(target);
     const canManageRoot = canRunShotVectorJob(target.key);
-    const rootActions = canManageRoot ? `<button type="button" role="menuitem" data-asset-organize-shot-vectors disabled title="正在检查本地视觉模型与索引状态"><i data-lucide="scan-search"></i><span>补跑镜头视觉向量</span></button>
+    const rootActions = canManageRoot ? `<button type="button" role="menuitem" data-asset-organize-shot-vectors disabled title="正在检查本地视觉模型与索引状态"><i data-lucide="scan-search"></i><span>补跑视觉向量（图片+镜头）</span></button>
+        <button type="button" role="menuitem" data-asset-organize-content-labels title="使用已配置的 VLM 视觉模型为该资源根内的图片/视频批量生成中文内容标签"><i data-lucide="sparkles"></i><span>VLM 图片自动打标</span></button>
         <button type="button" role="menuitem" data-asset-organize-remove-root><i data-lucide="folder-minus"></i><span>移出资源库</span></button>
         <button type="button" role="menuitem" class="is-danger" data-asset-organize-purge-root><i data-lucide="trash-2"></i><span>清除索引</span></button>` : '';
     return `<div class="asset-organize-menu" id="assetOrganizeMenu" role="menu" aria-label="文件夹整理">
@@ -9409,8 +9696,8 @@ function openAssetOrganizeMenu(event){
                 const ready = status?.ready === true;
                 shotVectorAction.disabled = !(enabled && ready);
                 shotVectorAction.title = enabled && ready
-                    ? '在此资源根内异步补跑可见视频镜头的视觉向量'
-                    : (status?.message || (!enabled ? '请先在设置中启用镜头视觉向量' : '本地视觉模型或索引尚未就绪'));
+                    ? '在此资源根内异步补跑可见图片与视频镜头的视觉向量'
+                    : (status?.message || (!enabled ? '请先在设置中启用视觉语义检索' : '本地视觉模型或索引尚未就绪'));
             })
             .catch(() => {
                 if(shotVectorAction.isConnected) shotVectorAction.title = '无法读取本地视觉模型状态';
@@ -9421,15 +9708,45 @@ function openAssetOrganizeMenu(event){
             event.stopImmediatePropagation();
             if(shotVectorAction.disabled || !rootId) return;
             shotVectorAction.disabled = true;
-            setStatus('正在提交镜头视觉向量补跑任务…');
+            setStatus('正在提交视觉向量补跑任务…');
             try {
                 const data = await submitShotVectorJob(rootId);
                 closeAssetOrganizeMenu();
                 await waitForShotVectorJob(data?.job_id, assetOrganizeFolderLabel(target));
             } catch(err) {
                 shotVectorAction.disabled = false;
-                setStatus(err?.message || '镜头视觉向量补跑启动失败');
+                setStatus(err?.message || '视觉向量补跑启动失败');
             }
+        });
+    }
+    const contentLabelAction = menu.querySelector('[data-asset-organize-content-labels]');
+    if(contentLabelAction){
+        const rootId = String(target.rootId || '');
+        getVlmDescriptionSettings()
+            .then(settings => {
+                if(!contentLabelAction.isConnected) return;
+                const configured = settings?.configured === true;
+                contentLabelAction.disabled = false;
+                contentLabelAction.dataset.vlmConfigured = configured ? 'true' : 'false';
+                contentLabelAction.title = configured
+                    ? '使用已配置的 VLM 视觉模型为该资源根内的图片/视频批量生成中文内容标签'
+                    : '尚未配置可用的 VLM 视觉模型，点击查看前往设置指引';
+            })
+            .catch(() => {
+                if(contentLabelAction.isConnected) contentLabelAction.title = '无法读取 VLM 视觉模型配置';
+            });
+        contentLabelAction.addEventListener('click', async event => {
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation();
+            if(!rootId) return;
+            closeAssetOrganizeMenu();
+            if(contentLabelAction.dataset.vlmConfigured === 'false'){
+                showVlmConfigGuide();
+                return;
+            }
+            setStatus('正在提交 VLM 图片自动打标任务…');
+            await runContentLabelJobWithGuard({rootId, sourceName: assetOrganizeFolderLabel(target)});
         });
     }
     const margin = 10;
@@ -14479,6 +14796,8 @@ assetTabsEl?.addEventListener('click', event => {
     if(tab) gwCall('organize', 'activateAssetBoard', tab.dataset.tab || 'registry').catch(err => setStatus(err.message || '打开分类失败'));
 });
 root.addEventListener('click', async event => {
+    if(event.target.closest?.('[data-open-visual-search-settings]')){ openVisualSearchSettings(); return; }
+    if(event.target.closest?.('[data-registry-bulk-content-labels]')){ void runContentLabelJobForSelected(); return; }
     if(event.target.closest?.('[data-refresh-assets]')){ resetRegistryScroll(); loadAll().catch(err => setStatus(err.message || '刷新资产失败')); return; }
     if(event.target.closest?.('[data-asset-collect-open]')){
         const trigger = event.target.closest('[data-asset-collect-open]');
@@ -14874,6 +15193,9 @@ window.GWAssetOrganizeBridge = Object.freeze({
     canRunShotVectorJob,
     getShotVectorStatus,
     runShotVectorJob,
+    runContentLabelJob,
+    runContentLabelJobForSelected,
+    submitContentLabelJob,
     canManageResourceFolders: canManageAllowedRoots,
     executeResourceFolderAction: (rootTarget, action) => gwCall('organize', 'executeResourceFolderAction', rootTarget, action, {source:'sidebar'}),
     openInSystem: gwAssetTreeOpenInSystem,
@@ -15167,7 +15489,12 @@ function setRegistryPresets(v){ registryPresets = v; }
 function setRegistryTotal(v){ registryTotal = v; }
 function setRegistryTotalKnown(v){ registryTotalKnown = v; }
 function setRegistryStatCategory(v){ registryStatCategory = v; }
-function setRegistryQuery(v){ registryQuery = v; }
+function setRegistryQuery(v){
+    const prevHasQuery = Boolean(registryQuery.trim());
+    registryQuery = v;
+    const nextHasQuery = Boolean(String(registryQuery || '').trim());
+    if(prevHasQuery !== nextHasQuery) registrySortManualForQuery = false;
+}
 function setRegistryKind(v){ registryKind = v; }
 function setRegistryRootId(v){ registryRootId = v; }
 function setRegistryRecentDays(v){ registryRecentDays = v; }

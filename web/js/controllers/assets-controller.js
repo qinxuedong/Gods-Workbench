@@ -522,16 +522,49 @@ window.WorkbenchAssets = (() => {
     catEl?.querySelectorAll?.('.is-context-open').forEach(el => el.classList.remove('is-context-open'));
   }
 
-  function showShellOrganizeToast(text, undoable = false) {
+  let shellOrganizeToastTimer = 0;
+  function openShellSmartSearchSettings() {
+    const targetUrl = '/static/pages/settings.html?section=smart-search';
+    if (typeof window !== 'undefined' && window.location) {
+      if (window.top && window.top !== window) {
+        try { window.top.location.href = targetUrl; return; } catch (_) {}
+      }
+      window.location.href = targetUrl;
+    }
+  }
+  function showShellOrganizeToast(text, undoable = false, action = null) {
     document.getElementById('assetOrganizeToast')?.remove();
+    if (shellOrganizeToastTimer) {
+      clearTimeout(shellOrganizeToastTimer);
+      shellOrganizeToastTimer = 0;
+    }
+    const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }[ch]));
     const toast = document.createElement('div');
     toast.id = 'assetOrganizeToast';
     toast.className = 'asset-organize-toast';
     toast.setAttribute('role', 'status');
-    toast.innerHTML = `<i data-lucide="folder-cog"></i><span>${text}</span>${undoable ? '<button type="button" class="asset-organize-toast-undo" data-asset-organize-undo-now><i data-lucide="undo-2"></i><span>撤销</span></button>' : ''}`;
+    const hasAction = Boolean(action && action.label && typeof action.onClick === 'function');
+    toast.innerHTML = `<i data-lucide="folder-cog"></i><span>${esc(text)}</span>${undoable ? '<button type="button" class="asset-organize-toast-undo" data-asset-organize-undo-now><i data-lucide="undo-2"></i><span>撤销</span></button>' : ''}${hasAction ? `<button type="button" class="asset-organize-toast-action" data-shell-organize-toast-action>${esc(action.label)}</button>` : ''}`;
+    if (hasAction) {
+      toast.querySelector('[data-shell-organize-toast-action]')?.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        action.onClick();
+      });
+    }
     document.body.appendChild(toast);
     window.lucide?.createIcons();
-    setTimeout(() => toast.remove(), 4200);
+    const durationMs = hasAction ? 8000 : 4200;
+    shellOrganizeToastTimer = setTimeout(() => {
+      shellOrganizeToastTimer = 0;
+      toast.remove();
+    }, durationMs);
   }
 
   function openShellOrganizeMenu(target, clientX, clientY) {
@@ -562,6 +595,7 @@ window.WorkbenchAssets = (() => {
     let shotVectorButton = null;
     let asrButton = null;
     let videoDescriptionButton = null;
+    let contentLabelButton = null;
     let hideEmptyFolders = false;
     try {
       hideEmptyFolders = window?.localStorage?.getItem?.('gw.asset.tree.hideEmptyFolders') === '1';
@@ -585,7 +619,8 @@ window.WorkbenchAssets = (() => {
       }] : []),
       ...(isRoot ? [
         { id: 'transcribe', attr: 'data-asset-organize-asr', label: '转写台词', icon: 'audio-lines', disabled: true },
-        { id: 'shot-vectors', attr: 'data-asset-organize-shot-vectors', label: '补跑镜头视觉向量', icon: 'scan-search', disabled: true },
+        { id: 'shot-vectors', attr: 'data-asset-organize-shot-vectors', label: '补跑视觉向量（图片+镜头）', icon: 'scan-search', disabled: true },
+        { id: 'content-labels', attr: 'data-asset-organize-content-labels', label: 'VLM 图片自动打标', icon: 'tags', disabled: !canRunShotVectorJob },
         { id: 'video-descriptions', attr: 'data-asset-organize-video-descriptions', label: '批量镜头描述与打标', icon: 'sparkles', disabled: true },
         {
           id: 'toggle-empty',
@@ -607,8 +642,9 @@ window.WorkbenchAssets = (() => {
       if (item.disabled) btn.disabled = true;
       if (item.title) btn.title = item.title;
       if (item.id === 'shot-vectors') shotVectorButton = btn;
+      if (item.id === 'content-labels') contentLabelButton = btn;
       if (item.id === 'video-descriptions') videoDescriptionButton = btn;
-      if (item.id === 'shot-vectors' && !canRunShotVectorJob) btn.title = '仅可对可管理的持久资源根补跑镜头视觉向量';
+      if (item.id === 'shot-vectors' && !canRunShotVectorJob) btn.title = '仅可对可管理的持久资源根补跑视觉向量';
       if (item.id === 'transcribe') {
         asrButton = btn;
         if (!canRunAsrJob) btn.title = '仅可对可管理的持久资源根转写台词';
@@ -658,19 +694,69 @@ window.WorkbenchAssets = (() => {
           const currentBridge = organizeBridge();
           if (typeof currentBridge?.runShotVectorJob !== 'function') return;
           closeShellOrganizeMenu();
-          showShellOrganizeToast('正在提交镜头视觉向量补跑任务');
+          showShellOrganizeToast('正在提交视觉向量补跑任务（图片+镜头）');
           try {
             const job = await currentBridge.runShotVectorJob(target.rootId, target.name);
             if (job?.status === 'succeeded') {
               const result = job.result || {};
-              showShellOrganizeToast(`补跑完成：${Number(result.assets || 0)} 项素材、${Number(result.shots || 0)} 个镜头、${Number(result.frames || 0)} 帧`);
+              showShellOrganizeToast(`补跑完成：图片 ${Number(result.images || 0)} 张、镜头 ${Number(result.shots || 0)} 个、${Number(result.frames || 0)} 帧`);
             } else if (['failed', 'cancelled', 'interrupted'].includes(job?.status)) {
-              showShellOrganizeToast('镜头视觉向量补跑失败，请查看任务状态');
+              showShellOrganizeToast('视觉向量补跑失败，请查看任务状态');
             } else {
               showShellOrganizeToast('补跑任务已提交，仍在后台运行');
             }
           } catch (_) {
-            showShellOrganizeToast('镜头视觉向量补跑启动失败');
+            showShellOrganizeToast('视觉向量补跑启动失败');
+          }
+          return;
+        }
+        if (item.id === 'content-labels') {
+          if (btn.disabled || !canRunShotVectorJob || !target.rootId) return;
+          closeShellOrganizeMenu();
+          if (btn.dataset.vlmConfigured === 'false') {
+            showShellOrganizeToast(
+              '尚未配置可用的 VLM 视觉模型，请前往「设置 → 智能检索与媒体分析」配置',
+              false,
+              { label: '前往设置', onClick: openShellSmartSearchSettings },
+            );
+            return;
+          }
+          const currentBridge = organizeBridge();
+          if (typeof currentBridge?.runContentLabelJob !== 'function') {
+            showShellOrganizeToast('素材库视图正在初始化，请稍后重试 VLM 图片自动打标');
+            return;
+          }
+          showShellOrganizeToast('正在提交 VLM 图片自动打标任务');
+          try {
+            const outcome = await currentBridge.runContentLabelJob(target.rootId, target.name, {
+              onProgress: (payload) => {
+                const progressMsg = typeof payload === 'string' ? payload : String(payload?.message || '');
+                if (progressMsg && (!payload || payload.status === 'submitting' || payload.status === 'running')) {
+                  showShellOrganizeToast(progressMsg);
+                }
+              },
+            });
+            if (outcome?.status === 'unconfigured') {
+              showShellOrganizeToast(
+                outcome.message || '尚未配置可用的 VLM 视觉模型，请前往设置配置',
+                false,
+                { label: '前往设置', onClick: openShellSmartSearchSettings },
+              );
+            } else if (outcome?.status === 'succeeded') {
+              showShellOrganizeToast(outcome.message || 'VLM 图片自动打标已完成');
+            } else if (outcome?.message) {
+              showShellOrganizeToast(outcome.message);
+            } else {
+              showShellOrganizeToast('VLM 图片自动打标任务已结束');
+            }
+          } catch (error) {
+            const msg = error?.message || 'VLM 图片自动打标任务提交失败';
+            const errCode = String(error?.code || error?.detail?.code || '').trim().toUpperCase();
+            if (errCode === 'VLM_MODEL_UNAVAILABLE' || errCode === 'VLM_PROVIDER_UNAVAILABLE') {
+              showShellOrganizeToast(msg, false, { label: '前往设置', onClick: openShellSmartSearchSettings });
+            } else {
+              showShellOrganizeToast(msg);
+            }
           }
           return;
         }
@@ -752,29 +838,47 @@ window.WorkbenchAssets = (() => {
         const ready = status?.enabled === true && status?.ready === true;
         shotVectorButton.disabled = !ready;
         shotVectorButton.title = ready
-          ? '在此资源根内异步补跑可见视频镜头的视觉向量'
-          : (status?.message || (status?.enabled === false ? '请先在设置中启用镜头视觉向量' : '本地视觉模型或索引尚未就绪'));
+          ? '在此资源根内异步补跑可见图片与视频镜头的视觉向量'
+          : (status?.message || (status?.enabled === false ? '请先在设置中启用视觉语义检索' : '本地视觉模型或索引尚未就绪'));
       }).catch(() => {
         if (shotVectorButton.isConnected) shotVectorButton.title = '无法读取本地视觉模型状态';
       });
     }
-    if (videoDescriptionButton && canRunShotVectorJob && typeof fetch === 'function') {
+    if ((videoDescriptionButton || contentLabelButton) && canRunShotVectorJob && typeof fetch === 'function') {
       fetch('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}})
         .then(response => response.json().then(body => ({response, body})))
         .then(({response, body}) => {
-          if (!videoDescriptionButton.isConnected) return;
-          videoDescriptionButton.disabled = !response.ok || body?.configured !== true;
-          videoDescriptionButton.title = videoDescriptionButton.disabled
-            ? (body?.detail?.message || '请先在智能检索与媒体分析中选择可用的视觉模型')
-            : '对该资源根内当前可见的视频镜头批量生成摘要与标签';
+          const configured = response.ok && body?.configured === true;
+          const fallbackTip = body?.detail?.message || '请先在智能检索与媒体分析中选择可用的视觉模型';
+          if (videoDescriptionButton && videoDescriptionButton.isConnected) {
+            videoDescriptionButton.disabled = !configured;
+            videoDescriptionButton.title = configured
+              ? '对该资源根内当前可见的视频镜头批量生成摘要与标签'
+              : fallbackTip;
+          }
+          if (contentLabelButton && contentLabelButton.isConnected) {
+            contentLabelButton.disabled = false;
+            contentLabelButton.dataset.vlmConfigured = configured ? 'true' : 'false';
+            contentLabelButton.title = configured
+              ? '使用已配置的 VLM 视觉模型为该资源根内的图片/视频批量生成中文内容标签'
+              : fallbackTip;
+          }
         })
         .catch(() => {
-          if (videoDescriptionButton.isConnected) videoDescriptionButton.title = '无法读取 VLM 设置';
+          if (videoDescriptionButton && videoDescriptionButton.isConnected) videoDescriptionButton.title = '无法读取 VLM 设置';
+          if (contentLabelButton && contentLabelButton.isConnected) contentLabelButton.title = '无法读取 VLM 设置';
         });
-    } else if (videoDescriptionButton) {
-      videoDescriptionButton.title = canRunShotVectorJob
-        ? '无法读取 VLM 设置'
-        : '仅可对可管理的持久资源根批量补跑';
+    } else {
+      if (videoDescriptionButton) {
+        videoDescriptionButton.title = canRunShotVectorJob
+          ? '无法读取 VLM 设置'
+          : '仅可对可管理的持久资源根批量补跑';
+      }
+      if (contentLabelButton) {
+        contentLabelButton.title = canRunShotVectorJob
+          ? '无法读取 VLM 设置'
+          : '仅可对可管理的持久资源根运行 VLM 自动打标';
+      }
     }
 
     menu.style.left = `${Math.max(8, Math.min(clientX, window.innerWidth - 230))}px`;
