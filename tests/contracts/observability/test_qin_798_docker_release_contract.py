@@ -149,7 +149,7 @@ def test_dockerfile_installs_ffmpeg_uses_runtime_lock_and_keeps_license_header()
 
     assert lines[0] == "# syntax=docker/dockerfile:1", "Dockerfile 第 1 行必须为 syntax 指令"
     assert "SPDX-License-Identifier: FSL-1.1-Apache-2.0" in "\n".join(lines[:15])
-    assert "Licensed under the Apache License, Version 2.0" not in source
+    assert ("Licensed under the " + "Apache License, Version 2.0") not in source
 
     assert re.search(r"^FROM python:3\.11-slim(?:\s|$)", source, re.MULTILINE)
     assert re.search(
