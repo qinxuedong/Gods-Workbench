@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from gw.core import audit as audit_log
-from gw.core import local_accounts, session, trusted_local
+from gw.core import local_accounts, session, setup_bootstrap, trusted_local
 from gw.core.config import AUTH_MODE_LOCAL_ACCOUNT, load_runtime_auth_config
 from gw.core.errors import CleanroomException
 
@@ -33,6 +33,11 @@ class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     username: str = Field(min_length=3, max_length=64)
     password: SecretStr
+
+
+class SetupCredentials(Credentials):
+    model_config = ConfigDict(extra="forbid")
+    bootstrap_code: SecretStr | None = None
 
 
 class RecoveryReset(BaseModel):
@@ -104,9 +109,24 @@ def _session_response(
 
 
 @router.post("/setup", status_code=201)
-def setup(payload: Credentials, request: Request):
+def setup(payload: SetupCredentials, request: Request):
     require_local_mode()
-    # 首次管理员只能由本机设置，且拒绝 DNS 重绑定到非回环主机名。
+    raw_code = (
+        payload.bootstrap_code.get_secret_value().strip()
+        if payload.bootstrap_code is not None
+        else ""
+    )
+    if raw_code:
+        principal, token, recovery_codes = (
+            setup_bootstrap.create_first_admin_with_bootstrap(
+                payload.username,
+                payload.password.get_secret_value(),
+                raw_code,
+                request.client.host if request.client else "unknown",
+            )
+        )
+        return _session_response(request, principal, token, 201, recovery_codes)
+    # 未携带一次性引导码时，首次管理员只能由本机回环设置，拒绝 DNS 重绑定。
     if (
         not request.client
         or not _loopback(request.client.host)
@@ -115,7 +135,7 @@ def setup(payload: Credentials, request: Request):
         raise CleanroomException(
             403,
             "LOCAL_SETUP_ONLY",
-            "首次管理员只能在本机 localhost 或 127.0.0.1 页面创建",
+            "首次管理员只能在本机 localhost/127.0.0.1 页面创建，或输入服务端控制台输出的一次性引导码",
         )
     principal, token = local_accounts.create_first_admin(
         payload.username, payload.password.get_secret_value()

@@ -1,112 +1,118 @@
-# 通用 NAS Docker 部署
+# 通用 NAS Docker 部署指南
 
-本指南适用于运行 Docker Engine 和 Docker Compose V2 的 NAS。飞牛、群晖、QNAP、TrueNAS SCALE、Unraid 等系统的目录布局、账户管理和 Compose 图形界面各不相同；本指南使用通用 Compose 配置，不假设固定盘符、共享目录或 UID/GID。
+本指南面向 **飞牛 fnOS / 群晖 Container Manager / 绿联 / 极空间 / Unraid / 1Panel** 及任意支持 Docker Compose V2 的 Linux NAS。
 
-当前部署方式从仓库源码构建。官方预构建镜像尚未发布；镜像发布作为独立阶段，计划跟随正式版本发布，不在每次 PR 合并后推送。
+- **推荐路径（零门槛，无需 `git clone` 或本地构建）**：直接使用单文件 [`compose.nas.release.yml`](compose.nas.release.yml)，拉取官方预构建镜像 `ghcr.io/qinxuedong/gods-workbench`，挂载单个 `/data` 持久化卷，通过容器日志中的**一次性初始化引导码**在网页完成首次管理员创建。
+- **开发/自定义源码构建与老用户三卷升级**：完整保留旧版 [`docker-compose.nas.yml`](docker-compose.nas.yml) 三卷布局，升级路径零破坏。
 
-主应用只使用 `docker-compose.nas.yml`。`docker-compose.system1.yml` 是单独的可选 CPU 推理服务，不是启动主应用的前置条件；主应用默认使用宿主端口 2077，System1 默认使用 2078，修改端口时确保两者不冲突。
+## 一、推荐：官方镜像单文件 Compose 快速部署
 
-## 准备环境
+### 1. 准备单持久化目录与 `.env`
 
-1. 在 NAS 上安装 Docker Engine 与 Compose V2，并确认处理器架构和锁定依赖兼容。
-2. 将完整仓库放在 NAS 持久化目录中。Compose 构建上下文依赖仓库根目录，单独复制 YAML 文件无法构建。
-3. 在 NAS 上为应用创建三个独立持久化目录：数据、认证和视频。选择能供 Docker Engine 访问的绝对路径。
-4. 选择运行容器的 NAS 用户，以该用户登录 NAS 终端并执行 `id` 获取数字 UID/GID。不要默认照抄示例值。
+在 NAS 上创建一个空目录（示例：`<NAS持久化目录>`）并确保目录属主与你选定的非 root `GW_UID:GW_GID`（可在 NAS 终端执行 `id` 查看）一致：
 
-复制配置模板并编辑：
+```sh
+mkdir -p "<NAS持久化目录>"
+chown 1000:1000 "<NAS持久化目录>"
+chmod 700 "<NAS持久化目录>"
+```
+
+下载 `compose.nas.release.yml` 与 `.env.example`（重命名为 `.env`）到同一目录，修改 `.env` 中的 3 个必填项：
+
+- `GW_DATA_ROOT=<NAS持久化目录>`（容器自动在内部创建 `data/`、`auth/auth.sqlite3`、`video/`）
+- `GW_ALLOWED_HOSTS=<浏览器访问的NAS_IP或域名>`
+- `GW_UID` / `GW_GID`（与上面目录属主一致）
+
+> **可选双层存储挂载**：如需接入公共素材库或独立项目工作区，可在 `compose.nas.release.yml` 中取消 `/media` 与 `/projects` 注释并填写宿主机绝对路径；启动后在工作台「设置 -> 目录权限」中添加 `/media` 即可。
+
+### 2. 启动并获取一次性初始化引导码（免 SSH 建号）
+
+```sh
+docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml up -d
+docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml logs --tail=80 app
+```
+
+当认证库为空（首次冷启动）时，容器控制台日志会输出一次带框线的引导码（默认约 30 分钟内有效、用后即废，绝不出现在未鉴权 API 中）：
+
+```text
+============================================================
+  [首次初始化引导码]（仅显示一次，约 30 分钟内有效，用后即废）
+  GWS-xxxxxxxxxxxxxxxxxxxxxxxx
+  请在浏览器打开工作台，输入此引导码创建首位管理员。
+============================================================
+```
+
+随后在局域网浏览器打开 `http://<NAS地址>:<GW_HOST_PORT>`，在「首次设置 · 创建管理员」弹窗中输入账号、密码与日志里的引导码即可完成建号并获取一次性恢复码。已有管理员后，再次重启容器不会再打印引导码，首次建号接口自动关闭（返回 `409`）。
+
+> **等价命令行入口**：习惯终端操作的用户仍可执行：
+> ```sh
+> docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml exec -it app python -m gw.core.local_accounts_cli setup-admin
+> ```
+
+## 二、`GW_ALLOWED_HOSTS` 避坑指引
+
+服务默认开启主机头白名单校验，填写错误会导致页面返回 `Invalid host header`：
+
+1. **只写主机名或 IP，不要带协议和端口**：
+   - 正确：`GW_ALLOWED_HOSTS=192.0.2.10` 或 `GW_ALLOWED_HOSTS=nas.example.invalid,192.0.2.10`
+   - 错误：`http://192.0.2.10:2077`、`192.0.2.10:2077`、`192.0.2.0/24`
+2. **必须与浏览器地址栏完全一致**：通过反代域名访问时，须将域名加入 `GW_ALLOWED_HOSTS`（英文逗号分隔）。
+3. 建议在路由器中为 NAS 绑定静态 DHCP，避免 IP 变动触发主机头拦截。
+
+## 三、常见 NAS 面板复制即用要点
+
+以下面板均无需克隆代码仓库，直接新建 Compose 项目并粘贴 `compose.nas.release.yml` 内容（将变量替换为面板环境变量或直接填入真实值）即可：
+
+| NAS / 面板 | 关键操作步骤 | 查看引导码方式 |
+|---|---|---|
+| **飞牛 fnOS** | Docker -> Compose -> 新增项目 -> 粘贴 `compose.nas.release.yml` 并在「环境变量」填入 `GW_DATA_ROOT`、`GW_ALLOWED_HOSTS`、`GW_UID`/`GW_GID` | 容器列表 -> `gods-workbench` -> 日志 |
+| **群晖 Container Manager** | 项目 -> 新增 -> 设置路径 -> 来源选「创建 docker-compose.yml」粘贴内容；确保共享文件夹已赋予对应 UID/GID 读写权限 | 容器 -> `gods-workbench` -> 日志 |
+| **绿联 UGOS Pro** | Docker -> 项目 -> 创建 -> 填入 Compose 与 `.env`；宿主机路径选择「共享文件夹绝对路径」 | 容器 -> 详情 -> 日志 |
+| **Unraid** | 安装 Compose Manager 插件新建 Stack，或手动 Add Container：镜像 `ghcr.io/qinxuedong/gods-workbench:latest`，路径 `/data`、端口 `2077`、变量 `GW_RUNTIME_MODE=prod`、`GW_PROD_ROOT=/data`、`GW_AUTH_MODE=local_account`、`GW_TRUSTED_LOCAL=0`、`GW_ALLOWED_HOSTS=<NAS_IP>` | Docker 页点击容器图标 -> Logs |
+| **1Panel** | 容器 -> 编排 -> 创建编排 -> 粘贴 `compose.nas.release.yml` 并配置环境变量，目录权限设为 `1000:1000` | 容器 -> `gods-workbench` -> 日志 |
+
+## 四、GHCR 拉取慢时的离线 `.tar.gz` 导入
+
+若 NAS 所在网络访问 `ghcr.io` 较慢，可从 GitHub Releases 下载对应架构（`amd64` / `arm64`）的离线镜像归档包，上传到 NAS 后导入：
+
+```sh
+docker load -i gods-workbench-<version>-linux-amd64.tar.gz
+```
+
+导入后确认镜像标签与 `.env` 中的 `GW_IMAGE_TAG` 一致，再执行 `docker compose ... up -d --no-build` 即可直接启动。
+
+## 五、升级与回滚
+
+升级前请先备份 `GW_DATA_ROOT`（或利用 NAS 文件系统快照）：
+
+```sh
+# 1. 拉取目标版本（建议在 .env 中固定 GW_IMAGE_TAG=vX.Y.Z）
+docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml pull
+# 2. 重建容器（切勿使用 down -v）
+docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml up -d --force-recreate
+# 3. 核验健康状态
+docker compose -p gods-workbench --env-file .env -f compose.nas.release.yml ps
+```
+
+**回滚**：将 `.env` 中的 `GW_IMAGE_TAG` 改回旧版本号并执行 `up -d --force-recreate`；仅在明确需要恢复旧数据时再从备份还原 `GW_DATA_ROOT`。
+
+## 六、开发/源码构建与旧三卷兼容（`docker-compose.nas.yml`）
+
+已按旧版三卷（`GW_DATA_DIR` / `GW_AUTH_DIR` / `GW_VIDEO_DIR`）部署的老用户无需迁移，可继续在仓库根目录执行：
 
 ```sh
 cp deploy/docker/.env.example deploy/docker/.env
-```
-
-在 `deploy/docker/.env` 中设置 NAS 用户的 `GW_UID`、`GW_GID`、三个数据目录的绝对路径、访问端口，以及浏览器访问 NAS 时使用的 IP 或 DNS 主机名。`GW_ALLOWED_HOSTS` 只填写主机名或 IP，不带 `http://`、端口或网段；多个地址用逗号分隔。建议在路由器中为 NAS 保留 DHCP 地址，或使用固定的局域网 DNS 名称。后续通过 `.env` 配置，不要直接修改 Compose 或 Dockerfile。
-
-### 检查目录权限
-
-三个目录必须允许上面配置的 UID/GID 读写。可在 NAS 文件管理界面设置目录属主和权限，或在 NAS 管理员终端操作。对**新建且为空**的目录，可使用：
-
-```sh
-set -a
-. deploy/docker/.env
-set +a
-mkdir -p "$GW_DATA_DIR" "$GW_AUTH_DIR" "$GW_VIDEO_DIR"
-chown "$GW_UID:$GW_GID" "$GW_DATA_DIR" "$GW_AUTH_DIR" "$GW_VIDEO_DIR"
-chmod 700 "$GW_DATA_DIR" "$GW_AUTH_DIR" "$GW_VIDEO_DIR"
-```
-
-已有数据目录先检查属主、权限和备份，再按 NAS 管理方式修正；如果目录内旧文件属于其他 UID/GID，只对这三个应用目录及其内容修正，不要对整个共享盘盲目递归改属主或权限。
-
-## 校验并启动
-
-从仓库根目录运行。`-p` 指定 Compose 项目名 `gods-workbench`；服务名是 `app`，Docker 自动生成的容器名为 `gods-workbench-app-1`。`gods-workbench:local` 是 NAS 本地构建标签，不是可拉取的官方镜像：
-
-```sh
 docker compose -p gods-workbench --env-file deploy/docker/.env -f deploy/docker/docker-compose.nas.yml config --quiet
 docker compose -p gods-workbench --env-file deploy/docker/.env -f deploy/docker/docker-compose.nas.yml up -d --build
 ```
 
-如果 NAS 厂商的 Compose 管理界面支持从完整仓库目录导入项目，可选择 `deploy/docker/docker-compose.nas.yml`，并将项目名设为 `gods-workbench`、导入相同的 `.env` 变量。若界面不能访问仓库根目录的构建上下文，改用 NAS 的 Compose V2 命令行。
+已有三卷数据目录的属主、权限与升级命令保持不变；也可在备份后将原 `data/`、`auth/`、`video/` 三个目录并入同一父目录作为新 `GW_DATA_ROOT` 平滑切换至单文件 `compose.nas.release.yml`。
 
-容器以配置的非 root UID/GID 运行；镜像中的应用文件提供读取与目录遍历权限，持久化目录仍由 NAS 用户控制。
+## 七、可选：部署 System1 决策适配器
 
-## 创建管理员并登录
-
-服务健康后，在 NAS 终端或容器控制台执行：
+System1 是独立的可选 HTTP 适配器，不替代主应用，也不是启动主应用的前置条件。容器内监听 2077，宿主默认映射到 2078；完整配置与排错见 [System1 与 Kev 多规格部署指南](SYSTEM1.md)：
 
 ```sh
-docker compose -p gods-workbench --env-file deploy/docker/.env -f deploy/docker/docker-compose.nas.yml exec -it app python -m gw.core.local_accounts_cli setup-admin
-```
-
-按提示输入账号和密码。命令仅能创建首位本地管理员；已有管理员时会拒绝重复创建。成功后立即保存终端显示的一次性恢复码，不要将恢复码贴到工单或聊天中。然后在局域网浏览器访问 `http://<NAS主机名或IP>:<NAS端口>` 并登录。
-
-首次管理员初始化保留本机限制，不会因为开启局域网访问而放宽。`GW_ALLOWED_HOSTS` 校验的是用户访问时所用的 NAS 地址；局域网客户端都访问同一个 NAS 地址即可。`local_account` 仍要求使用账户登录。
-
-## 检查状态与日志
-
-```sh
-docker compose -p gods-workbench --env-file deploy/docker/.env -f deploy/docker/docker-compose.nas.yml ps
-docker compose -p gods-workbench --env-file deploy/docker/.env -f deploy/docker/docker-compose.nas.yml logs --tail=100 app
-```
-
-健康检查状态为 `healthy` 后，可从 NAS 本机访问 `http://127.0.0.1:<NAS端口>/healthz`。如果配置了自定义端口，请使用 `.env` 中的 `GW_HOST_PORT`。
-
-常见问题：
-
-- `permission denied`：核对容器 UID/GID 与三个 NAS 目录的权限；不要通过改成 root 来绕过。
-- `Invalid host header`：`GW_ALLOWED_HOSTS` 必须包含浏览器 URL 中实际使用的 NAS 主机名或 IP，且不能包含协议和端口。
-- 管理员创建返回 `LOCAL_SETUP_ONLY`：确认执行的是上面的容器控制台命令，不要从 LAN 首次设置页面创建。
-- 容器重启：先看 `logs` 输出；修改 Compose 或 `.env` 后执行 `up -d --force-recreate`。
-
-## 备份与升级
-
-升级前备份 `.env` 指向的三个宿主目录，或使用 NAS 自带的快照/备份功能。更新仓库代码到目标版本后，在仓库根目录执行：
-
-```sh
-git pull --ff-only
-docker compose -p gods-workbench --env-file deploy/docker/.env -f deploy/docker/docker-compose.nas.yml build --pull app
-docker compose -p gods-workbench --env-file deploy/docker/.env -f deploy/docker/docker-compose.nas.yml up -d --force-recreate app
-docker compose -p gods-workbench --env-file deploy/docker/.env -f deploy/docker/docker-compose.nas.yml ps
-```
-
-当前没有可供 `docker compose pull` 使用的官方应用镜像。后续正式版本镜像发布后，将按版本标签提供拉取与回滚流程。不要使用 `docker compose down -v`；它可能删除容器管理的数据卷。回滚源码构建可恢复到先前代码版本并重新构建；只有确认需要时才从备份恢复数据。
-
-## 可选：部署 System1 决策适配器
-
-System1 是独立的可选 HTTP 适配器，不替代主应用，也不是启动主应用的前置条件。容器内监听 2077，宿主默认映射到 2078；Kev 推理服务和模型文件单独部署在 NAS 或另一台有 GPU 的主机上。Compose 仅构建适配器，不下载或加载 Kev 模型。完整的模型选择、下载、服务启动、API 调用和排错步骤见[System1 与 Kev 多规格部署指南](SYSTEM1.md)。
-
-从仓库根目录复制并编辑配置模板：
-
-~~~sh
 cp deploy/docker/.env.system1.example deploy/docker/.env.system1
-~~~
-
-将 `KEV_ENDPOINT` 设置为 **System1 容器内可访问**的 Kev `/v1/systemone` 地址；将 `GW_ALLOWED_HOSTS` 设置为客户端访问 System1 时使用的 NAS IP/DNS 主机名（不带协议和端口）。`SYSTEM1_PORT` 默认是 2078，可改为未占用的宿主端口。
-
-~~~sh
-docker compose -p gods-workbench-system1 --env-file deploy/docker/.env.system1 -f deploy/docker/docker-compose.system1.yml config --quiet
 docker compose -p gods-workbench-system1 --env-file deploy/docker/.env.system1 -f deploy/docker/docker-compose.system1.yml up -d --build
-docker compose -p gods-workbench-system1 --env-file deploy/docker/.env.system1 -f deploy/docker/docker-compose.system1.yml ps
-docker compose -p gods-workbench-system1 --env-file deploy/docker/.env.system1 -f deploy/docker/docker-compose.system1.yml logs --tail=100 system1
-~~~
-
-容器健康检查只验证 System1 进程；Kev 服务可达性要另用 `GET /v1/models` 或决策请求验证。停止服务但保留数据卷时执行 `docker compose ... down`，不要加 `-v`。主应用仍使用 `docker-compose.nas.yml` 和宿主默认端口 2077。
+```

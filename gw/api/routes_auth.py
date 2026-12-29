@@ -239,14 +239,20 @@ def auth_status(request: Request):
     gw_session = session_store.cookie_value(request.cookies, "session")
     runtime = load_runtime_auth_config()
     if runtime.mode == AUTH_MODE_LOCAL_ACCOUNT:
+        from gw.core import setup_bootstrap
+
         principal = local_accounts.get_session(gw_session)
+        needs_setup = local_accounts.setup_required()
         return JSONResponse(
             {
                 "auth_mode": runtime.mode,
                 "oidc_ready": False,
                 "authenticated": principal is not None,
                 "principal": principal,
-                "setup_required": local_accounts.setup_required(),
+                "setup_required": needs_setup,
+                "setup_bootstrap_available": (
+                    setup_bootstrap.has_active_bootstrap_token() if needs_setup else False
+                ),
                 "login_available": True,
                 "logout_available": principal is not None,
                 "reason": "",

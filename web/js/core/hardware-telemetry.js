@@ -868,6 +868,7 @@
       principal: null,
       login_available: false,
       setup_required: false,
+      setup_bootstrap_available: false,
       logout_available: false,
       reason: '',
       loaded: false,
@@ -910,6 +911,7 @@
           this.authState.principal = authenticated ? (data.principal || null) : null;
           this.authState.login_available = Boolean(data.login_available);
           this.authState.setup_required = Boolean(data.setup_required);
+          this.authState.setup_bootstrap_available = Boolean(data.setup_bootstrap_available);
           this.authState.logout_available = Boolean(data.logout_available);
           this.authState.reason = String(data.reason || '');
           this.authState.degradation = 'ok';
@@ -992,6 +994,8 @@
       this.authState.principal = null;
       this.authState.authenticated = false;
       this.authState.login_available = false;
+      this.authState.setup_required = false;
+      this.authState.setup_bootstrap_available = false;
       this.authState.logout_available = false;
       this.authState.oidc_ready = false;
       this.authState.degradation = kind === 'service_unavailable' ? 'unavailable' : 'not_integrated';
@@ -1392,27 +1396,34 @@
         </div>`;
     },
 
-    // 本地数据库账户与外部 IdP 表单分离；密码不写入浏览器持久存储。
+    loadLocalSetupModal: function() {
+      if (window.GWLocalSetupModal) return Promise.resolve(window.GWLocalSetupModal);
+      if (this._localSetupModalPromise) return this._localSetupModalPromise;
+      if (typeof document === 'undefined' || !document.head || typeof document.createElement !== 'function') return Promise.resolve(null);
+      this._localSetupModalPromise = new Promise(resolve => {
+        const done = () => resolve(window.GWLocalSetupModal || null);
+        const existing = document.querySelector?.('script[data-gw-local-setup-modal]');
+        if (existing) { existing.addEventListener('load', done, { once: true }); existing.addEventListener('error', () => resolve(null), { once: true }); return; }
+        const script = document.createElement('script');
+        script.src = '/static/js/core/local-setup-modal.js'; script.async = true; script.dataset.gwLocalSetupModal = '1';
+        script.onload = done; script.onerror = () => resolve(null); document.head.appendChild(script);
+      });
+      return this._localSetupModalPromise;
+    },
+
+    // 本地账户弹窗：优先委托按需模块，未就绪时同步最小降级渲染保障首帧与单文件测试零回归。
     renderLocalAccountForm: function(dialog) {
-      const setup = this.authState.setup_required;
-      const trustedNotice = this.renderTrustedLocalNotice();
-      dialog.innerHTML = `
-        <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
-          <h3 class="gw-type-section font-bold text-slate-100">${setup ? '首次设置 · 创建管理员' : '本地账户登录'}</h3>
-          <button type="button" aria-label="关闭登录" class="hw-btn text-slate-400" onclick="HardwareDeck.closeModal('accountModal')">关闭</button>
-        </div>
-        ${trustedNotice}
-        <p class="mb-3 gw-type-body-sm text-slate-400">${setup ? '请设置你自己的管理员账户。没有默认密码；账户保存在本机数据库，重启后仍然有效。' : '使用本机数据库中的账号密码登录，无需外部认证服务。'}</p>
-        <form id="localAccountForm" class="space-y-3" onsubmit="HardwareDeck.handleLocalAccountSubmit(event)">
-          <label class="block gw-type-body-md text-slate-300" for="localUsername">账号</label>
-          <input id="localUsername" name="username" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="username" required minlength="3" maxlength="64" pattern="[A-Za-z0-9_.\\-]{3,64}" placeholder="${setup ? '3–64位字母、数字、点、短横线或下划线' : '请输入账号'}">
-          <label class="block gw-type-body-md text-slate-300" for="localPassword">密码</label>
-          <input id="localPassword" name="password" type="password" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="8" maxlength="128" ${setup ? 'pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,128}"' : ''} placeholder="${setup ? '至少8位，包含字母和数字' : '请输入密码'}">
-          ${setup ? '<label class="block gw-type-body-md text-slate-300" for="localPasswordConfirm">确认密码</label><input id="localPasswordConfirm" type="password" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="new-password" required minlength="8" maxlength="128">' : ''}
-          <p id="localLoginError" role="alert" class="gw-type-body-sm text-red-300 hidden"></p>
-          <button id="localLoginSubmit" type="submit" class="hw-btn hw-btn-gold w-full">${setup ? '创建管理员并登录' : '登录'}</button>
-        </form>
-        ${setup ? '' : '<button id="showLocalRecoveryReset" type="button" class="mt-3 gw-type-body-sm text-[#dfc384] hover:underline" onclick="HardwareDeck.showLocalRecoveryReset()">用恢复码重置密码</button>'}`;
+      if (window.GWLocalSetupModal) { window.GWLocalSetupModal.render(this, dialog); return; }
+      const setup = Boolean(this.authState.setup_required);
+      const host = String(window.location?.hostname || 'localhost').toLowerCase();
+      const showCode = setup && (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(host) || this.authState.setup_bootstrap_available);
+      dialog.innerHTML = `<div class="flex items-center justify-between pb-3 mb-3 border-b border-white/10"><h3 class="gw-type-section font-bold text-slate-100">${setup ? '首次设置 · 创建管理员' : '本地账户登录'}</h3><button type="button" aria-label="关闭登录" class="hw-btn text-slate-400" onclick="HardwareDeck.closeModal('accountModal')">关闭</button></div>${this.renderTrustedLocalNotice()}<form id="localAccountForm" class="space-y-3" onsubmit="HardwareDeck.handleLocalAccountSubmit(event)"><label class="block gw-type-body-md text-slate-300" for="localUsername">账号</label><input id="localUsername" name="username" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="username" required minlength="3" maxlength="64" placeholder="${setup ? '3–64位字母、数字、点、短横线或下划线' : '请输入账号'}"><label class="block gw-type-body-md text-slate-300" for="localPassword">密码</label><input id="localPassword" name="password" type="password" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="${setup ? 'new-password' : 'current-password'}" required minlength="8" maxlength="128" placeholder="${setup ? '至少8位，包含字母和数字' : '请输入密码'}">${setup ? '<label class="block gw-type-body-md text-slate-300" for="localPasswordConfirm">确认密码</label><input id="localPasswordConfirm" type="password" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 text-slate-100" autocomplete="new-password" required minlength="8" maxlength="128">' : ''}${showCode ? '<label class="block gw-type-body-md text-slate-300" for="localBootstrapCode">初始化引导码</label><input id="localBootstrapCode" name="bootstrap_code" type="text" class="w-full bg-black/40 border border-white/20 rounded-lg p-2 font-mono text-slate-100" autocomplete="off" spellcheck="false" maxlength="128">' : ''}<p id="localLoginError" role="alert" class="gw-type-body-sm text-red-300 hidden"></p><button id="localLoginSubmit" type="submit" class="hw-btn hw-btn-gold w-full">${setup ? '创建管理员并登录' : '登录'}</button></form>${setup ? '' : '<button id="showLocalRecoveryReset" type="button" class="mt-3 gw-type-body-sm text-[#dfc384] hover:underline" onclick="HardwareDeck.showLocalRecoveryReset()">用恢复码重置密码</button>'}`;
+      this.loadLocalSetupModal().then(mod => {
+        if (!mod || !document.getElementById('accountModal')?.classList.contains('open')) return;
+        const active = document.getElementById('localAccountForm');
+        if (active && (active.querySelector('#localUsername')?.value || active.querySelector('#localBootstrapCode')?.value)) return;
+        if (!this.authState.authenticated && this.authState.auth_mode === 'local_account') mod.render(this, dialog);
+      });
     },
 
     requestLocalAccount: function(method, path, payload) {
@@ -1482,43 +1493,29 @@
     },
 
     handleLocalAccountSubmit: async function(event) {
+      const mod = window.GWLocalSetupModal || await this.loadLocalSetupModal();
+      if (mod) return mod.submit(this, event);
       event.preventDefault();
-      const form = event.target;
-      const button = form.querySelector('#localLoginSubmit');
-      const error = form.querySelector('#localLoginError');
-      const password = form.querySelector('#localPassword').value;
-      const confirmation = form.querySelector('#localPasswordConfirm');
+      const form = event.target, button = form.querySelector('#localLoginSubmit'), error = form.querySelector('#localLoginError');
+      const secret = form.querySelector('#localPassword').value, confirmEl = form.querySelector('#localPasswordConfirm');
       error.classList.add('hidden');
-      if (confirmation && confirmation.value !== password) {
-        error.textContent = '两次输入的密码不一致。';
-        error.classList.remove('hidden');
-        return;
-      }
-      button.disabled = true;
-      button.setAttribute('aria-busy', 'true');
+      if (confirmEl && confirmEl.value !== secret) { error.textContent = '两次输入的密码不一致。'; error.classList.remove('hidden'); return; }
+      button.disabled = true; button.setAttribute('aria-busy', 'true');
       try {
-        const setup = this.authState.setup_required;
-        const payload = {username: form.querySelector('#localUsername').value.trim(), password};
-        const response = await this.requestLocalAccount(
-          setup ? 'setupLocalAccount' : 'loginLocalAccount',
-          setup ? '/api/asset-auth/local/setup' : '/api/asset-auth/local/login',
-          payload
-        );
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.detail?.message || '登录失败，请稍后重试。');
-        form.reset();
-        if (Array.isArray(data.recovery_codes) && data.recovery_codes.length) {
-          this.renderLocalRecoveryCodes(data.recovery_codes);
-          return;
+        const setup = Boolean(this.authState.setup_required);
+        const payload = { username: form.querySelector('#localUsername').value.trim(), password: secret };
+        const code = form.querySelector('#localBootstrapCode')?.value?.trim();
+        if (setup && code) payload.bootstrap_code = code;
+        const res = await this.requestLocalAccount(setup ? 'setupLocalAccount' : 'loginLocalAccount', setup ? '/api/asset-auth/local/setup' : '/api/asset-auth/local/login', payload);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (setup && (res.status === 409 || data.detail?.code === 'LOCAL_ACCOUNT_EXISTS')) { this.authState.setup_required = false; this.authState.setup_bootstrap_available = false; await this.syncAuth({ quiet: true }).catch(() => {}); this.renderAccountModalContent(); return; }
+          throw new Error(data.detail?.message || '登录失败，请稍后重试。');
         }
-        // 各业务页重新读取真实会话和权限，避免保留登录前的只读状态。
+        form.reset();
+        if (Array.isArray(data.recovery_codes) && data.recovery_codes.length) { this.renderLocalRecoveryCodes(data.recovery_codes); return; }
         window.location.reload();
-      } catch (failure) {
-        error.textContent = failure.message || '无法连接本地登录服务。';
-        error.classList.remove('hidden');
-        button.disabled = false;
-        button.setAttribute('aria-busy', 'false');
-      }
+      } catch (failure) { error.textContent = failure.message || '无法连接本地登录服务。'; error.classList.remove('hidden'); button.disabled = false; button.setAttribute('aria-busy', 'false'); }
     },
 
     showLocalRecoveryReset: function() {

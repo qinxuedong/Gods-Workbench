@@ -48,6 +48,7 @@ from gw.core.runtime_paths import (
     LOCAL_AUTH_DB_ENV,
     MODE_TEST,
     RUNTIME_MODE_ENV,
+    RUNTIME_PATH_ENV_NAMES,
     RuntimePathError,
     RuntimePaths,
     VIDEO_DATA_DIR_ENV,
@@ -90,14 +91,7 @@ def _allowed_roots_state() -> dict[str, Any]:
     """读取允许根快照；损坏时失败关闭，避免在后续保存中覆盖坏文件。"""
     global _ALLOWED_ROOTS_STATE_CACHE, _ALLOWED_ROOTS_STATE_PATH_CACHE
     runtime_path_configuration = tuple(
-        (name, os.environ.get(name))
-        for name in (
-            RUNTIME_MODE_ENV,
-            DATA_DIR_ENV,
-            LOCAL_AUTH_DB_ENV,
-            VIDEO_DATA_DIR_ENV,
-            "LOCALAPPDATA",
-        )
+        (name, os.environ.get(name)) for name in RUNTIME_PATH_ENV_NAMES
     )
     with _ALLOWED_ROOTS_STATE_CACHE_LOCK:
         cached_path = _ALLOWED_ROOTS_STATE_PATH_CACHE

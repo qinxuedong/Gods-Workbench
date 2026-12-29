@@ -223,6 +223,7 @@ tests/frontend/qin-793-detail-metadata-and-video-fallback.test.mjs
 tests/frontend/qin-794-detail-preview-mode-and-fullscreen-keys.test.mjs
 tests/frontend/qin-795-canvas-assets-view-preview.test.mjs
 tests/frontend/qin-796-preview-retry-and-noise.test.mjs
+tests/frontend/qin-799-local-setup-bootstrap.test.mjs
 tests/frontend/qin-801-storyboard-card-borders.test.mjs
 tests/frontend/qin-802-login-modal-copy.test.mjs
 tests/frontend/qin-803-light-theme-flash-and-body-styles.test.mjs

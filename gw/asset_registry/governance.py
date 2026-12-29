@@ -1129,14 +1129,7 @@ def _cached_suggestions(visibility_key: Optional[str]) -> Tuple[tuple, Dict[str,
     """返回内部只读结果；调用方不得修改缓存对象。"""
     raw = repo.readonly_registry_snapshot()
     runtime_identity = "\0".join(
-        os.environ.get(name, "")
-        for name in (
-            storage.RUNTIME_MODE_ENV,
-            storage.DATA_DIR_ENV,
-            storage.LOCAL_AUTH_DB_ENV,
-            storage.VIDEO_DATA_DIR_ENV,
-            "LOCALAPPDATA",
-        )
+        os.environ.get(name, "") for name in storage.RUNTIME_PATH_ENV_NAMES
     )
     runtime_scope = hashlib.sha256(runtime_identity.encode("utf-8")).hexdigest()[:24]
     key = (
