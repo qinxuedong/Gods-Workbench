@@ -1,0 +1,360 @@
+# Copyright 2026 qinxuedong (Gods-Workbench Authors)
+# SPDX-License-Identifier: FSL-1.1-Apache-2.0
+#
+# Licensed under the Functional Source License, Version 1.1, Apache 2.0
+# Future License (the "License"); you may not use this file except in
+# compliance with the License. You may obtain a copy of the License at
+#     https://fsl.software/
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Release Docker Image (GHCR)
+
+# QIN-798：仅在正式 GitHub Release 发布或手动触发时构建并推送 GHCR 生产镜像；
+# 严禁在普通 PR 或 master 分支日常推送时触发镜像推送。
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 要构建的产品版本（如 0.2.0 或 0.2.0-rc.1；留空时读取 gw/__init__.py）
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: 仅本地构建并执行容器冒烟验证，不推送至 GHCR（默认 true 防误推）
+        required: false
+        default: true
+        type: boolean
+      push_latest:
+        description: 推送稳定版本时同步更新 :latest 标签（预发布版本强制禁用）
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-docker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-docker:
+    name: Build, smoke-test and publish GHCR image (linux/amd64)
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_NAME: ghcr.io/qinxuedong/gods-workbench
+      PLATFORMS: linux/amd64
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 校验发布版本与标签策略
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_PUSH_LATEST: ${{ inputs.push_latest }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import sys
+
+          init_text = pathlib.Path("gw/__init__.py").read_text(encoding="utf-8")
+          m_core = re.search(r'__version__\s*=\s*"([^"]+)"', init_text)
+          if not m_core:
+              sys.exit("无法在 gw/__init__.py 中解析 __version__")
+          core_ver = m_core.group(1)
+
+          event_name = os.environ["EVENT_NAME"]
+          image_name = os.environ["IMAGE_NAME"]
+
+          if event_name == "release":
+              tag_name = os.environ.get("RELEASE_TAG", "").strip()
+              if not re.fullmatch(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", tag_name):
+                  sys.exit(f"Release Tag 格式非法（须为 vX.Y.Z 或 vX.Y.Z-suffix）：{tag_name}")
+              version = tag_name[1:]
+              if version.split("-", 1)[0] != core_ver:
+                  sys.exit(f"Release Tag 版本 ({version}) 与 gw/__init__.py ({core_ver}) 不一致，中止构建")
+              is_prerelease = (os.environ.get("RELEASE_PRERELEASE", "").lower() == "true") or ("-" in version)
+              should_push = True
+              tag_latest = not is_prerelease
+          elif event_name == "workflow_dispatch":
+              raw_ver = os.environ.get("INPUT_VERSION", "").strip()
+              version = raw_ver.lstrip("v") if raw_ver else core_ver
+              if not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", version):
+                  sys.exit(f"手动构建版本格式非法：{version}")
+              if version.split("-", 1)[0] != core_ver:
+                  sys.exit(f"手动构建版本 ({version}) 与 gw/__init__.py ({core_ver}) 不一致，中止构建")
+              is_prerelease = "-" in version
+              dry_run = os.environ.get("INPUT_DRY_RUN", "true").lower() != "false"
+              push_latest_input = os.environ.get("INPUT_PUSH_LATEST", "true").lower() == "true"
+              should_push = not dry_run
+              tag_latest = should_push and (not is_prerelease) and push_latest_input
+          else:
+              sys.exit(f"不受支持的触发事件（拒绝推送）：{event_name}")
+
+          tags = [f"{image_name}:{version}"]
+          if tag_latest:
+              tags.append(f"{image_name}:latest")
+
+          local_image = f"gods-workbench:smoke-{version}"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={version}\n")
+              out.write(f"is_prerelease={'true' if is_prerelease else 'false'}\n")
+              out.write(f"should_push={'true' if should_push else 'false'}\n")
+              out.write(f"tag_latest={'true' if tag_latest else 'false'}\n")
+              out.write(f"local_image={local_image}\n")
+              out.write("tags<<EOF\n")
+              for tag in tags:
+                  out.write(f"{tag}\n")
+              out.write("EOF\n")
+
+          print(
+              f"版本策略校验通过：version={version}, is_prerelease={is_prerelease}, "
+              f"should_push={should_push}, tag_latest={tag_latest}, tags={tags}"
+          )
+          PY
+
+      - name: 配置 Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 本地构建生产镜像（未通过冒烟绝不推送）
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: ${{ env.PLATFORMS }}
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.local_image }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: 容器运行态冒烟验证（依赖瘦身 / ffmpeg / 非 root 只读冷启动 / SIGTERM 退出）
+        id: smoke
+        shell: bash
+        env:
+          LOCAL_IMAGE: ${{ steps.meta.outputs.local_image }}
+          SMOKE_HOST: 127.0.0.1
+          SMOKE_PORT: "20771"
+        run: |
+          set -euo pipefail
+
+          # 1. 记录本地构建镜像未压缩与 gzip 压缩体积
+          uncompressed_bytes="$(docker image inspect "${LOCAL_IMAGE}" --format '{{.Size}}')"
+          compressed_bytes="$(docker save "${LOCAL_IMAGE}" | gzip -c | wc -c | tr -d '[:space:]')"
+          {
+            echo "uncompressed_bytes=${uncompressed_bytes}"
+            echo "compressed_bytes=${compressed_bytes}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "镜像体积实测：uncompressed_bytes=${uncompressed_bytes}, compressed_bytes=${compressed_bytes}"
+
+          # 2. 验证镜像不含禁止测试/开发依赖且运行期核心依赖与 ffmpeg/ffprobe 可解析
+          docker run --rm -i --user 10001:10001 --read-only --tmpfs /tmp "${LOCAL_IMAGE}" python - <<'PY'
+          import importlib
+          import importlib.metadata as meta
+          import re
+          import sys
+
+          from gw.core.ffmpeg_resolver import probe_tool_version, resolve_ffmpeg_tool
+
+          banned = {
+              "execnet",
+              "greenlet",
+              "iniconfig",
+              "playwright",
+              "pluggy",
+              "pyee",
+              "pygments",
+              "pytest",
+              "pytest-xdist",
+              "ruff",
+          }
+          installed = {
+              re.sub(r"[-_.]+", "-", (dist.metadata.get("Name") or "")).lower()
+              for dist in meta.distributions()
+          }
+          leaked = sorted(installed & banned)
+          if leaked:
+              sys.exit(f"生产镜像误含测试/开发依赖：{leaked}")
+
+          for mod in ("fastapi", "uvicorn", "pydantic", "cryptography", "PIL", "sqlite_vec", "onnxruntime", "numpy"):
+              importlib.import_module(mod)
+
+          for tool in ("ffmpeg", "ffprobe"):
+              resolved = resolve_ffmpeg_tool(tool)
+              if not resolved.path or resolved.source != "path":
+                  sys.exit(f"容器内无法从 PATH 解析 {tool}：{resolved}")
+              ver = probe_tool_version(resolved.path)
+              if not ver:
+                  sys.exit(f"容器内 {tool} -version 执行失败：{resolved.path}")
+              print(f"{tool} ok: {resolved.path} ({ver})")
+          PY
+
+          # 3. 验证非 root + read_only + /tmp tmpfs + 外部三卷冷启动 /healthz、SIGTERM 优雅退出与冷读重启
+          smoke_root="$(mktemp -d)"
+          cid=""
+          cleanup() {
+            if [[ -n "${cid}" ]]; then
+              docker rm -f "${cid}" >/dev/null 2>&1 || true
+            fi
+            rm -rf "${smoke_root}" || true
+          }
+          trap cleanup EXIT
+
+          mkdir -p "${smoke_root}/data" "${smoke_root}/auth" "${smoke_root}/video"
+          chmod 777 "${smoke_root}/data" "${smoke_root}/auth" "${smoke_root}/video"
+
+          run_cycle() {
+            local cycle_name="$1"
+            cid="$(docker run -d \
+              --user 10001:10001 \
+              --read-only \
+              --tmpfs /tmp \
+              --tmpfs "/var/lib/gods-workbench/Gods Workbench:mode=1777" \
+              --cap-drop ALL \
+              --security-opt no-new-privileges:true \
+              -p "${SMOKE_HOST}:${SMOKE_PORT}:2077" \
+              -v "${smoke_root}/data:/var/lib/gods-workbench/Gods Workbench/user data/data" \
+              -v "${smoke_root}/auth:/var/lib/gods-workbench/Gods Workbench/user data/auth" \
+              -v "${smoke_root}/video:/var/lib/gods-workbench/Gods Workbench/user data/video" \
+              "${LOCAL_IMAGE}")"
+
+            local healthy="false"
+            for _ in $(seq 1 40); do
+              if curl -fsS "http://${SMOKE_HOST}:${SMOKE_PORT}/healthz" | grep -q '"status":"ok"'; then
+                healthy="true"
+                break
+              fi
+              sleep 0.5
+            done
+            if [[ "${healthy}" != "true" ]]; then
+              docker logs "${cid}" || true
+              echo "容器 ${cycle_name} 启动后 /healthz 未就绪" >&2
+              exit 1
+            fi
+
+            # 发送 SIGTERM 验证主进程优雅退出（仅允许退出码 0，拒绝信号直杀 143 或超时强杀）
+            docker kill --signal=SIGTERM "${cid}" >/dev/null
+            local exit_code
+            exit_code="$(timeout 15 docker wait "${cid}")"
+            echo "容器 ${cycle_name} SIGTERM 退出码：${exit_code}"
+            if [[ "${exit_code}" != "0" ]]; then
+              docker logs "${cid}" || true
+              echo "容器 ${cycle_name} 未按预期优雅退出（exit_code=${exit_code}，预期仅允许 0）" >&2
+              exit 1
+            fi
+
+            docker rm -f "${cid}" >/dev/null
+            cid=""
+          }
+
+          run_cycle "cold-start"
+          run_cycle "cold-restart"
+
+      - name: 登录 GHCR（最小权限 GITHUB_TOKEN）
+        if: ${{ steps.meta.outputs.should_push == 'true' }}
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 推送生产镜像至 GHCR
+        id: push
+        if: ${{ steps.meta.outputs.should_push == 'true' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/docker/Dockerfile
+          platforms: ${{ env.PLATFORMS }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.title=Gods-Workbench
+            org.opencontainers.image.description=Local-first AI creation workbench (single-process production image)
+            org.opencontainers.image.source=https://github.com/qinxuedong/Gods-Workbench
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=FSL-1.1-Apache-2.0
+          cache-from: type=gha
+
+      - name: 生成镜像发布摘要与 Digest 清单
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          SHOULD_PUSH: ${{ steps.meta.outputs.should_push }}
+          TAG_LATEST: ${{ steps.meta.outputs.tag_latest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          PLATFORMS: ${{ env.PLATFORMS }}
+          IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
+          UNCOMPRESSED_BYTES: ${{ steps.smoke.outputs.uncompressed_bytes }}
+          COMPRESSED_BYTES: ${{ steps.smoke.outputs.compressed_bytes }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          tags = [line.strip() for line in os.environ.get("TAGS", "").splitlines() if line.strip()]
+          manifest = {
+              "version": os.environ["VERSION"],
+              "commit_sha": os.environ["COMMIT_SHA"],
+              "platforms": os.environ["PLATFORMS"],
+              "pushed": os.environ["SHOULD_PUSH"] == "true",
+              "tag_latest": os.environ["TAG_LATEST"] == "true",
+              "tags": tags,
+              "digest": os.environ.get("IMAGE_DIGEST", "").strip() or None,
+              "uncompressed_bytes": int(os.environ["UNCOMPRESSED_BYTES"]),
+              "compressed_bytes": int(os.environ["COMPRESSED_BYTES"]),
+              "smoke_verified": True,
+          }
+          pathlib.Path("docker-release-manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              lines = [
+                  "## Gods-Workbench Docker Release Summary",
+                  "",
+                  f"- **Version**: `{manifest['version']}`",
+                  f"- **Commit**: `{manifest['commit_sha']}`",
+                  f"- **Platforms**: `{manifest['platforms']}`",
+                  f"- **Pushed**: `{manifest['pushed']}`",
+                  f"- **Digest**: `{manifest['digest'] or 'dry-run (not pushed)'}`",
+                  f"- **Image Size (uncompressed / gzip)**: `{manifest['uncompressed_bytes']}` / `{manifest['compressed_bytes']}` bytes",
+                  "- **Tags**:",
+              ]
+              for tag in tags:
+                  lines.append(f"  - `{tag}`")
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + "\n")
+          PY
+
+      - name: 上传发布摘要与 Digest Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-release-manifest-${{ steps.meta.outputs.version }}
+          path: docker-release-manifest.json
+          retention-days: 90

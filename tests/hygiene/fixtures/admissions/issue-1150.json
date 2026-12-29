@@ -1,0 +1,14 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1150,
+  "authorization_basis": "GitHub Issue #1150 (QIN-798) 与 PM 设计表确认（comment-8177015607）, 完善生产 Docker 镜像（ffmpeg/运行期哈希锁瘦身）与新增随正式 Release 自动构建推送 GHCR 工作流，2026-12-29",
+  "files": [
+    "deploy/docker/Dockerfile",
+    ".github/workflows/release-docker.yml",
+    "tests/contracts/observability/test_qin_798_docker_release_contract.py",
+    "tests/deployment/test_c16_nas_storage_isolation.py",
+    "tests/hygiene/fixtures/admissions/issue-1150.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-798 (#1150) 更新 deploy/docker/Dockerfile（补齐 FSL-1.1-Apache-2.0 许可头、安装 ffmpeg/ffprobe、切换至既有 requirements.runtime.lock.hashes 瘦身并补充 HEALTHCHECK），新增 .github/workflows/release-docker.yml 与对应契约测试，并按 PM 授权同步更新 tests/deployment/test_c16_nas_storage_isolation.py 锁文件名断言。未改动 .github/workflows/ci.yml、任何 lock 文件或基础卫生准入账本。"
+}

@@ -20,9 +20,9 @@ def test_nas_dockerfile_uses_python311_and_hash_locked_runtime() -> None:
 
     assert re.search(r"^FROM python:3\.11-slim(?:\s|$)", source, re.MULTILINE)
     assert "WORKDIR /app" in source
-    assert "COPY requirements.lock.hashes /tmp/requirements.lock.hashes" in source
+    assert "COPY requirements.runtime.lock.hashes /tmp/requirements.runtime.lock.hashes" in source
     assert (
-        "pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock.hashes"
+        "pip install --no-cache-dir --require-hashes -r /tmp/requirements.runtime.lock.hashes"
         in source
     )
     assert "COPY gw ./gw" in source
