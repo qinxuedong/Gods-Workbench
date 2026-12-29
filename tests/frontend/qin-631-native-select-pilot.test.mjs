@@ -109,7 +109,7 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/controllers/workflow-controller.js",
-    "line": 2312,
+    "line": 2308,
     "col": 13,
     "pattern": "data-widget-control"
   },
@@ -151,13 +151,13 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/organize.js",
-    "line": 1482,
+    "line": 1481,
     "col": 37,
     "pattern": "boardSourceExisting"
   },
   {
     "file": "web/js/modules/asset-manager/organize.js",
-    "line": 2042,
+    "line": 2041,
     "col": 20,
     "pattern": "boardFolderCreateRoot"
   },
@@ -223,79 +223,79 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager.js",
-    "line": 6518,
+    "line": 6520,
     "col": 77,
     "pattern": "registryCanvasTarget"
   },
   {
     "file": "web/js/modules/asset-manager.js",
-    "line": 6519,
+    "line": 6521,
     "col": 199,
     "pattern": "registryNewCanvasKind"
   },
   {
     "file": "web/js/modules/asset-manager.js",
-    "line": 6631,
+    "line": 6633,
     "col": 19,
     "pattern": "<select>"
   },
   {
     "file": "web/js/modules/asset-review.js",
-    "line": 276,
+    "line": 296,
     "col": 237,
     "pattern": "name=\"role\""
   },
   {
     "file": "web/js/modules/asset-review.js",
-    "line": 279,
+    "line": 299,
     "col": 65,
     "pattern": "name=\"team_id\""
   },
   {
     "file": "web/js/modules/asset-review.js",
-    "line": 279,
+    "line": 299,
     "col": 196,
     "pattern": "name=\"user_id\""
   },
   {
     "file": "web/js/modules/asset-review.js",
-    "line": 339,
+    "line": 359,
     "col": 42,
     "pattern": "name=\"role\""
   },
   {
     "file": "web/js/modules/asset-review.js",
-    "line": 347,
+    "line": 367,
     "col": 22,
     "pattern": "data-team-user-role"
   },
   {
     "file": "web/js/modules/asset-review.js",
-    "line": 348,
+    "line": 368,
     "col": 22,
     "pattern": "data-team-user-status"
   },
   {
     "file": "web/js/modules/asset-review.js",
-    "line": 365,
+    "line": 385,
     "col": 26,
     "pattern": "data-team-member-role"
   },
   {
     "file": "web/js/modules/asset-review.js",
-    "line": 368,
+    "line": 388,
     "col": 93,
     "pattern": "name=\"user_id\""
   },
   {
     "file": "web/js/modules/asset-review.js",
-    "line": 375,
+    "line": 395,
     "col": 137,
     "pattern": "teamApprovalFilter"
   },
   {
     "file": "web/js/modules/asset-review.js",
-    "line": 764,
+    "line": 784,
     "col": 19,
     "pattern": "reviewSessionSelect"
   },
@@ -307,61 +307,61 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 126,
+    "line": 165,
     "col": 465,
     "pattern": "data-stage-model"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 385,
+    "line": 424,
     "col": 15,
     "pattern": "data-stage-model"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 418,
+    "line": 457,
     "col": 15,
     "pattern": "data-script-mode"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 965,
+    "line": 1004,
     "col": 17,
     "pattern": "data-stage-model"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 1094,
+    "line": 1133,
     "col": 7,
     "pattern": "data-stage-model"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 1764,
+    "line": 1803,
     "col": 665,
     "pattern": "data-pipeline-select"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 1834,
+    "line": 1873,
     "col": 15,
     "pattern": "w-full"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 2711,
+    "line": 2750,
     "col": 18,
     "pattern": "data-video-context-canvas"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 2712,
+    "line": 2751,
     "col": 18,
     "pattern": "data-video-context-entity"
   },
   {
     "file": "web/js/modules/episode-pipeline.js",
-    "line": 3043,
+    "line": 3082,
     "col": 1254,
     "pattern": "data-asset-detail-field"
   }

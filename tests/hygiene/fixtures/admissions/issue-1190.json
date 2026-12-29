@@ -1,7 +1,7 @@
 {
   "schema": "gw.cleanroom-admission-shard/v1",
   "issue": 1190,
-  "authorization_basis": "GitHub Issue #1190 (QIN-821) 原票授权 + R1/R2/R3 设计表 PM 裁决扩权（含 home-controller.js 3 处裸 alert、assets-controller.js 3 参兼容 qin-823、asset-manager.js skipTopbar 防覆写、12 个既有测试同步更新），2026-12-28",
+  "authorization_basis": "GitHub Issue #1190 (QIN-821) 原票授权 + R3 设计表 PM 确认评论 (#8152189040, 2026-12-28) + PM R1 阻断项裁决追认评论 (#8169536976, 2026-12-29，追认 c6-t9/workflow-workbench/qin-631 最小配套测试扩权)",
   "files": [
     "web/js/core/workbench-shell.js",
     "web/js/core/context-hotkeys.js",
@@ -38,6 +38,7 @@
     "tests/frontend/c9-t2-production-real-actions.test.mjs",
     "tests/frontend/c9-t3-storyboard-real-actions.test.mjs",
     "tests/frontend/qin-772-full-light-theme-coverage.test.mjs",
+    "tests/frontend/qin-823-asset-semantic-and-vlm-ui.test.mjs",
     "tests/e2e/test_project_gates_browser.py",
     "tests/e2e/test_workflow_comfy_adapter_browser.py",
     "tests/hygiene/fixtures/admissions/issue-1190.json"

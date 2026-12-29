@@ -95,6 +95,7 @@ function createEnvironment({ projectId = 'proj-a', fetchHandler, alerts = [] } =
     setItem(key, value) { storage.set(key, String(value)); },
     removeItem(key) { storage.delete(key); }
   };
+  const topbarCalls = [];
   const window = {
     location: {
       search: projectId ? '?project_id=' + projectId : '',
@@ -111,14 +112,14 @@ function createEnvironment({ projectId = 'proj-a', fetchHandler, alerts = [] } =
     GWTopbarStatus: {
       snapshot: () => ({ phase: 'idle', text: '准备就绪' }),
       announce(message, opts = {}) {
-        alerts.push(String(message));
-        return alerts.length;
+        topbarCalls.push({ message: String(message), opts });
+        return topbarCalls.length;
       }
     },
     lucide: { createIcons() {} }
   };
   window.window = window;
-  return { window, elements, storage, nav, alerts };
+  return { window, elements, storage, nav, alerts, topbarCalls };
 }
 
 function pipelineFor(projectId) {
@@ -189,8 +190,15 @@ test('C9-T2 无项目上下文时切换与新建均明确阻塞且不写入伪�
   assert.equal(added, null);
   assert.equal(production.getState().projectId, '');
   assert.equal(production.getState().currentEpisode, null);
-  assert.match(alerts.join('\n'), /PROJECT_CONTEXT_REQUIRED/);
-  assert.match(alerts.join('\n'), /SCENE_CREATE_NOT_INTEGRATED/);
+  assert.equal(alerts.length, 0, '阻断场景不得调用原生 alert');
+  assert.ok(env.topbarCalls.length >= 2, '阻断场景必须走 GWTopbarStatus.announce');
+  const messages = env.topbarCalls.map(item => item.message).join('\n');
+  assert.match(messages, /PROJECT_CONTEXT_REQUIRED/);
+  assert.match(messages, /SCENE_CREATE_NOT_INTEGRATED/);
+  for (const call of env.topbarCalls) {
+    assert.equal(call.opts?.tone, 'danger');
+    assert.equal(call.opts?.phase, 'done');
+  }
 });
 
 test('C9-T2 有真实上下文时新建场次不产生内存成功数据', async () => {
@@ -227,6 +235,11 @@ test('C9-T2 有真实上下文时新建场次不产生内存成功数据', async
 
   assert.equal(result, null);
   assert.equal(production.getState().currentEpisode.scenes.length, before);
-  assert.match(alerts.join('\n'), /SCENE_CREATE_NOT_INTEGRATED/);
+  assert.equal(alerts.length, 0, '阻断场景不得调用原生 alert');
+  assert.ok(env.topbarCalls.length >= 1, '新建场次阻断必须走 GWTopbarStatus.announce');
+  const lastCall = env.topbarCalls[env.topbarCalls.length - 1];
+  assert.match(lastCall.message, /SCENE_CREATE_NOT_INTEGRATED/);
+  assert.equal(lastCall.opts?.tone, 'danger');
+  assert.equal(lastCall.opts?.phase, 'done');
 });
 

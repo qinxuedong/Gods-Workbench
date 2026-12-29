@@ -88,7 +88,7 @@ def test_browser_creates_and_reads_back_project_gates(monkeypatch, tmp_path):
                     "window.HardwareDeck?.authState?.authenticated === true"
                 )
 
-                page.locator('button[onclick*="newProjectModal"]').first.click()
+                page.locator('button[onclick*="openNewProjectModal"], button[title="新建项目"]').first.click()
                 page.fill("#newProjectNameInput", "Browser stage gate project")
                 page.select_option("#newProjectTypeSelect", "series")
                 page.fill("#newProjectDescInput", "Isolated real browser contract")

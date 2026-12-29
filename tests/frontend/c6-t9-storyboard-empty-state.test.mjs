@@ -64,13 +64,20 @@ test('分镜控制器运行时在无真实数据时展示明确「未接入」�
   createElement('h2', 'storyboardTitle');
   createElement('span', 'navCountBadge');
 
-  let alertMessage = '';
+  const alerts = [];
+  const topbarCalls = [];
   const mockWindow = {
     location: { search: '' },
     localStorage: { getItem: () => null, setItem: () => {} },
     document: doc,
-    alert: msg => { alertMessage = msg; },
-    GWTopbarStatus: { announce: msg => { alertMessage = msg; }, snapshot: () => ({ phase: 'idle' }) },
+    alert: msg => { alerts.push(String(msg)); },
+    GWTopbarStatus: {
+      announce: (msg, opts = {}) => {
+        topbarCalls.push({ message: String(msg), opts });
+        return topbarCalls.length;
+      },
+      snapshot: () => ({ phase: 'idle' })
+    },
     lucide: { createIcons: () => {} },
     URLSearchParams: globalThis.URLSearchParams
   };
@@ -89,10 +96,14 @@ test('分镜控制器运行时在无真实数据时展示明确「未接入」�
   assert.match(elements.storyboardSceneNav.innerHTML, /场次数据未接入/);
   assert.match(elements.storyboardTitle.textContent, /分镜数据未接入/);
 
-  // 尝试在空状态下追加镜头：不得伪造数据
+  // 尝试在空状态下追加镜头：不得伪造数据，且必须通过顶栏 danger 提示、零原生 alert
   storyboard.addNewShot();
   assert.match(elements.storyboardGrid.innerHTML, /分镜数据未接入/);
-  assert.match(alertMessage, /未接入/);
+  assert.equal(alerts.length, 0, '不得再触发原生 alert');
+  assert.ok(topbarCalls.length > 0, '必须通过 GWTopbarStatus.announce 播报阻断提示');
+  assert.match(topbarCalls[topbarCalls.length - 1].message, /未接入/);
+  assert.equal(topbarCalls[topbarCalls.length - 1].opts?.tone, 'danger');
+  assert.equal(topbarCalls[topbarCalls.length - 1].opts?.phase, 'done');
 
   // 真实数据注入路径验证：真实数据可正常渲染
   const realShots = [

@@ -54,6 +54,10 @@
   function announce(message) {
     const bus = resolveReadyTopbarBus();
     if (bus) {
+      clearTimeout(feedbackTimer);
+      feedbackTimer = null;
+      feedback?.remove();
+      feedback = null;
       bus.announce(message, { phase: 'done', tone: 'info', durationMs: 1800, priority: 'low' });
       return;
     }
