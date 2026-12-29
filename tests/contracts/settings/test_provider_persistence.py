@@ -640,3 +640,62 @@ def test_kling_cli_profile_id_persistence_validation_and_env_rejection(monkeypat
     )
     with pytest.raises(execution_config.RuntimeConfigError):
         execution_config.load_provider_runtime()
+
+
+def test_libtv_cli_provider_persistence_and_cli_profile_id_validation(
+    tmp_path, monkeypatch
+):
+    """libtv 协议与 cli_profile_id 校验、冷读回填与环境变量禁用门禁。"""
+    service = ProviderService()
+    libtv_entry = {
+        "id": "libtv-main",
+        "name": "LibTV 主账户",
+        "base_url": "",
+        "protocol": "libtv",
+        "video_protocol": "libtv_cli",
+        "cli_profile_id": "studio_a",
+        "video_models": ["wan2.6-t2v"],
+    }
+    saved = service.replace([libtv_entry], 1)
+    assert saved.providers[0]["protocol"] == "libtv"
+    assert saved.providers[0]["video_protocol"] == "libtv_cli"
+    assert saved.providers[0]["cli_profile_id"] == "studio_a"
+
+    runtime = execution_config.resolve_provider("libtv-main", capability="video")
+    assert runtime is not None
+    assert runtime.protocol == "libtv"
+    assert runtime.video_protocol == "libtv_cli"
+    assert runtime.cli_profile_id == "studio_a"
+
+    # 非 CLI 协议禁止指定非 default 的 cli_profile_id
+    with pytest.raises(CleanroomException) as bad_non_cli:
+        service.replace(
+            [entry(id="bad-openai", cli_profile_id="studio_a")],
+            saved.revision,
+        )
+    assert bad_non_cli.value.status_code == 400
+
+    # 历史冷读缺失 cli_profile_id 时自动回填 "default"
+    raw_path = storage.data_root() / "providers.json"
+    raw = json.loads(raw_path.read_text(encoding="utf-8"))
+    raw["providers"][0].pop("cli_profile_id", None)
+    raw_path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+    cold = ProviderService().get_snapshot()
+    assert cold.providers[0]["cli_profile_id"] == "default"
+
+    # GW_PROVIDER_RUNTIME_JSON 禁止通过环境变量注入 libtv_cli
+    monkeypatch.setenv(
+        "GW_PROVIDER_RUNTIME_JSON",
+        json.dumps(
+            {
+                "env-libtv": {
+                    "base_url": "",
+                    "protocol": "libtv",
+                    "video_protocol": "libtv_cli",
+                    "video_models": ["wan2.6-t2v"],
+                }
+            }
+        ),
+    )
+    with pytest.raises(execution_config.RuntimeConfigError):
+        execution_config.load_provider_runtime()

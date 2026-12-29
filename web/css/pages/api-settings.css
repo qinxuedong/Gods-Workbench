@@ -289,6 +289,13 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 .kling-provider-config { display:flex; flex-direction:column; gap:8px; margin-top:8px; padding:10px 12px; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel-raised); }
 .kling-credits-hint { margin:0; color:var(--muted); font-size:var(--gw-type-body-sm); }
 .kling-profile-notice { margin:0; color:var(--gw-warning); font-size:var(--gw-type-body-sm); }
+/* LibTV CLI 平台独立样式（不改动三合一基线规则，全 var() 语义 token） */
+.show-libtv .api-base-url-field,
+.show-libtv .api-key-field,
+.show-libtv .api-protocol-field,
+.show-libtv .verify-action-row { display:none; }
+.api-settings-page.show-libtv :is(#testUrlBtn,#probeAsyncBtn,.image-request-mode-wrap) { display:none; }
+.api-settings-page.show-libtv .libtv-cli-profile-field { display:flex; flex-direction:column; gap:8px; }
 .api-settings-page .model-list > .empty { display:inline-flex; align-self:flex-start; width:fit-content; max-width:100%; padding:4px 0; }
 .jimeng-cli-panel { display:flex; flex-direction:column; gap:12px; padding-top:16px; border-top:1px solid var(--line); }
 .jimeng-cli-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
@@ -499,6 +506,12 @@ html.workspace-embedded { background:var(--gw-settings-container-background); }
 
 /* 宽屏将 CLI 账户面板与名称并排；嵌入视口收窄时改回纵排。 */
 .api-settings-page:is(.show-jimeng,.show-codex,.show-gemini-cli) .form {
+  display:flex;
+  flex-direction:column;
+  gap:16px;
+  max-width:none;
+}
+.api-settings-page.show-libtv .form {
   display:flex;
   flex-direction:column;
   gap:16px;

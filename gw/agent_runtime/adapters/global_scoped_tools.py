@@ -1493,6 +1493,17 @@ def _resolve_default_video_provider_and_model(
                     ready, _ = cli_kling.kling_cli_ready(prov.cli_profile_id)
                     if ready:
                         return str(prov.provider_id), _pick_model(prov)
+            elif prov.video_protocol == "libtv_cli":
+                from gw.core import cli_adapters, cli_libtv, cli_runtime
+
+                if not (
+                    cli_runtime.cli_execution_enabled()
+                    or bool(cli_adapters.read_config().get("enabled"))
+                ):
+                    continue
+                status = cli_libtv.probe_login_status(prov.cli_profile_id)
+                if isinstance(status, dict) and status.get("logged_in") is True:
+                    return str(prov.provider_id), _pick_model(prov)
             elif execution_config.provider_api_key(prov):
                 return str(prov.provider_id), _pick_model(prov)
         except Exception:

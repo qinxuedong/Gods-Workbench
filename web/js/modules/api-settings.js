@@ -58,6 +58,7 @@ const PROVIDER_PRESET_TEMPLATES = Object.freeze([
     { key: 'volcengine', fixedId: 'volcengine', idPrefix: 'volcengine', name: '火山方舟', protocol: 'volcengine', base_url: 'https://ark.cn-beijing.volces.com/api/v3', image_request_mode: 'openai', video_protocol: null, desc: '火山引擎方舟 Ark 与 Seedance 视频生成' },
     { key: 'modelscope', fixedId: 'modelscope', idPrefix: 'modelscope', name: 'ModelScope', protocol: 'openai', base_url: 'https://api-inference.modelscope.cn/v1', image_request_mode: 'openai', video_protocol: null, desc: '魔搭推理 API 与内置生图 / LoRA 生态' },
     { key: 'kling', idPrefix: 'kling', name: '可灵 CLI', protocol: 'kling', base_url: '', image_request_mode: 'openai', video_protocol: 'kling_cli', cli_profile_id: 'default', desc: '本机可灵 CLI 多账户视频生成（无需 API Key，消耗灵感值）' },
+    { key: 'libtv', idPrefix: 'libtv', name: 'LibTV CLI', protocol: 'libtv', base_url: '', image_request_mode: 'openai', video_protocol: 'libtv_cli', cli_profile_id: 'default', desc: '通过本机 LibTV CLI 账户生成视频（支持多账户档案绑定，消耗积分）' },
     { key: 'custom', idPrefix: 'custom-api', name: '自定义 API', protocol: 'openai', base_url: '', image_request_mode: 'openai', video_protocol: null, desc: '空白草稿，自由填写请求地址、协议与模型' },
 ]);
 function resetModelManageState(){
@@ -136,6 +137,12 @@ const videoModelList = document.getElementById('videoModelList');
 const audioModelBlock = document.getElementById('audioModelBlock');
 const audioModelList = document.getElementById('audioModelList');
 const videoProtocolInput = document.getElementById('videoProtocolInput');
+const libtvCliProfileField = document.getElementById('libtvCliProfileField');
+const cliProfileInput = document.getElementById('cliProfileInput');
+const cliProfileHint = document.getElementById('cliProfileHint');
+let libtvProviderProfileGen = 0;
+let libtvModelFetchGen = 0;
+let libtvProfileForbidden = false;
 const msLoraBlock = document.getElementById('msLoraBlock');
 const msLoraList = document.getElementById('msLoraList');
 const VOLCENGINE_DEFAULT_BASE_URL = 'https://ark.cn-beijing.volces.com/api/v3';
@@ -157,7 +164,7 @@ const CODEX_DEFAULT_IMAGE_MODELS = ['gpt-image-2'];
 const CODEX_DEFAULT_CHAT_MODELS = ['gpt-5.5'];
 const GEMINI_CLI_DEFAULT_IMAGE_MODELS = ['auto'];
 const GEMINI_CLI_DEFAULT_CHAT_MODELS = ['auto'];
-const CLI_PROTOCOLS = new Set(['jimeng', 'kling', 'codex', 'gemini-cli']);
+const CLI_PROTOCOLS = new Set(['jimeng', 'kling', 'codex', 'gemini-cli', 'libtv']);
 let klingProviderProfileGen = 0;
 let klingProviderModelsGen = 0;
 let klingProviderProfileAbort = null;
@@ -265,7 +272,7 @@ async function saveLiblibKeys(clear){
         if(created) providers = providers.filter(entry => entry !== item);
     }
 }
-const API_PROTOCOLS = ['openai', 'apimart', 'gemini', 'grok', 'volcengine', 'jimeng', 'kling', 'codex', 'gemini-cli'];
+const API_PROTOCOLS = ['openai', 'apimart', 'gemini', 'grok', 'volcengine', 'jimeng', 'kling', 'codex', 'gemini-cli', 'libtv'];
 const CLI_PROVIDER_PRESETS = {
     jimeng:{id:'jimeng', name:'即梦 CLI', protocol:'jimeng'},
     codex:{id:'codex', name:'GPT CLI', protocol:'codex'},
@@ -300,6 +307,10 @@ function applyCliProtocolFields(item, protocol){
     if(value === 'jimeng' && !item.video_protocol) item.video_protocol = 'jimeng_cli';
     if(value === 'kling'){
         if(!item.video_protocol) item.video_protocol = 'kling_cli';
+        if(!item.cli_profile_id) item.cli_profile_id = 'default';
+    }
+    if(value === 'libtv'){
+        if(!item.video_protocol) item.video_protocol = 'libtv_cli';
         if(!item.cli_profile_id) item.cli_profile_id = 'default';
     }
 }
@@ -605,13 +616,17 @@ function syncEditor(){
     item.base_url = CLI_PROTOCOLS.has(selectedProtocol) ? '' : normalizeProviderBaseInput();
     // 固定平台不从协议下拉读取
     item.protocol = selectedProtocol;
-    item.video_protocol = (videoProtocolInput?.value === 'newapi_video' || videoProtocolInput?.value === 'jimeng_cli' || videoProtocolInput?.value === 'kling_cli')
+    item.video_protocol = (videoProtocolInput?.value === 'newapi_video' || videoProtocolInput?.value === 'jimeng_cli' || videoProtocolInput?.value === 'kling_cli' || videoProtocolInput?.value === 'libtv_cli')
         ? videoProtocolInput.value
         : null;
     const cliProfileIdInput = document.getElementById('cliProfileIdInput');
-    item.cli_profile_id = selectedProtocol === 'kling'
-        ? (String(cliProfileIdInput?.value || item.cli_profile_id || 'default').trim() || 'default')
-        : 'default';
+    if(selectedProtocol === 'kling'){
+        item.cli_profile_id = String(cliProfileIdInput?.value || item.cli_profile_id || 'default').trim() || 'default';
+    } else if(selectedProtocol === 'libtv'){
+        item.cli_profile_id = String(cliProfileInput?.value || item.cli_profile_id || 'default').trim() || 'default';
+    } else {
+        item.cli_profile_id = 'default';
+    }
     item.image_request_mode = normalizeImageRequestMode(
         item.id === 'modelscope' || item.id === 'volcengine' || CLI_PROTOCOLS.has(selectedProtocol)
             ? 'openai'
@@ -652,6 +667,7 @@ function updateProtocolFromInput(){
     document.body.classList.toggle('show-kling', item.protocol === 'kling');
     document.body.classList.toggle('show-codex', item.protocol === 'codex');
     document.body.classList.toggle('show-gemini-cli', item.protocol === 'gemini-cli');
+    document.body.classList.toggle('show-libtv', item.protocol === 'libtv');
     clearVerifyResult();
     // 协议会改变整个表单（如即梦 CLI 账户面板、默认模型、Key 占位）。renderEditor 是唯一切换这些的入口，
     // 这里复跑一次让面板立即出现；保存并恢复 Key 输入框，避免已填写的 Key 被 renderEditor 清空。
@@ -803,7 +819,7 @@ function selectSpecialPanel(panel){
 function renderProviderList(){
     const httpProviders = sortedProviders().filter(item => {
         const proto = String(item.protocol || 'openai').toLowerCase();
-        return proto === 'kling' || !CLI_PROTOCOLS.has(proto);
+        return proto === 'kling' || proto === 'libtv' || !CLI_PROTOCOLS.has(proto);
     });
     if(!httpProviders.length){
         providerList.innerHTML = `<div class="empty">${escapeHtml(tr('api.noProviders'))}</div>`;
@@ -811,11 +827,12 @@ function renderProviderList(){
         providerList.innerHTML = httpProviders.map(item => {
             const active = !activeSpecialPanel && item.id === selectedId ? 'active' : '';
             const runtime = providerRuntimeStatus[item.id];
-            let stateClass = item.enabled === false ? 'is-disabled' : (item.has_key || item.has_wallet_key ? 'has-key' : 'missing-key');
-            let statusTitle = item.enabled === false ? '已停用' : (item.has_key || item.has_wallet_key ? '已配置密钥' : '未配置密钥');
+            const isLibtvItem = String(item.protocol || '').toLowerCase() === 'libtv';
+            let stateClass = item.enabled === false ? 'is-disabled' : (isLibtvItem || item.has_key || item.has_wallet_key ? 'has-key' : 'missing-key');
+            let statusTitle = item.enabled === false ? '已停用' : (isLibtvItem ? `LibTV 档案：${item.cli_profile_id || 'default'}` : (item.has_key || item.has_wallet_key ? '已配置密钥' : '未配置密钥'));
             if(runtime?.state === 'ok'){ stateClass = 'is-probe-ok'; statusTitle = runtime.label || '目录已验证'; }
             else if(runtime?.state === 'error'){ stateClass = 'is-probe-error'; statusTitle = runtime.label || '探测异常'; }
-            const protocolLabel = String(item.protocol || 'openai').toUpperCase();
+            const protocolLabel = isLibtvItem ? 'LIBTV CLI' : String(item.protocol || 'openai').toUpperCase();
             if(item.id === 'modelscope'){
                 return `
                     <button class="btn-segmented-item provider-card provider-card-banner ${active} ${stateClass}" aria-pressed="${Boolean(active)}" type="button" onclick="selectProvider('${escapeHtml(item.id)}')">
@@ -848,7 +865,7 @@ function renderProviderList(){
                     <span class="provider-mark"><i data-lucide="${item.has_key ? 'key-round' : 'key'}" class="w-4 h-4"></i></span>
                     <span class="provider-info">
                         <div class="provider-name">${escapeHtml(item.name || item.id)}</div>
-                        <div class="provider-meta">${escapeHtml(runtime?.label || item.base_url || '未配置地址')}</div>
+                        <div class="provider-meta">${escapeHtml(runtime?.label || (isLibtvItem ? `账户档案：${item.cli_profile_id || 'default'}` : (item.base_url || '未配置地址')))}</div>
                     </span>
                     <span class="provider-side-meta">
                         <span class="provider-status-dot" title="${escapeAttr(statusTitle)}" aria-label="${escapeAttr(statusTitle)}"></span>
@@ -907,6 +924,7 @@ function availableModelTabsForProvider(item){
     const hasAudio = Array.isArray(item.audio_models) && item.audio_models.length > 0;
     if(proto === 'jimeng') return hasAudio ? ['image', 'video', 'audio'] : ['image', 'video'];
     if(proto === 'kling') return hasAudio ? ['video', 'audio'] : ['video'];
+    if(proto === 'libtv') return ['video'];
     if(proto === 'codex' || proto === 'gemini-cli') return hasAudio ? ['image', 'chat', 'audio'] : ['image', 'chat'];
     return hasAudio ? ['image', 'chat', 'video', 'audio'] : ['image', 'chat', 'video'];
 }
@@ -1025,6 +1043,7 @@ function renderEditor(){
     const isKling = rawProto === 'kling';
     const isCodex = rawProto === 'codex';
     const isGeminiCli = rawProto === 'gemini-cli';
+    const isLibtv = rawProto === 'libtv';
     if(editorSub){
         editorSub.textContent = isCliProvider ? '管理本机 CLI 运行环境、登录态与可用模型' : tr('api.editorSub');
     }
@@ -1074,6 +1093,11 @@ function renderEditor(){
         keyInput.placeholder = 'Gemini / Antigravity CLI 不使用 HTTP API Key';
         keyHint.textContent = 'Gemini 与 Antigravity 分别检测；路径存在不代表登录或生成就绪。';
     }
+    if(isLibtv){
+        applyCliProtocolFields(item, 'libtv');
+        keyInput.placeholder = 'LibTV CLI 使用本机账户档案，无需 API Key';
+        keyHint.textContent = '请在左侧 LibTV CLI 面板完成本机账户登录，并在上方选择绑定档案。';
+    }
     document.body.classList.toggle('show-ms', isModelScope);
     document.body.classList.toggle('show-volcengine', isVolcengine);
     document.body.classList.toggle('show-volcengine-standalone', isStandaloneVolcengine);
@@ -1083,6 +1107,7 @@ function renderEditor(){
     document.body.classList.toggle('show-kling', isKling);
     document.body.classList.toggle('show-codex', isCodex);
     document.body.classList.toggle('show-gemini-cli', isGeminiCli);
+    document.body.classList.toggle('show-libtv', isLibtv);
     document.body.classList.toggle('is-cli-provider', isCliProvider);
     const klingProviderBlock = document.getElementById('klingProviderConfigBlock');
     if(klingProviderBlock){
@@ -1091,6 +1116,14 @@ function renderEditor(){
             syncKlingProfileSelector(item);
         } else {
             klingProviderInvalidateInFlight();
+        }
+    }
+    if(libtvCliProfileField){
+        libtvCliProfileField.hidden = !isLibtv;
+        if(isLibtv){
+            loadLibtvProfileOptionsForProvider(item);
+        } else {
+            libtvProviderProfileGen++;
         }
     }
     updateApimartDomesticHint(item);
@@ -1916,15 +1949,18 @@ function updateProbeAvailability(){
         button.setAttribute('aria-busy', String(busy));
     });
     const fetchButton = document.getElementById('fetchModelsBtn');
+    const isLibtvProvider = String(item?.protocol || '').toLowerCase() === 'libtv';
     if(fetchButton){
         fetchButton.hidden = false;
-        fetchButton.disabled = !discoverySupported || busy;
+        fetchButton.disabled = !discoverySupported || busy || (isLibtvProvider && libtvProfileForbidden);
         fetchButton.setAttribute('aria-busy', String(busy));
     }
     const toolbarActions = document.getElementById('modelsToolbarActions');
     if(toolbarActions) toolbarActions.hidden = false;
     const notice = document.getElementById('probeSupportNote');
-    if(notice) notice.textContent = supported
+    if(notice) notice.textContent = (isLibtvProvider && libtvProfileForbidden)
+        ? '当前角色无权读取 LibTV 账户与模型目录，请联系管理员配置。'
+        : supported
         ? '目录探测只验证模型可见性；分类为建议，图片、聊天和视频生成能力仍需实际验证。'
         : isCli
         ? tr('api.cliProbeUnsupported')
@@ -1997,6 +2033,92 @@ async function syncKlingProfileSelector(item){
     } finally {
         if(klingProviderProfileAbort === ctrl) klingProviderProfileAbort = null;
     }
+}
+function updateCliProfileFromInput(){
+    const item = provider();
+    if(!item || !cliProfileInput) return;
+    if(String(item.protocol || '').toLowerCase() !== 'libtv') return;
+    item.cli_profile_id = String(cliProfileInput.value || 'default').trim() || 'default';
+    renderProviderList();
+    updateDirtyState();
+}
+function renderCliProfileSelectOptions(currentId, profiles, forbidden){
+    if(!cliProfileInput) return;
+    const normalizedCurrent = String(currentId || 'default').trim() || 'default';
+    const seen = new Set();
+    const options = [];
+    (Array.isArray(profiles) ? profiles : []).forEach(entry => {
+        const pid = String(entry?.profile_id || entry?.id || '').trim();
+        if(!pid || seen.has(pid)) return;
+        seen.add(pid);
+        const label = String(entry?.label || entry?.display_name || pid).trim();
+        const suffix = entry?.logged_in === true ? '（已登录）' : (entry?.logged_in === false ? '（未登录）' : '');
+        options.push({ value: pid, text: label !== pid ? `${label} (${pid})${suffix}` : `${pid}${suffix}` });
+    });
+    if(!seen.has(normalizedCurrent)){
+        options.unshift({ value: normalizedCurrent, text: normalizedCurrent === 'default' ? 'default（默认账户）' : `${normalizedCurrent}（当前绑定）` });
+    }
+    cliProfileInput.innerHTML = options.map(opt => `<option value="${escapeAttr(opt.value)}">${escapeHtml(opt.text)}</option>`).join('');
+    cliProfileInput.value = normalizedCurrent;
+    cliProfileInput.disabled = Boolean(forbidden);
+    if(cliProfileHint){
+        cliProfileHint.textContent = forbidden
+            ? '当前角色无权读取 LibTV 账户目录，已只读显示当前绑定档案；请联系管理员配置。'
+            : '绑定已登录的 LibTV CLI 账户档案，多个平台项可分别绑定不同账户。';
+    }
+}
+async function loadLibtvProfileOptionsForProvider(item){
+    if(!item || !cliProfileInput) return;
+    const targetProviderId = item.id;
+    const currentProfileId = String(item.cli_profile_id || 'default').trim() || 'default';
+    const myGen = ++libtvProviderProfileGen;
+    libtvProfileForbidden = false;
+    renderCliProfileSelectOptions(currentProfileId, [], false);
+    try {
+        const { data } = await requestJson('/api/cli/libtv/profiles', { method: 'GET' }, '读取 LibTV 账户列表失败');
+        if(myGen !== libtvProviderProfileGen || selectedId !== targetProviderId) return;
+        libtvProfileForbidden = false;
+        const profiles = Array.isArray(data?.profiles) ? data.profiles : (Array.isArray(data) ? data : []);
+        renderCliProfileSelectOptions(currentProfileId, profiles, false);
+        updateProbeAvailability();
+    } catch(error){
+        if(myGen !== libtvProviderProfileGen || selectedId !== targetProviderId) return;
+        if(error?.status === 403){
+            libtvProfileForbidden = true;
+            renderCliProfileSelectOptions(currentProfileId, [], true);
+            updateProbeAvailability();
+            return;
+        }
+        libtvProfileForbidden = false;
+        renderCliProfileSelectOptions(currentProfileId, [], false);
+        updateProbeAvailability();
+    }
+}
+function normalizeLibtvModelsToProbePayload(rawModels){
+    const list = Array.isArray(rawModels) ? rawModels : (Array.isArray(rawModels?.models) ? rawModels.models : []);
+    const all = [];
+    const modelNames = {};
+    const seen = new Set();
+    list.forEach(entry => {
+        if(!entry || typeof entry !== 'object') return;
+        const key = String(entry.key || entry.id || '').trim();
+        if(!key || /\s|[\x00-\x1f]/.test(key) || seen.has(key)) return;
+        seen.add(key);
+        all.push(key);
+        const displayName = String(entry.name || key).trim() || key;
+        modelNames[key] = displayName;
+    });
+    return {
+        ok: true,
+        all,
+        image_models: [],
+        chat_models: [],
+        video_models: all.slice(),
+        audio_models: [],
+        model_names: modelNames,
+        model_names_by_kind: { image: {}, chat: {}, video: { ...modelNames }, audio: {} },
+        message: all.length ? `已从 LibTV CLI 读取 ${all.length} 个视频模型。` : '当前 LibTV 账户未返回可用视频模型。',
+    };
 }
 async function performModelProbe(kind){
     normalizeProviderBaseInput();
@@ -2081,6 +2203,8 @@ async function performModelProbe(kind){
         if(!baseInput.value.trim()){ setStatus('请先填写请求地址', 'warning'); baseInput.focus(); return; }
         if(!validateEditor() || !checkAutofillReview()) return;
     }
+    const profileId = protocol === 'libtv' ? (String(item.cli_profile_id || 'default').trim() || 'default') : '';
+    const myFetchGen = ++libtvModelFetchGen;
     const payload = isCliFetch
         ? {base_url:'', provider_id:item.id, protocol}
         : {base_url:baseInput.value.trim(), api_key:currentProviderApiKey(item),
@@ -2088,15 +2212,29 @@ async function performModelProbe(kind){
             image_request_mode:imageRequestModeInput?.value || item.image_request_mode || 'openai'};
     const revision = providerRevision;
     const isCurrentProbe = () => selectedId === payload.provider_id && providerRevision === revision
+        && myFetchGen === libtvModelFetchGen
         && String(provider()?.protocol || 'openai').toLowerCase() === payload.protocol
+        && (protocol !== 'libtv' || (String(provider()?.cli_profile_id || 'default').trim() || 'default') === profileId)
         && (isCliFetch || (baseInput.value.trim() === payload.base_url && currentProviderApiKey(provider()) === payload.api_key));
     providerProbePending = true;
     updateProbeAvailability();
     setStatus(isCliFetch ? '正在读取 CLI 支持的模型类别…' : '正在同步读取上游模型目录…');
     showVerifyResult(`<span class="verify-detail">${isCliFetch ? '正在读取 CLI 支持的模型类别…' : '正在同步读取模型目录…'}</span>`);
     try {
-        const {data} = await requestJson(modelProbeEndpoints[kind], {method:'POST',
-            headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)}, '模型目录探测失败');
+        let data;
+        if(isCliFetch && protocol === 'libtv'){
+            const resp = await requestJson(
+                `/api/cli/libtv/models?type=video&profile_id=${encodeURIComponent(profileId)}`,
+                { method: 'GET' },
+                '读取 LibTV 视频模型目录失败'
+            );
+            libtvProfileForbidden = false;
+            data = normalizeLibtvModelsToProbePayload(resp.data);
+        } else {
+            const resp = await requestJson(modelProbeEndpoints[kind], {method:'POST',
+                headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)}, '模型目录探测失败');
+            data = resp.data;
+        }
         if(!isCurrentProbe()){
             setStatus('配置已变化，请重新探测当前平台。', 'warning');
             return;
@@ -2131,7 +2269,13 @@ async function performModelProbe(kind){
         }
     } catch(error){
         if(!isCurrentProbe()) return;
-        const message = degradationLabel(error, error.message || '模型目录探测失败');
+        if(protocol === 'libtv' && error?.status === 403){
+            libtvProfileForbidden = true;
+            renderCliProfileSelectOptions(profileId, [], true);
+        }
+        const message = (protocol === 'libtv' && error?.status === 403)
+            ? '当前角色无权读取 LibTV 模型目录，请联系管理员配置。'
+            : degradationLabel(error, error.message || '模型目录探测失败');
         setProviderRuntimeStatus(item.id, 'error', '探测失败');
         renderProviderList();
         setStatus(message, 'error');
@@ -2872,7 +3016,8 @@ function applyProviderPreset(presetKey){
     selectedId = id;
     renderEditor();
     setStatus(trf('api.presetApplied', { name: preset.name }), 'info');
-    if(!preset.base_url || preset.base_url === EXAMPLE_BASE_URL) baseInput?.focus();
+    if(preset.protocol === 'libtv') nameInput?.focus();
+    else if(!preset.base_url || preset.base_url === EXAMPLE_BASE_URL) baseInput?.focus();
     else keyInput?.focus();
 }
 function addProvider(){
@@ -3189,7 +3334,7 @@ async function saveProviders(){
                 : item.image_edit_route
         );
         applyCliProtocolFields(item, item.protocol);
-        item.cli_profile_id = item.protocol === 'kling'
+        item.cli_profile_id = (item.protocol === 'kling' || item.protocol === 'libtv')
             ? (String(item.cli_profile_id || 'default').trim() || 'default')
             : 'default';
         const supportsAdvancedEndpoints = item.id !== 'modelscope' && item.id !== 'volcengine' && !isCliProtocol;
@@ -3248,7 +3393,7 @@ async function saveProviders(){
                 video_models:item.video_models || [],
                 audio_models:item.audio_models || [],
                 video_protocol:item.video_protocol || null,
-                cli_profile_id:item.protocol === 'kling' ? (item.cli_profile_id || 'default') : 'default',
+                cli_profile_id:(item.protocol === 'kling' || item.protocol === 'libtv') ? (item.cli_profile_id || 'default') : 'default',
                 model_names:(item.model_names && typeof item.model_names === 'object') ? item.model_names : {},
                 model_protocols:(item.model_protocols && typeof item.model_protocols === 'object') ? item.model_protocols : {},
                 ms_loras:item.id === 'modelscope' ? (item.ms_loras || []) : [],
