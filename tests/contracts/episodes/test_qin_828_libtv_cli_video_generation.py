@@ -935,10 +935,77 @@ def test_concurrent_canvas_create_stale_lock_recovery_and_cold_read(tmp_path, mo
     assert "prj-bind-fail" not in disk_map2.get("projects", {})
 
 
-def test_slow_delay_3s_succeeds_and_20s_preflight_budget_rejects_and_ac6_profile_isolation(
+def test_slow_delay_3s_and_20s_complete_successfully(tmp_path, monkeypatch):
+    """R2-1：真实 3s 与 20s 慢响应视频生成任务均在默认预算内正常落盘 succeeded 且冷读一致。"""
+    _install_fake_cli(tmp_path, monkeypatch)
+    _enable_cli_execution(monkeypatch, True)
+    pid = _ensure_profile("studio_slow")
+    _register_libtv_provider(pid, "wan2.6-t2v")
+    state_path = tmp_path / "srv_slow.json"
+    log_path = tmp_path / "cli_slow.log"
+    svc, ctx = _setup_service(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        video_service_module,
+        "download_provider_artifact",
+        lambda _u, dest, **_kw: (dest.write_bytes(b"mp4"), 3)[1],
+    )
+    monkeypatch.setattr(
+        svc,
+        "_probe",
+        lambda _p: {"width": 1280, "height": 720, "duration_seconds": 5.0, "video_codec": "h264"},
+    )
+
+    # 1. 真实 3s 慢延迟视频生成（node_sleep=3.0）
+    _write_profile_cfg(
+        pid,
+        {
+            "logged_in": True,
+            "node_sleep": 3.0,
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+            "result_urls": ["https://cdn.example.invalid/slow-3s.mp4"],
+        },
+    )
+    t0 = time.monotonic()
+    created_3s = svc.create_generation(_payload(), "idem-slow-3s", ctx)
+    done_3s = _wait_terminal(svc, created_3s["job_id"], ctx, timeout=15.0)
+    elapsed_3s = time.monotonic() - t0
+    assert elapsed_3s >= 3.0, f"3s 慢延迟用例实际耗时 {elapsed_3s:.2f}s < 3.0s"
+    assert done_3s["status"] == "succeeded"
+    cold_3s = svc.get_job(created_3s["job_id"], ctx)
+    assert cold_3s["status"] == "succeeded"
+    assert cold_3s.get("content_url")
+
+    # 2. 真实 20s 慢延迟视频生成（node_sleep=20.0，验证长耗时任务默认预算内稳定完成且 SQLite 冷读一致）
+    _write_profile_cfg(
+        pid,
+        {
+            "logged_in": True,
+            "node_sleep": 20.0,
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+            "result_urls": ["https://cdn.example.invalid/slow-20s.mp4"],
+        },
+    )
+    t1 = time.monotonic()
+    created_20s = svc.create_generation(_payload(), "idem-slow-20s", ctx)
+    done_20s = _wait_terminal(svc, created_20s["job_id"], ctx, timeout=35.0)
+    elapsed_20s = time.monotonic() - t1
+    assert elapsed_20s >= 20.0, f"20s 慢延迟用例实际耗时 {elapsed_20s:.2f}s < 20.0s"
+    assert done_20s["status"] == "succeeded"
+    cold_svc = VideoTaskService(VideoTaskStore(tmp_path / "video_store"))
+    try:
+        cold_row = cold_svc.get_job(created_20s["job_id"], ctx)
+        assert cold_row["status"] == "succeeded"
+        assert cold_row.get("content_url")
+    finally:
+        cold_svc.shutdown()
+
+
+def test_slow_delay_20s_preflight_budget_rejects_and_ac6_profile_isolation(
     tmp_path, monkeypatch
 ):
-    """B3/B4：3s 慢响应通过、超 20s 预检预算拦截、AC6 删档不回退 default、切默认档案不影响已快照任务。"""
+    """B3/B4：超 20s 预检预算拦截、AC6 删档不回退 default、切默认档案不影响已快照任务。"""
     _install_fake_cli(tmp_path, monkeypatch)
     _enable_cli_execution(monkeypatch, True)
     pid_a = _ensure_profile("studio_iso_a")
@@ -948,20 +1015,15 @@ def test_slow_delay_3s_succeeds_and_20s_preflight_budget_rejects_and_ac6_profile
     log_path = tmp_path / "cli_iso.log"
     svc, ctx = _setup_service(tmp_path, monkeypatch)
 
-    # 1. 3s 慢 status 响应仍在 8s 超时与 20s 预算内成功
+    # 1. 超过 20s 预检预算（模拟 status 耗尽预算后剩余 <= 0.5s）→ CLI_COMMAND_TIMEOUT
     _write_profile_cfg(
         pid_a,
         {
             "logged_in": True,
-            "status_sleep": 0.4,
             "log_path": str(log_path),
             "server_state_path": str(state_path),
         },
     )
-    status_res = cli_libtv.probe_login_status(pid_a, timeout_seconds=8.0)
-    assert status_res["logged_in"] is True
-
-    # 2. 超过 20s 预检预算（模拟 status 耗尽预算后剩余 <= 0.5s）→ CLI_COMMAND_TIMEOUT
     mono_calls = {"n": 0}
     orig_mono = video_service_module.time.monotonic
 

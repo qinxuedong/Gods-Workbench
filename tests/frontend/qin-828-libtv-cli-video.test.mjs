@@ -658,9 +658,10 @@ describe('QIN-828 真实前端模块运行时测试（api-settings.js + producti
     }
   });
 
-  test('T5: AC7 production-controller.js 真实加载并跑通 libtv_cli 选型、提交、终态渲染与刷新恢复', async () => {
+  test('T5: AC7 production-controller.js 真实加载并跑通 libtv_cli 选型、提交、排队/生成中轮询、终态渲染与刷新恢复', async () => {
     const submittedPayloads = [];
     let taskListResponse = [];
+    let pollStep = 0;
     const makeFetch = () => async (url, init = {}) => {
       const u = String(url);
       const method = String(init.method || 'GET').toUpperCase();
@@ -706,7 +707,7 @@ describe('QIN-828 真实前端模块运行时测试（api-settings.js + producti
           text: async () => '{}',
         };
       }
-      if (u.includes('/api/video-tasks') && method === 'POST') {
+      if (u === '/api/video-tasks' && method === 'POST') {
         const body = JSON.parse(init.body);
         submittedPayloads.push(body);
         const created = {
@@ -720,6 +721,30 @@ describe('QIN-828 真实前端模块运行时测试（api-settings.js + producti
         taskListResponse = [created];
         return { ok: true, status: 202, json: async () => created, text: async () => JSON.stringify(created) };
       }
+      if (u.startsWith('/api/video-tasks/job-libtv-ui-1') && method === 'GET') {
+        pollStep += 1;
+        if (pollStep === 1) {
+          const running = {
+            job_id: 'job-libtv-ui-1',
+            status: 'running',
+            provider_id: 'libtv-main',
+            model: 'wan2.6-t2v',
+            production_context: { project_id: 'proj-828', canvas_id: 'cv-828', entity_id: 'ent-828' },
+          };
+          taskListResponse = [running];
+          return { ok: true, status: 200, json: async () => running, text: async () => JSON.stringify(running) };
+        }
+        const done = {
+          job_id: 'job-libtv-ui-1',
+          status: 'succeeded',
+          provider_id: 'libtv-main',
+          model: 'wan2.6-t2v',
+          content_url: '/api/video-tasks/job-libtv-ui-1/artifact',
+          production_context: { project_id: 'proj-828', canvas_id: 'cv-828', entity_id: 'ent-828' },
+        };
+        taskListResponse = [done];
+        return { ok: true, status: 200, json: async () => done, text: async () => JSON.stringify(done) };
+      }
       if (u.includes('/api/video-tasks') && method === 'GET') {
         return {
           ok: true,
@@ -731,6 +756,14 @@ describe('QIN-828 真实前端模块运行时测试（api-settings.js + producti
       return { ok: true, status: 200, json: async () => ({}), text: async () => '{}' };
     };
 
+    const extractTaskRow = (html, jobId) => {
+      const marker = `data-video-task-id="${jobId}"`;
+      const idx = html.indexOf(marker);
+      assert.ok(idx >= 0, `任务列表缺少 ${marker}`);
+      const nextIdx = html.indexOf('data-video-task-id="', idx + marker.length);
+      return nextIdx >= 0 ? html.slice(idx, nextIdx) : html.slice(idx);
+    };
+
     const h1 = createProductionHarness({ fetchImpl: makeFetch() });
     try {
       assert.ok(h1.api, 'production-controller.js 必须暴露 WorkbenchProduction');
@@ -738,16 +771,73 @@ describe('QIN-828 真实前端模块运行时测试（api-settings.js + producti
       await flushMicrotasks();
 
       const sel = h1.elements.get('s5VideoModelSelect');
-      const hasLibtvOption = (
-        sel.options.some(o => String(o.value).includes('libtv-main') && String(o.value).includes('wan2.6-t2v'))
-        || String(sel.innerHTML).includes('libtv-main')
-        || String(sel.value).includes('libtv-main')
+      const optMatch = String(sel.innerHTML).match(/value="([^"]*libtv-main[^"]*wan2\.6-t2v[^"]*)"/);
+      const libtvValue = (
+        sel.options.find(o => String(o.value).includes('libtv-main') && String(o.value).includes('wan2.6-t2v'))?.value
+        || (optMatch && optMatch[1])
+        || (String(sel.value).includes('libtv-main') ? String(sel.value) : '')
       );
-      assert.equal(hasLibtvOption, true, 'AC7: S5 视频模型下拉必须识别并展示 libtv_cli Provider 模型');
+      assert.ok(libtvValue, 'AC7: S5 视频模型下拉必须识别并展示 libtv_cli Provider 模型');
+      sel.value = libtvValue;
+      h1.elements.get('shotPromptInput').value = '赛博雨夜推镜';
+      h1.elements.get('s5DurationInput').value = '5';
+      h1.elements.get('s5AspectRatioSelect').value = '16:9';
 
-      // 2. 模拟刷新后恢复：全新沙箱实例读取已有 succeeded / interrupted / failed / canceled 任务列表
+      // 1. 真实调用 submitI2vVideoTask 触发 POST /api/video-tasks 并断言请求体与 queued 展示
+      const submitted = await h1.api.submitI2vVideoTask({
+        pollIntervalMs: 25,
+        production_context: { project_id: 'proj-828', canvas_id: 'cv-828', entity_id: 'ent-828' },
+      });
+      assert.ok(submitted && submitted.job_id === 'job-libtv-ui-1', 'submitI2vVideoTask 必须返回已创建的任务');
+      assert.equal(submittedPayloads.length, 1, '必须真实发出 1 次 POST /api/video-tasks');
+      assert.equal(submittedPayloads[0].provider_id, 'libtv-main');
+      assert.equal(submittedPayloads[0].model, 'wan2.6-t2v');
+      assert.equal(submittedPayloads[0].prompt, '赛博雨夜推镜');
+      assert.equal(submittedPayloads[0].duration, 5);
+      assert.equal(submittedPayloads[0].aspect_ratio, '16:9');
+      assert.deepEqual(submittedPayloads[0].production_context, {
+        project_id: 'proj-828',
+        canvas_id: 'cv-828',
+        entity_id: 'ent-828',
+      });
+
+      const readout = h1.elements.get('s5TaskStatusReadout');
+      const tasksList = h1.elements.get('s5VideoTasksList');
+      assert.match(readout.textContent, /job-libtv-ui-1.*queued/, '入队后状态栏必须显示 queued');
+      const queuedRow = extractTaskRow(tasksList.innerHTML, 'job-libtv-ui-1');
+      assert.match(queuedRow, /text-amber-300[^>]*>queued</, 'queued 任务必须展示 amber 徽标与可见 queued 文本');
+
+      // 2. 等待第一次真实轮询：queued → running
+      await new Promise(resolve => setTimeout(resolve, 35));
+      await flushMicrotasks();
+      assert.ok(pollStep >= 1, '必须触发真实 pollVideoTaskStatus 轮询');
+      if (pollStep === 1) {
+        assert.match(readout.textContent, /job-libtv-ui-1.*running/, '生成中轮询后状态栏必须显示 running');
+        const runningRow = extractTaskRow(tasksList.innerHTML, 'job-libtv-ui-1');
+        assert.match(runningRow, /text-amber-300[^>]*>running</, 'running 任务必须展示可见 running 徽标');
+      }
+
+      // 3. 等待第二次真实轮询：running → succeeded（含成功徽标与「查看视频」播放链接）
+      const waitStart = Date.now();
+      while (pollStep < 2 && Date.now() - waitStart < 500) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        await flushMicrotasks();
+      }
+      await flushMicrotasks();
+      assert.ok(pollStep >= 2, '轮询必须推进至终态 succeeded');
+      assert.match(readout.textContent, /job-libtv-ui-1.*succeeded/, '终态后状态栏必须显示 succeeded');
+      const doneRow = extractTaskRow(tasksList.innerHTML, 'job-libtv-ui-1');
+      assert.match(doneRow, /text-emerald-300[^>]*>succeeded</, 'succeeded 任务必须展示 emerald 徽标与可见 succeeded 文本');
+      assert.ok(
+        doneRow.includes('href="/api/video-tasks/job-libtv-ui-1/artifact"')
+          && doneRow.includes('data-video-task-link="job-libtv-ui-1"')
+          && doneRow.includes('>查看视频<'),
+        'succeeded 任务必须渲染可点击的「查看视频」播放链接'
+      );
+
+      // 4. 模拟刷新后恢复：全新沙箱实例读取已有 succeeded / interrupted / failed / canceled 四类终态任务
       taskListResponse = [
-        { job_id: 'job-s1', status: 'succeeded', provider_id: 'libtv-main', model: 'wan2.6-t2v', artifact: { url: '/api/video-tasks/job-s1/artifact' }, production_context: { project_id: 'proj-828' } },
+        { job_id: 'job-s1', status: 'succeeded', provider_id: 'libtv-main', model: 'wan2.6-t2v', content_url: '/api/video-tasks/job-s1/artifact', production_context: { project_id: 'proj-828' } },
         { job_id: 'job-i1', status: 'interrupted', result_unknown: true, provider_id: 'libtv-main', model: 'wan2.6-t2v', error: { code: 'VIDEO_CREATE_RESULT_UNKNOWN', message: '状态未知' }, production_context: { project_id: 'proj-828' } },
         { job_id: 'job-f1', status: 'failed', provider_id: 'libtv-main', model: 'wan2.6-t2v', error: { code: 'VIDEO_PROVIDER_FAILED', message: '生成失败' }, production_context: { project_id: 'proj-828' } },
         { job_id: 'job-c1', status: 'canceled', provider_id: 'libtv-main', model: 'wan2.6-t2v', production_context: { project_id: 'proj-828' } },
@@ -762,7 +852,24 @@ describe('QIN-828 真实前端模块运行时测试（api-settings.js + producti
       await h2.api.initRouting('proj-828', false);
       await flushMicrotasks();
       const listHtml = h2.elements.get('s5VideoTasksList').innerHTML;
-      assert.ok(listHtml.includes('job-s1') && listHtml.includes('job-i1') && listHtml.includes('job-f1') && listHtml.includes('job-c1'), '刷新恢复必须渲染 succeeded/interrupted/failed/canceled 四类终态任务');
+
+      const sRow = extractTaskRow(listHtml, 'job-s1');
+      assert.match(sRow, /text-emerald-300[^>]*>succeeded</, '刷新恢复 succeeded 必须展示 emerald 徽标与 succeeded 文本');
+      assert.ok(
+        sRow.includes('href="/api/video-tasks/job-s1/artifact"')
+          && sRow.includes('data-video-task-link="job-s1"')
+          && sRow.includes('>查看视频<'),
+        '刷新恢复 succeeded 必须保留「查看视频」链接'
+      );
+
+      const iRow = extractTaskRow(listHtml, 'job-i1');
+      assert.match(iRow, /text-amber-300[^>]*>interrupted</, '刷新恢复 interrupted 必须展示 amber 徽标与 interrupted 文本');
+
+      const fRow = extractTaskRow(listHtml, 'job-f1');
+      assert.match(fRow, /text-rose-300[^>]*>failed</, '刷新恢复 failed 必须展示 rose 徽标与 failed 文本');
+
+      const cRow = extractTaskRow(listHtml, 'job-c1');
+      assert.match(cRow, /text-amber-300[^>]*>canceled</, '刷新恢复 canceled 必须展示 amber 徽标与 canceled 文本');
     } finally {
       h2.api?.stopS5TaskPolling?.();
       h2.cleanup();
