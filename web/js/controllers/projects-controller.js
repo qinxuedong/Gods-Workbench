@@ -180,46 +180,18 @@ window.WorkbenchProjects = (function () {
     return isNaN(date.getTime()) ? '近期' : date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
   };
 
-  // 黑金拟物 Toast 提示消息
+  // 顶栏中心统一信息播报（保留 showToast 导出契约）
   function showToast(message, type = 'info') {
-    const container = document.getElementById('workbenchToastContainer');
-    if (!container) return;
-    const toast = document.createElement('div');
-    const isSuccess = type === 'success';
-    const isWarning = type === 'warning';
-    const isDanger = type === 'danger' || type === 'error';
-
-    const borderColor = isSuccess ? 'border-emerald-500/40' : (isWarning ? 'border-amber-500/40' : (isDanger ? 'border-red-500/40' : 'border-[#dfc384]/40'));
-    const glowColor = isSuccess ? 'rgba(52,211,153,0.2)' : (isWarning ? 'rgba(245,158,11,0.2)' : (isDanger ? 'rgba(239,68,68,0.25)' : 'rgba(223,195,132,0.2)'));
-    const iconName = isSuccess ? 'check-circle' : (isWarning ? 'alert-circle' : (isDanger ? 'alert-triangle' : 'info'));
-    const textColor = isSuccess ? 'text-emerald-400' : (isWarning ? 'text-amber-400' : (isDanger ? 'text-red-400' : 'text-[#eddab3]'));
-
     const text = (typeof message === 'object' && message !== null)
       ? (message.message || message.detail || JSON.stringify(message))
       : String(message ?? '');
-
-    toast.className = `bay-inset p-2.5 px-3.5 rounded-xl border ${borderColor} gw-type-body-sm font-mono flex items-center space-x-2.5 shadow-2xl transition-all duration-300 pointer-events-auto opacity-0 translate-y-2`;
-    toast.style.boxShadow = `0 8px 24px rgba(0,0,0,0.9), 0 0 12px ${glowColor}`;
-    toast.style.background = 'linear-gradient(135deg, #181b24 0%, #0c0d12 100%)';
-    toast.innerHTML = `
-      <i data-lucide="${iconName}" class="w-4 h-4 ${textColor} shrink-0"></i>
-      <span class="text-slate-200">${esc(text)}</span>
-    `;
-    container.appendChild(toast);
-    window.lucide?.createIcons();
-
-    // 入场动画
-    requestAnimationFrame(() => {
-      toast.classList.remove('opacity-0', 'translate-y-2');
-      toast.classList.add('opacity-100', 'translate-y-0');
-    });
-
-    // 2.8秒后自动淡出并移除
-    setTimeout(() => {
-      toast.classList.remove('opacity-100', 'translate-y-0');
-      toast.classList.add('opacity-0', '-translate-y-2');
-      setTimeout(() => toast.remove(), 300);
-    }, 2800);
+    const tone = type === 'success'
+      ? 'success'
+      : (type === 'warning' ? 'warning' : ((type === 'danger' || type === 'error') ? 'danger' : 'info'));
+    const bus = window.GWTopbarStatus;
+    if (bus && typeof bus.announce === 'function' && (typeof bus.snapshot !== 'function' || bus.snapshot() !== null)) {
+      bus.announce(text, { phase: 'done', tone, durationMs: 3600 });
+    }
   }
 
   // 1. 加载项目数据与状态统计（带代际号与取消令牌，避免慢响应/快速切换/乱序覆盖）

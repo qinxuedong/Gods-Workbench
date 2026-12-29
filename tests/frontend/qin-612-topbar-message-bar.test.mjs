@@ -154,17 +154,17 @@ test('AC5 超长文字从右向左滚动、无省略号，滚动时长按位移�
     assert.ok(last.scrollEndAt > Date.now(), '滚动须带结束时刻，供 TTL 到点后等待');
 });
 
-/* ------------------------ AC9 分流：撤销 toast 保留 ------------------------ */
+/* ------------------------ AC9 统一收编：撤销提示走顶栏内联动作槽 ------------------------ */
 
-test('AC9 带撤销的底部 toast 保留在底部，不与中条重复同一句', () => {
+test('AC9 带撤销的整理提示统一收编至顶栏内联动作槽，不再创建底部浮窗', () => {
     const controller = read('web/js/controllers/assets-controller.js');
-    assert.match(controller, /function showShellOrganizeToast\(text, undoable/, '带撤销 toast 函数须保留');
-    assert.match(controller, /data-asset-organize-undo-now/, '撤销操作按钮须保留在底部 toast');
+    assert.match(controller, /function showShellOrganizeToast\(text, undoable/, '带撤销提示函数须保留');
+    assert.match(controller, /showShellOrganizeToast[\s\S]{0,600}?GWTopbarStatus/, '整理提示须接入 GWTopbarStatus 统一入口');
+    assert.match(controller, /label:\s*['"]撤销['"]/, '撤销动作按钮须通过顶栏 action 槽透传');
+    assert.doesNotMatch(controller, /asset-organize-toast/, '不得再创建底部 .asset-organize-toast 浮窗');
     const manager = read('web/js/modules/asset-manager.js');
     assert.match(manager, /function announceTopbarStatus/, '资产页状态投影须接入统一入口');
     assert.match(manager, /bus\.announce\(value,\s*\{[\s\S]{0,120}tone:/, 'setStatus 文案须带 tone 与 phase 走统一入口');
-    // 带撤销的 toast 仍写自己的节点，不调用中条入口。
-    assert.doesNotMatch(controller, /showShellOrganizeToast[\s\S]{0,400}?GWTopbarStatus\.announce/, '撤销 toast 不得同时写入中条同一句');
 });
 
 /* ------------------- 真实 import 产品模块 + 真实计时器 ------------------- */

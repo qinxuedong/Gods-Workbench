@@ -356,7 +356,7 @@ window.WorkbenchStoryboard = (function () {
       next_action: nextAction
     };
     renderGrid();
-    window.alert?.(`分镜动作已阻塞：${code}。${message} 下一步：${nextAction}。`);
+    window.GWTopbarStatus?.announce?.(`分镜动作已阻塞：${code}。${message} 下一步：${nextAction}。`, { phase: 'done', tone: 'danger', durationMs: 5200 });
     return null;
   }
 

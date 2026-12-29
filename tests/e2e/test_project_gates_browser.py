@@ -88,7 +88,7 @@ def test_browser_creates_and_reads_back_project_gates(monkeypatch, tmp_path):
                     "window.HardwareDeck?.authState?.authenticated === true"
                 )
 
-                page.locator('button[onclick*="newProjectModal"]').first.click()
+                page.locator('button[onclick*="openNewProjectModal"], button[title="新建项目"]').first.click()
                 page.fill("#newProjectNameInput", "Browser stage gate project")
                 page.select_option("#newProjectTypeSelect", "series")
                 page.fill("#newProjectDescInput", "Isolated real browser contract")
@@ -98,7 +98,7 @@ def test_browser_creates_and_reads_back_project_gates(monkeypatch, tmp_path):
                 )
                 page.locator("#newProjectModal button[type=submit]").click()
                 page.wait_for_function(
-                    "document.querySelector('#workbenchToastContainer')?.innerText.includes('v1')",
+                    "document.querySelector('[data-gw-topbar-status]')?.innerText.includes('v1')",
                     timeout=15000,
                 )
 
@@ -123,7 +123,7 @@ def test_browser_creates_and_reads_back_project_gates(monkeypatch, tmp_path):
                     ("script", "Script review", "pending", 1),
                     ("layout", "Layout review", "pending", 1),
                 ]
-                toast = page.locator("#workbenchToastContainer").inner_text()
+                toast = page.locator("[data-gw-topbar-status]").inner_text()
                 assert (
                     "Script review" in toast
                     and "pending" not in toast

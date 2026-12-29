@@ -128,6 +128,10 @@ function createHarness(fetchImpl) {
         FORBIDDEN_MESSAGE: '权限不足',
         CONFLICT_MESSAGE: '版本冲突',
         SERVICE_UNAVAILABLE_MESSAGE: '后端服务暂不可用'
+      },
+      GWTopbarStatus: {
+        snapshot: () => ({ phase: 'idle', text: '准备就绪' }),
+        announce: (msg) => { toasts.push(String(msg)); return toasts.length; }
       }
     },
     document: {

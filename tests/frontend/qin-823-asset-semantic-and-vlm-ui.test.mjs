@@ -626,6 +626,15 @@ test('QIN-823 AC4/B14/B16/B17: 真实 import assets-controller.js 于 DOM 宿主
     globalThis.window.innerWidth = 1440;
     globalThis.window.innerHeight = 900;
     globalThis.window.matchMedia = () => ({matches: false, addEventListener() {}, removeEventListener() {}});
+    const topbarAnnouncements = [];
+    globalThis.window.GWTopbarStatus = {
+      snapshot: () => ({phase: 'idle', text: '准备就绪'}),
+      announce: (text, opts = {}) => {
+        const entry = {text: String(text ?? ''), opts: {...opts}};
+        topbarAnnouncements.push(entry);
+        return topbarAnnouncements.length;
+      },
+    };
     globalThis.MutationObserver = class { observe() {} disconnect() {} };
     globalThis.CSS = {escape: (v) => String(v)};
 
@@ -677,10 +686,14 @@ test('QIN-823 AC4/B14/B16/B17: 真实 import assets-controller.js 于 DOM 宿主
     };
 
     const assertToastActionNavigates = (label) => {
-      const toastAction = host.document.getElementById('assetOrganizeToast')?.querySelector('[data-shell-organize-toast-action]');
-      assert.ok(toastAction, `${label}：必须渲染 [data-shell-organize-toast-action] 按钮`);
-      toastAction.dispatchEvent({type: 'click', bubbles: true, preventDefault() {}, stopPropagation() {}});
-      assert.equal(globalThis.location.href, '/static/pages/settings.html?section=smart-search', `${label}：点击外壳 Toast「前往设置」必须跳转到 ?section=smart-search`);
+      assert.equal(host.document.querySelector('[id="assetOrganizeToast"]'), null, `${label}：收编顶栏后不得残留旧 #assetOrganizeToast 浮窗`);
+      const last = topbarAnnouncements[topbarAnnouncements.length - 1];
+      assert.ok(last, `${label}：必须通过 GWTopbarStatus.announce 播报提示`);
+      assert.equal(last.opts?.durationMs, 8000, `${label}：显式前往设置动作须保持 8000ms`);
+      const action = last.opts?.action;
+      assert.ok(action && typeof action.onClick === 'function' && String(action.label || '').includes('前往设置'), `${label}：必须在顶栏动作槽提供「前往设置」按钮`);
+      action.onClick();
+      assert.equal(globalThis.location.href, '/static/pages/settings.html?section=smart-search', `${label}：点击顶栏「前往设置」必须跳转到 ?section=smart-search`);
     };
 
     // 1. 分支 A（预检未配置）：菜单项不禁用，点击弹 Toast「前往设置」并真实点击跳转（改坏 onClick 必红）
@@ -737,8 +750,9 @@ test('QIN-823 AC4/B14/B16/B17: 真实 import assets-controller.js 于 DOM 宿主
     noBridgeBtn.dispatchEvent({type: 'click', bubbles: true, preventDefault() {}, stopPropagation() {}});
     await wait(20);
     assert.equal(rawContentLabelFetches.length, 0, 'assets-controller.js 不得绕过桥接裸调 content-labels/jobs');
-    const initToast = host.document.getElementById('assetOrganizeToast');
-    assert.ok(initToast && String(initToast.innerHTML).includes('素材库视图正在初始化'), '桥接未就绪时必须给出显式提示');
+    assert.equal(host.document.querySelector('[id="assetOrganizeToast"]'), null, '桥接未就绪提示不得残留旧 #assetOrganizeToast 浮窗');
+    const initAnnouncement = topbarAnnouncements[topbarAnnouncements.length - 1];
+    assert.ok(initAnnouncement && initAnnouncement.text.includes('素材库视图正在初始化'), '桥接未就绪时必须通过顶栏给出显式提示');
 
     // 5. 已配置且桥接就绪：消费 onProgress 对象签名（不得出现 [object Object]）并呈现终态
     const bridgeCalls = [];
@@ -755,9 +769,10 @@ test('QIN-823 AC4/B14/B16/B17: 真实 import assets-controller.js 于 DOM 宿主
     await wait(20);
     assert.equal(bridgeCalls.length, 1);
     assert.equal(bridgeCalls[0].rootId, 'root_0123456789abcdef01234567');
-    const doneToast = host.document.getElementById('assetOrganizeToast');
-    assert.ok(doneToast && !String(doneToast.innerHTML).includes('[object Object]'));
-    assert.ok(String(doneToast.innerHTML).includes('VLM 自动打标完成'));
+    assert.equal(host.document.querySelector('[id="assetOrganizeToast"]'), null, '终态提示不得残留旧 #assetOrganizeToast 浮窗');
+    const doneAnnouncement = topbarAnnouncements[topbarAnnouncements.length - 1];
+    assert.ok(doneAnnouncement && !doneAnnouncement.text.includes('[object Object]'));
+    assert.ok(doneAnnouncement.text.includes('VLM 自动打标完成'));
 
     // 6. B14：桥接抛出无错误码的权限 Error（含 "VLM" 文案）绝不能误判为未配置并渲染「前往设置」按钮
     activeBridge = {
@@ -769,9 +784,10 @@ test('QIN-823 AC4/B14/B16/B17: 真实 import assets-controller.js 于 DOM 宿主
     const permBtn = await openMenuAndFindVlmItem();
     permBtn.dispatchEvent({type: 'click', bubbles: true, preventDefault() {}, stopPropagation() {}});
     await wait(20);
-    const permToast = host.document.getElementById('assetOrganizeToast');
-    assert.ok(permToast && String(permToast.innerHTML).includes('仅可对可管理的持久资源根运行 VLM 自动打标'));
-    assert.equal(host.document.getElementById('assetOrganizeToast')?.querySelector('[data-shell-organize-toast-action]') ?? null, null, '无错误码的权限 Error 不得渲染前往设置按钮');
+    assert.equal(host.document.querySelector('[id="assetOrganizeToast"]'), null, '权限报错不得残留旧 #assetOrganizeToast 浮窗');
+    const permAnnouncement = topbarAnnouncements[topbarAnnouncements.length - 1];
+    assert.ok(permAnnouncement && permAnnouncement.text.includes('仅可对可管理的持久资源根运行 VLM 自动打标'));
+    assert.equal(permAnnouncement.opts?.action ?? null, null, '无错误码的权限 Error 不得渲染前往设置按钮');
   } finally {
     globalThis.MutationObserver = origMutationObserver;
     globalThis.CSS = origCSS;

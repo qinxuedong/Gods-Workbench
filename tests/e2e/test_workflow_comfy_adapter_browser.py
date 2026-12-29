@@ -113,16 +113,16 @@ def test_legacy_adapter_conflict_then_upgrade_and_refresh_hint(monkeypatch, tmp_
         page.locator("#btnImportComfyUi").click()
         # 等待冲突 toast 出现（包含 legacy 版本信息）
         page.wait_for_function(
-            '() => document.querySelector("#toastBanner")?.innerText?.includes("legacy") || '
-            + 'document.querySelector("#toastBanner")?.innerText?.includes("旧版")',
+            '() => document.querySelector("[data-gw-topbar-status]")?.innerText?.includes("legacy") || '
+            + 'document.querySelector("[data-gw-topbar-status]")?.innerText?.includes("旧版")',
             timeout=10000,
         )
-        toast_text = page.locator("#toastBanner").inner_text()
+        toast_text = page.locator("[data-gw-topbar-status]").inner_text()
         assert (
             "已安装的 ComfyUI 页面适配是旧版本，点「升级适配」即可更新" in toast_text
         ), toast_text
         assert "（已安装版本：legacy-9b0ff8a，需要版本：2）" in toast_text, toast_text
-        upgrade_btn = page.locator("#toastActionBtn")
+        upgrade_btn = page.locator(".gw-topbar-msg-bar .gw-topbar-action-btn")
         assert upgrade_btn.inner_text() == "升级适配"
         _shot(page, "legacy-conflict-prompt")
         assert target.read_bytes() == legacy, "冲突时文件应保持原样"
@@ -136,7 +136,7 @@ def test_legacy_adapter_conflict_then_upgrade_and_refresh_hint(monkeypatch, tmp_
         )
         upgrade_btn.click()
         page.locator(
-            "#toastBanner",
+            "[data-gw-topbar-status]",
             has_text="页面适配已升级到 v2，请刷新 ComfyUI 页面以加载新脚本",
         ).wait_for()
         assert bodies == ['{"adapter_upgrade":true}'], bodies
@@ -195,17 +195,17 @@ def test_unknown_adapter_no_upgrade_button_and_file_unchanged(monkeypatch, tmp_p
 
         page.locator("#btnImportComfyUi").click()
         page.locator(
-            "#toastBanner", has_text="（已安装版本：unknown，需要版本：2）"
+            "[data-gw-topbar-status]", has_text="（已安装版本：unknown，需要版本：2）"
         ).wait_for()
         assert (
             "ComfyUI 里有一个不是神工坊安装的同名文件，为了安全不会覆盖，请手动移走后重试"
-            in page.locator("#toastBanner").inner_text()
+            in page.locator("[data-gw-topbar-status]").inner_text()
         )
-        toast_text = page.locator("#toastBanner").inner_text()
+        toast_text = page.locator("[data-gw-topbar-status]").inner_text()
         assert "导入 ComfyUI 失败" not in toast_text, toast_text
 
         # 不应有「升级适配」按钮
-        assert not page.locator("#toastActionBtn").count(), "未知文件不应有升级按钮"
+        assert not page.locator(".gw-topbar-msg-bar .gw-topbar-action-btn").count(), "未知文件不应有升级按钮"
         _shot(page, "unknown-no-upgrade-button")
 
         # 验证文件内容未变

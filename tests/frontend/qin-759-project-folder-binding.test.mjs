@@ -119,11 +119,15 @@ function createHarness(fetchImpl) {
   context.window.window = context.window;
   context.window.document = context.document;
   context.window.HardwareDeck = context.HardwareDeck;
+  context.window.GWTopbarStatus = {
+    snapshot: () => ({ phase: 'idle', text: '准备就绪' }),
+    announce: (msg, opts = {}) => {
+      toasts.push({ innerHTML: String(msg), textContent: String(msg), tone: opts?.tone || 'info', opts });
+      return toasts.length;
+    }
+  };
 
   runInContext(controllerSource, context);
-
-  const toastContainer = getEl('workbenchToastContainer');
-  toastContainer.appendChild = child => toasts.push(child);
 
   const ctrl = context.window.WorkbenchProjects;
   return { ctrl, getEl, toasts, openedModals, closedModals, HardwareDeck: context.HardwareDeck };

@@ -226,7 +226,7 @@ window.WorkbenchCollab = (() => {
     try {
       if (!window.AssetReview?.openTeamManagement) throw new Error('团队管理模块尚未加载，请刷新页面后重试。');
       await window.AssetReview.openTeamManagement(tab);
-    } catch (error) { window.alert(error.message || '团队管理读取失败，请稍后重试。'); }
+    } catch (error) { window.GWTopbarStatus?.announce?.(error.message || '团队管理读取失败，请稍后重试。', { phase: 'done', tone: 'danger', durationMs: 4800 }); }
   }
 
   function clearMessageTimer() {

@@ -522,7 +522,6 @@ window.WorkbenchAssets = (() => {
     catEl?.querySelectorAll?.('.is-context-open').forEach(el => el.classList.remove('is-context-open'));
   }
 
-  let shellOrganizeToastTimer = 0;
   function openShellSmartSearchSettings() {
     const targetUrl = '/static/pages/settings.html?section=smart-search';
     if (typeof window !== 'undefined' && window.location) {
@@ -533,38 +532,23 @@ window.WorkbenchAssets = (() => {
     }
   }
   function showShellOrganizeToast(text, undoable = false, action = null) {
-    document.getElementById('assetOrganizeToast')?.remove();
-    if (shellOrganizeToastTimer) {
-      clearTimeout(shellOrganizeToastTimer);
-      shellOrganizeToastTimer = 0;
-    }
-    const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&#39;',
-    }[ch]));
-    const toast = document.createElement('div');
-    toast.id = 'assetOrganizeToast';
-    toast.className = 'asset-organize-toast';
-    toast.setAttribute('role', 'status');
-    const hasAction = Boolean(action && action.label && typeof action.onClick === 'function');
-    toast.innerHTML = `<i data-lucide="folder-cog"></i><span>${esc(text)}</span>${undoable ? '<button type="button" class="asset-organize-toast-undo" data-asset-organize-undo-now><i data-lucide="undo-2"></i><span>撤销</span></button>' : ''}${hasAction ? `<button type="button" class="asset-organize-toast-action" data-shell-organize-toast-action>${esc(action.label)}</button>` : ''}`;
-    if (hasAction) {
-      toast.querySelector('[data-shell-organize-toast-action]')?.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        action.onClick();
-      });
-    }
-    document.body.appendChild(toast);
-    window.lucide?.createIcons();
-    const durationMs = hasAction ? 8000 : 4200;
-    shellOrganizeToastTimer = setTimeout(() => {
-      shellOrganizeToastTimer = 0;
-      toast.remove();
-    }, durationMs);
+    const bus = window.GWTopbarStatus;
+    if (!bus || typeof bus.announce !== 'function' || (typeof bus.snapshot === 'function' && bus.snapshot() === null)) return;
+    const message = String(text ?? '');
+    const explicitAction = (action && action.label && typeof action.onClick === 'function')
+      ? { label: String(action.label), onClick: action.onClick }
+      : null;
+    const resolvedAction = explicitAction || (undoable ? {
+      label: '撤销',
+      onClick: () => { organizeBridge()?.undoLast?.(); }
+    } : null);
+    const tone = /失败|无法|不可用|错误|未配置|权限不足|无权/.test(message) ? 'danger' : 'info';
+    bus.announce(message, {
+      phase: 'done',
+      tone,
+      durationMs: explicitAction ? 8000 : 4200,
+      action: resolvedAction,
+    });
   }
 
   function openShellOrganizeMenu(target, clientX, clientY) {
@@ -1765,10 +1749,6 @@ window.WorkbenchAssets = (() => {
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('click', (e) => {
       if (!e.target.closest?.('#assetOrganizeMenu')) closeShellOrganizeMenu();
-      if (e.target.closest?.('[data-asset-organize-undo-now]')) {
-        document.getElementById('assetOrganizeToast')?.remove();
-        organizeBridge()?.undoLast();
-      }
     });
     document.addEventListener('keydown', (e) => {
       if (!document.getElementById('assetVaultFrame')?.offsetParent) return;

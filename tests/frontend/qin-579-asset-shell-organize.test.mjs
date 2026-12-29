@@ -233,6 +233,11 @@ test('QIN-656 AC3: shell 挂载根菜单仅在就绪且有权限时补跑镜头�
     clearTimeout() {},
     console,
   });
+  const announced = [];
+  window.GWTopbarStatus = {
+    snapshot: () => ({ phase: 'idle', text: '准备就绪' }),
+    announce: (msg, opts = {}) => { announced.push({ msg: String(msg), opts }); return announced.length; },
+  };
   window.window = window;
   runInContext(controller, context);
 
@@ -265,7 +270,7 @@ test('QIN-656 AC3: shell 挂载根菜单仅在就绪且有权限时补跑镜头�
   assert.equal(vectors.disabled, false, 'enabled setting and ready local model enable the action');
   await vectors.dispatch('click');
   assert.deepEqual(calls, [['root_0123456789abcdef01234567', 'Film']]);
-  assert.match(document.getElementById('assetOrganizeToast')?.innerHTML || '', /补跑完成/);
+  assert.ok(announced.some(item => /补跑完成/.test(item.msg)), '应经 GWTopbarStatus.announce 播报补跑完成');
 
   const child = categories.querySelector('[data-asset-tree-entry="mine:folder:folder_123"]');
   assert.ok(child, 'full controller renders the nested folder');
@@ -316,10 +321,11 @@ test('AC4: 整理弹窗事件委托、重名冲突与 Ctrl+Z 撤销 Toast', () =
   // 桥接方法预载物理路径
   assert.match(manager, /await loadAssetAllowedRootPaths\?\.\(\);[\s\S]{0,100}assetOrganizeTargetFromKey/);
 
-  // 撤销 Toast
-  assert.match(controller, /['"]assetOrganizeToast['"]/);
-  assert.match(controller, /asset-organize-toast/);
-  assert.match(controller, /data-asset-organize-undo-now/);
+  // 撤销提示统一走顶栏内联动作槽
+  assert.match(controller, /function showShellOrganizeToast/);
+  assert.match(controller, /GWTopbarStatus/);
+  assert.match(controller, /label:\s*['"]撤销['"]/);
+  assert.match(controller, /organizeBridge\(\)\?\.undoLast/);
 
   // Ctrl+Z 快捷键捕获
   assert.match(controller, /\(e\.ctrlKey \|\| e\.metaKey\) && e\.key\.toLowerCase\(\) === 'z'/);

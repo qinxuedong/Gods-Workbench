@@ -42,6 +42,7 @@ function createHarness({ search = '', storedProjectId = '', fetchImpl = async ()
     addEventListener() {}
   };
   const storage = new Map(storedProjectId ? [['workspace_project_id', storedProjectId]] : []);
+  const topbarCalls = [];
   const window = {
     location: { search, origin: 'http://127.0.0.1:2077' },
     localStorage: {
@@ -53,12 +54,19 @@ function createHarness({ search = '', storedProjectId = '', fetchImpl = async ()
     URLSearchParams,
     fetch: async (...args) => fetchImpl(...args),
     alert(message) { alerts.push(String(message)); },
+    GWTopbarStatus: {
+      snapshot: () => ({ phase: 'idle', text: '准备就绪' }),
+      announce(message, opts = {}) {
+        topbarCalls.push({ message: String(message), opts });
+        return topbarCalls.length;
+      }
+    },
     lucide: { createIcons() {} }
   };
   window.window = window;
   const context = vm.createContext(window);
   vm.runInContext(controller, context);
-  return { storyboard: window.WorkbenchStoryboard, elements, alerts, storage };
+  return { storyboard: window.WorkbenchStoryboard, elements, alerts, topbarCalls, storage };
 }
 
 test('C9-T3 静态约束：不伪造就绪状态，批量渲染和 PDF 明确受限', () => {
@@ -107,7 +115,7 @@ test('C9-T3 读取真实场次和镜头状态，不从 shot_id 伪造 asset_id',
 
 test('C9-T3 重绘、追加、批量和 PDF 不写入本地伪造状态', () => {
   const alerts = [];
-  const { storyboard, elements } = createHarness({ alerts });
+  const { storyboard, elements, topbarCalls } = createHarness({ alerts });
   storyboard.setShots([{ shot_id: 'SC01_SH001', name: '真实镜头', status: 'completed', version: 1 }]);
   const before = storyboard.getState().shots;
 
@@ -117,8 +125,15 @@ test('C9-T3 重绘、追加、批量和 PDF 不写入本地伪造状态', () => 
   assert.equal(storyboard.exportPdf(), null);
 
   assert.deepEqual(storyboard.getState().shots, before);
-  assert.match(alerts.join('\n'), /RENDER_NOT_INTEGRATED|SHOT_APPEND_NOT_INTEGRATED/);
-  assert.match(alerts.join('\n'), /BATCH_RENDER_OUT_OF_SCOPE/);
-  assert.match(alerts.join('\n'), /PDF_EXPORT_NOT_INTEGRATED/);
+  assert.equal(alerts.length, 0, '分镜阻断动作不得调用原生 alert');
+  assert.ok(topbarCalls.length >= 4, '4 个阻断动作均须通过 GWTopbarStatus.announce 播报');
+  const messages = topbarCalls.map(item => item.message).join('\n');
+  assert.match(messages, /RENDER_NOT_INTEGRATED|SHOT_APPEND_NOT_INTEGRATED/);
+  assert.match(messages, /BATCH_RENDER_OUT_OF_SCOPE/);
+  assert.match(messages, /PDF_EXPORT_NOT_INTEGRATED/);
+  for (const call of topbarCalls) {
+    assert.equal(call.opts?.tone, 'danger');
+    assert.equal(call.opts?.phase, 'done');
+  }
   assert.match(elements.storyboardGrid.innerHTML, /data-gw-degradation="blocked"/);
 });

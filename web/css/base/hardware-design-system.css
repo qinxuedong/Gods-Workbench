@@ -1255,37 +1255,6 @@ table tbody td {
 }
 
 /* 固定顶栏中央系统提示胶囊 */
-.topbar-toast-active {
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
-  max-width: 650px !important;
-  box-shadow: 0 0 16px rgba(0, 0, 0, 0.8), inset 0 1px 2px rgba(255, 255, 255, 0.1) !important;
-}
-.topbar-toast-active.toast-info {
-  border-color: rgba(223, 195, 132, 0.7) !important;
-  box-shadow: 0 0 12px rgba(223, 195, 132, 0.25) !important;
-}
-.topbar-toast-active.toast-error {
-  border-color: rgba(244, 63, 94, 0.8) !important;
-  box-shadow: 0 0 12px rgba(244, 63, 94, 0.35) !important;
-}
-.topbar-toast-btn {
-  margin-left: 6px;
-  padding: 1px 7px;
-  border-radius: 4px;
-  font-family: var(--font-mono, monospace);
-  font-size:var(--gw-type-body-sm);
-  background: #1b1712;
-  color: #dfc384;
-  border: 1px solid rgba(223, 195, 132, 0.5);
-  cursor: pointer;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-}
-.topbar-toast-btn:hover {
-  background: #2b2214;
-  border-color: #eddab3;
-  color: #ffffff;
-}
 
 /* 顶栏工作流执行器硬件状态胶囊 */
 .telemetry-pill {
@@ -1771,29 +1740,6 @@ html[data-theme="light"] body :is(.alert-success, .success-banner) {
   background-color: var(--gw-success-bg) !important;
   color: var(--gw-success) !important;
   border-color: var(--gw-success-border) !important;
-}
-html[data-theme="light"] body .topbar-toast-active,
-html[data-theme="light"] body .toast-banner,
-html[data-theme="light"] body .toast-message {
-  background: var(--gw-surface-overlay) !important;
-  background-image: none !important;
-  color: var(--gw-text) !important;
-  border-color: var(--gold-primary) !important;
-  box-shadow: 0 8px 24px rgb(45 42 34 / .16) !important;
-}
-html[data-theme="light"] body .topbar-toast-active.toast-error,
-html[data-theme="light"] body .toast-banner.is-error {
-  border-color: var(--gw-error) !important;
-  color: var(--gw-error) !important;
-}
-html[data-theme="light"] body .topbar-toast-btn {
-  background: var(--gw-control-bg) !important;
-  color: var(--gw-text) !important;
-  border-color: var(--gw-border) !important;
-}
-html[data-theme="light"] body .topbar-toast-btn:hover {
-  background: rgb(241, 232, 210) !important;
-  color: var(--gold-primary) !important;
 }
 
 /* 设置页局部 Token（压过 .gw-settings-page 自身定义） */
@@ -2986,18 +2932,6 @@ html[data-theme="light"] body .topbar-master-deck .hw-btn-gold:disabled, .topbar
 html[data-theme="light"] body .topbar-master-deck .hw-btn-gold:disabled span, .topbar-master-deck .hw-btn-gold:disabled i {
   color: var(--gw-button-disabled-gold-text) !important;
 }
-html[data-theme="light"] body .toast-banner,
-html[data-theme="light"] body #toastBanner {
-  background: var(--gw-surface-overlay) !important;
-  color: var(--gw-text) !important;
-  border-color: var(--line-2) !important;
-}
-html[data-theme="light"] body #toastBanner.error,
-html[data-theme="light"] body .toast-banner.error {
-  background: var(--gw-error-bg) !important;
-  color: var(--gw-error) !important;
-  border-color: var(--gw-error-border) !important;
-}
 html[data-theme="light"] body .asset-organize-menu {
   background: var(--gw-surface-overlay) !important;
   background-image: none !important;
@@ -3077,12 +3011,6 @@ html[data-theme="light"] body .asset-organize-dialog-hint {
 html[data-theme="light"] body .asset-organize-dialog-error {
   color: var(--gw-error) !important;
 }
-html[data-theme="light"] body .asset-organize-toast {
-  background: var(--gw-surface-overlay) !important;
-  background-image: none !important;
-  color: var(--gw-text) !important;
-  border-color: var(--gw-border) !important;
-}
 html[data-theme="light"] body .asset-detail-media-context-menu section > header small, .asset-detail-media-context-menu section > header span {
   color: var(--gw-text-muted) !important;
 }
@@ -3152,34 +3080,6 @@ html[data-theme="light"] body.gw-signal.gw-legacy-signal:not(.gw-page--home):not
   background: var(--sf-bg) !important;
   background-image: none !important;
   color: var(--sf-text) !important;
-}
-html[data-theme="light"] body .asset-organize-toast {
-  background: var(--gw-surface-card) !important;
-  background-color: var(--gw-surface-card) !important;
-  background-image: none !important;
-  color: var(--gw-text) !important;
-  border-color: var(--gw-border-strong) !important;
-  box-shadow: var(--gw-shadow-card) !important;
-}
-html[data-theme="light"] body .asset-organize-toast > span, .asset-organize-toast > i, .asset-organize-toast > svg {
-  color: var(--gw-text) !important;
-}
-html[data-theme="light"] body .asset-organize-toast button.asset-organize-toast-undo {
-  background: var(--gold-deep) !important;
-  background-color: var(--gold-deep) !important;
-  background-image: none !important;
-  color: var(--gold-primary) !important;
-  border-color: var(--gw-border-strong) !important;
-}
-html[data-theme="light"] body .asset-organize-toast button.asset-organize-toast-undo span, .asset-organize-toast button.asset-organize-toast-undo svg, .asset-organize-toast button.asset-organize-toast-undo i {
-  color: inherit !important;
-}
-html[data-theme="light"] body .asset-organize-toast button.asset-organize-toast-undo:hover, .asset-organize-toast button.asset-organize-toast-undo:focus-visible, .asset-organize-toast button.asset-organize-toast-undo:active {
-  background: var(--gw-control-bg) !important;
-  background-color: var(--gw-control-bg) !important;
-  background-image: none !important;
-  color: var(--gw-text) !important;
-  border-color: var(--gw-text-muted) !important;
 }
 
 /* QIN-772-PASS5-GW-SELECT-BRIDGE */
@@ -3743,7 +3643,7 @@ html body.gw-signal:where(.gw-legacy-signal):not(.gw-page--home):not(:where(.gw-
   .production-dialog, .asset-detail-dialog, .asset-image-dialog,
   .asset-review-drawer, .asset-account-modal, .asset-share-modal, .asset-team-modal,
   .review-drawbar, .review-approval, .review-thread, .review-comment,
-  .review-hint, .account-profile, .share-permissions, .asset-review-toast,
+  .review-hint, .account-profile, .share-permissions,
   .team-create-grid, .team-group, .graph-card, .workflow-list, .side-card,
   .panel, .section-frame, .block, .card, .stage-card, .stage-panel, .stage-shell,
   .observability-panel, .task-table-wrap, .event-list, .overview-summary,

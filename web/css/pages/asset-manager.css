@@ -4462,11 +4462,6 @@ html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-
 .asset-organize-dialog-error { min-height:16px; margin:6px 14px 0; color:#e5a3a3; font-size:var(--gw-type-label-md); }
 .asset-organize-dialog > footer { padding:14px; display:flex; justify-content:flex-end; gap:8px; }
 .asset-organize-dialog-choices { flex-wrap:wrap; }
-.asset-organize-toast { position:fixed; z-index:4350; left:50%; bottom:26px; transform:translateX(-50%); max-width:min(520px,calc(100vw - 32px)); padding:9px 12px; border:1px solid rgba(223,195,132,.3); border-radius:10px; background:linear-gradient(180deg,#1a1f27,#0d0f14); color:var(--text); display:flex; align-items:center; gap:9px; font-size:var(--gw-type-label-md); font-weight:750; box-shadow:0 10px 30px rgba(0,0,0,.5); }
-.asset-organize-toast > svg { width:15px; height:15px; color:#dfc384; flex:0 0 auto; }
-.asset-organize-toast > span { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.asset-organize-toast-undo { margin-left:4px; padding:3px 8px; border:1px solid rgba(223,195,132,.4); border-radius:6px; background:rgba(223,195,132,.12); color:#f3dfb6; display:inline-flex; align-items:center; gap:4px; font-size:var(--gw-type-label-md); font-weight:800; cursor:pointer; }
-.asset-organize-toast-undo svg { width:13px; height:13px; }
 /* QIN-549：治理建议顶栏入口与六类清单抽屉。 */
 .governance-topbar-entry { display:inline-flex; align-items:center; gap:7px; flex:0 0 auto; white-space:nowrap; }
 .governance-topbar-entry > svg { width:15px; height:15px; }

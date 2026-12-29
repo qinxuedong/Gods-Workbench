@@ -242,26 +242,22 @@ function getMediaWidgetOfNode(node) {
 }
 
 function showToast(message, isError = false, actionLabel = "", onAction = null) {
-  if (typeof window.showWorkbenchToast === "function") {
-    window.showWorkbenchToast(message, isError, actionLabel, onAction, 5000);
+  const action = (actionLabel && typeof onAction === "function")
+    ? { label: String(actionLabel), onClick: onAction }
+    : null;
+  const bus = window.GWTopbarStatus;
+  if (bus && typeof bus.announce === "function" && (typeof bus.snapshot !== "function" || bus.snapshot() !== null)) {
+    bus.announce(message, {
+      phase: "done",
+      tone: isError ? "danger" : "info",
+      durationMs: 5000,
+      action,
+    });
     return;
   }
-  const banner = wfGet("toastBanner");
-  if (!banner) return;
-  banner.style.borderColor = isError ? "#f43f5e" : "#dfc384";
-  const btnHtml = actionLabel
-    ? `<button type="button" class="hw-btn btn-size-sm toast-action-btn" id="toastActionBtn">${escapeHtml(actionLabel)}</button>`
-    : "";
-  banner.innerHTML = `<span>${isError ? "⚠️" : "✨"}</span><span>${escapeHtml(message)}</span>${btnHtml}`;
-  banner.classList.add("show");
-  if (actionLabel && typeof onAction === "function") {
-    wfGet("toastActionBtn")?.addEventListener("click", () => {
-      banner.classList.remove("show");
-      onAction();
-    });
+  if (typeof window.showWorkbenchToast === "function") {
+    window.showWorkbenchToast(message, isError, actionLabel, onAction, 5000);
   }
-  clearTimeout(banner._timer);
-  banner._timer = setTimeout(() => banner.classList.remove("show"), 5000);
 }
 
 function escapeHtml(str) {

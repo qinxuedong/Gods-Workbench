@@ -262,7 +262,7 @@ window.WorkbenchProduction = (function () {
     };
     resetReviewState('waiting', nextAction, [code]);
     renderReviewPanel();
-    window.alert(`制片动作已阻塞：${code}。${message}`);
+    window.GWTopbarStatus?.announce?.(`制片动作已阻塞：${code}。${message}`, { phase: 'done', tone: 'danger', durationMs: 5200 });
     return null;
   }
 
@@ -4133,7 +4133,7 @@ window.WorkbenchProduction = (function () {
       state.currentShot = { ...shot, status: 'waiting', next_action: 'configure_executor', data_gaps: [errorCode] };
       resetReviewState('waiting', 'configure_executor', [errorCode]);
       renderReviewPanel();
-      window.alert(`镜头生成已阻塞：${errorCode}。未提交任务，也未伪造进度。`);
+      window.GWTopbarStatus?.announce?.(`镜头生成已阻塞：${errorCode}。未提交任务，也未伪造进度。`, { phase: 'done', tone: 'danger', durationMs: 5200 });
       return Promise.resolve(null);
     }
     // T2 的请求参数由工作流编辑器提供；制片页没有完整 node_info_list 时不猜测节点 schema。
@@ -4141,7 +4141,7 @@ window.WorkbenchProduction = (function () {
     state.currentShot = { ...shot, status: 'waiting', next_action: 'configure_executor', data_gaps: ['NODE_SCHEMA_REQUIRED'] };
     resetReviewState('waiting', 'configure_executor', ['NODE_SCHEMA_REQUIRED']);
     renderReviewPanel();
-    window.alert(message);
+    window.GWTopbarStatus?.announce?.(message, { phase: 'done', tone: 'danger', durationMs: 5200 });
     return Promise.resolve(null);
   }
 

@@ -79,7 +79,46 @@
 
   function statusText(status) { return qin777StatusText(status); }
   function statusClass(status) { return qin777StatusClass(status); }
-  function toast(message, error = false) { const el = q('#episodeToast'); if (!el) return; el.textContent = String(message || '操作完成'); el.className = `episode-toast visible${error ? ' error' : ''}`; window.clearTimeout(state.toastTimer); state.toastTimer = window.setTimeout(() => { el.className = 'episode-toast'; }, error ? 6200 : 5200); }
+  function resolveReadyTopbarBus() {
+    const candidates = [window];
+    if (window.parent && window.parent !== window) candidates.push(window.parent);
+    if (window.top && window.top !== window && window.top !== window.parent) candidates.push(window.top);
+    for (const host of candidates) {
+      try {
+        const bus = host?.GWTopbarStatus;
+        if (bus && typeof bus.announce === 'function' && (typeof bus.snapshot !== 'function' || bus.snapshot() !== null)) {
+          return bus;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+  function toast(message, error = false) {
+    const text = String(message || '操作完成');
+    const durationMs = error ? 6200 : 5200;
+    const bus = resolveReadyTopbarBus();
+    if (bus) {
+      let phase = 'done';
+      let tone = error ? 'danger' : 'info';
+      if (!error) {
+        if (typeof bus.classify === 'function') {
+          const classified = bus.classify(text, { idleText: bus.snapshot?.()?.idleText || '准备就绪' });
+          phase = classified?.phase === 'progress' ? 'progress' : 'done';
+          tone = classified?.tone || 'info';
+        } else if (/正在|生成中|提交中|读取中|加载中|处理中/.test(text)) {
+          phase = 'progress';
+        }
+      }
+      bus.announce(text, { phase, tone, durationMs });
+      return;
+    }
+    const el = q('#episodeToast');
+    if (!el) return;
+    el.textContent = text;
+    el.className = `episode-toast visible${error ? ' error' : ''}`;
+    window.clearTimeout(state.toastTimer);
+    state.toastTimer = window.setTimeout(() => { el.className = 'episode-toast'; }, durationMs);
+  }
   async function recoverStageVersionConflict(error) { const code = error?.code || error?.detail?.code; if (Number(error?.status || error?.statusCode) !== 409 || (code !== 'VERSION_CONFLICT' && code !== 'EPISODE_RUN_ACTIVE')) return; error.message = code === 'EPISODE_RUN_ACTIVE' ? '剧集托管运行中，请先暂停托管后再保存' : '内容已被更新，请刷新对比'; toast(error.message, true); await loadPipelines().catch(() => {}); }
   function libraryOptions() { const select = q('#promptLibrary'); if (!select) return; const preferred = state.libraries.find(item => item.id === 'episode') || state.libraries.find(item => item.id === 'system'); select.innerHTML = state.libraries.filter(item => item.id === 'episode' || item.id === 'system').map(item => `<option value="${esc(item.id)}"${item.id === preferred?.id ? ' selected' : ''}>${esc(item.name || item.id)}</option>`).join(''); select.disabled = !state.libraries.length; }
   function currentPipeline() { return state.selected || state.pipelines[0] || null; }

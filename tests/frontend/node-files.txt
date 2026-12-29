@@ -235,6 +235,7 @@ tests/frontend/qin-810-asset-vault-narrow-grid-and-light-contrast.test.mjs
 tests/frontend/qin-811-episode-asset-generate-jimeng.test.mjs
 tests/frontend/qin-812-episode-asset-generate-api-proxy.test.mjs
 tests/frontend/qin-820-topbar-unified-center-deck.test.mjs
+tests/frontend/qin-821-unified-topbar-notifications.test.mjs
 tests/frontend/qin-823-asset-semantic-and-vlm-ui.test.mjs
 tests/frontend/qin-825-libtv-cli-config.test.mjs
 tests/frontend/qin-826-kling-cli-config.test.mjs

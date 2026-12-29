@@ -141,7 +141,7 @@ function comfyHarness(states, confirm = true) {
   const classes = new Set();
   const toggle = {classList: {toggle(name, on) { on ? classes.add(name) : classes.delete(name); }},
     setAttribute(name, value) { this[name] = value; }, dataset: {}, addEventListener(name, fn) { this.handlers ??= {}; this.handlers[name] = fn; }, click() { if (!this.disabled) return this.handlers?.click?.(); }, disabled: false};
-  const context = {document: {querySelectorAll: () => [toggle]}, window: {GWAuthGate: {isAuthenticated: () => true}, HardwareDeck: {authState:{principal:{role:'admin'}}}, confirm: () => confirm, showToast() {}},
+  const context = {document: {querySelectorAll: () => [toggle]}, window: {GWAuthGate: {isAuthenticated: () => true}, HardwareDeck: {authState:{principal:{role:'admin'}}}, confirm: () => confirm, GWTopbarStatus: { announce() {}, snapshot: () => ({ phase: 'idle' }) }},
     fetch: async (url, options) => { requests.push(options); return {ok: true, json: async () => states.shift()}; },
     setInterval() { return 1; }};
   context.window.addEventListener = () => {};
@@ -187,13 +187,13 @@ test('CF 认证未就绪不发送任何业务请求', async () => {
 test('CF 拒绝关闭保留在线状态并有可见错误反馈', async () => {
   const online = {ok:true,status:'online',highlight:true,managed:true,can_stop:true};
   const h = comfyHarness([online,{...online,ok:false,code:'COMFY_PROCESS_IDENTITY_CHANGED'},online]);
-  const notices = []; h.window.showToast = message => notices.push(message);
+  const notices = []; h.window.GWTopbarStatus = { announce: message => notices.push(message), snapshot: () => ({ phase: 'idle' }) };
   await h.comfyControl(h.toggle);
   assert.ok(h.classes.has('active')); assert.ok(notices.some(message => message.includes('COMFY_PROCESS_IDENTITY_CHANGED')));
 });
 test('普通角色CF可点击解释权限且不发送生命周期POST',async()=>{
   const h=comfyHarness([{ok:true,status:'online',highlight:true}]);h.window.HardwareDeck.authState.principal.role='viewer';
-  const notices=[];h.window.showToast=m=>notices.push(m);h.bindComfyControl();await new Promise(r=>setImmediate(r));
+  const notices=[];h.window.GWTopbarStatus={announce:m=>notices.push(m),snapshot:()=>({phase:'idle'})};h.bindComfyControl();await new Promise(r=>setImmediate(r));
   assert.equal(h.toggle.disabled,false);await h.toggle.click();assert.ok(notices.some(m=>m.includes('管理员')));
   assert.equal(h.requests.filter(r=>r?.method==='POST').length,0);
 });
@@ -205,7 +205,7 @@ test('CF启动中只显示等待，再次点击取消且从不发送工作流', 
   const offline = {ok:true,status:'offline',highlight:false};
   const pending = {ok:true,status:'starting',highlight:false,managed:true,can_stop:true};
   const h = comfyHarness([offline,pending,pending]);
-  const notices=[]; h.window.showToast=message=>notices.push(message);
+  const notices=[]; h.window.GWTopbarStatus={announce:message=>notices.push(message),snapshot:()=>({phase:'idle'})};
   await h.comfyControl(h.toggle);
   assert.ok(notices.some(message=>message.includes('正在启动')));
   assert.ok(!notices.some(message=>message==='CF 已确认运行'));
@@ -228,7 +228,7 @@ test('CF慢启动后退出在下一次轮询显示原因且同一失败只提示
   const failed={ok:true,status:'offline',highlight:false,code:'COMFY_START_FAILED',exit_code:1,
     message:'ComfyUI 启动进程已退出（退出码 1），请检查本地启动环境'};
   const h=comfyHarness([pending,failed,failed,pending,failed]);
-  const notices=[];h.window.showToast=message=>notices.push(message);
+  const notices=[];h.window.GWTopbarStatus={announce:message=>notices.push(message),snapshot:()=>({phase:'idle'})};
   await h.pollComfyState();await h.pollComfyState();await h.pollComfyState();
   assert.deepEqual(notices,[failed.message]);
   assert.match(h.toggle.title,/退出码 1/);
@@ -292,7 +292,7 @@ test('admin CF真实DOM事件绑定一次，替换顶栏后可再绑定',async()
 });
 test('CF匿名DOM点击显示登录反馈且不发业务请求',async()=>{
   const h=comfyHarness([]);h.window.GWAuthGate.isAuthenticated=()=>false;let login=0;
-  h.window.HardwareDeck.openAccountModal=()=>login++;const notices=[];h.window.showToast=m=>notices.push(m);
+  h.window.HardwareDeck.openAccountModal=()=>login++;const notices=[];h.window.GWTopbarStatus={announce:m=>notices.push(m),snapshot:()=>({phase:'idle'})};
   h.bindComfyControl();await h.toggle.click();assert.equal(login,1);assert.equal(h.requests.length,0);assert.match(notices[0],/登录/);
 });
 test('关闭overlay不拦截顶栏命中，CF无pointer-events:none',()=>{

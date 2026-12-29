@@ -37,14 +37,17 @@ function createHarness({ fetchStatus = 200, fetchBody = {} } = {}) {
   const toasts = [];
   const closedModals = [];
 
+  const alerts = [];
   const location = { search: '' };
   const context = createContext({
     URLSearchParams: globalThis.URLSearchParams,
     location,
+    alert: msg => { alerts.push(String(msg)); },
     requestAnimationFrame: fn => fn(),
     setTimeout: fn => fn(),
     window: {
       location,
+      alert: msg => { alerts.push(String(msg)); },
       addEventListener() {},
       requestAnimationFrame: fn => fn(),
       setTimeout: (fn) => fn(),
@@ -97,18 +100,17 @@ function createHarness({ fetchStatus = 200, fetchBody = {} } = {}) {
   context.window.window = context.window;
   context.window.document = context.document;
   context.window.HardwareDeck = context.HardwareDeck;
+  context.window.GWTopbarStatus = {
+    snapshot: () => ({ phase: 'idle', text: '准备就绪' }),
+    announce: (msg, opts = {}) => {
+      toasts.push({ innerHTML: String(msg), textContent: String(msg), tone: opts?.tone || 'info', opts });
+      return toasts.length;
+    }
+  };
 
   runInContext(source, context);
 
   const ctrl = context.window.WorkbenchProjects;
-
-  // 监听 workbenchToastContainer 内容追加
-  const toastContainer = getEl('workbenchToastContainer');
-  const origAppendChild = toastContainer.appendChild;
-  toastContainer.appendChild = child => {
-    toasts.push(child);
-    if (origAppendChild) origAppendChild(child);
-  };
 
   // 设置编辑表单基础字段
   getEl('editProjectId').value = 'prj-test-001';
@@ -117,7 +119,7 @@ function createHarness({ fetchStatus = 200, fetchBody = {} } = {}) {
 
   const mockEvent = { preventDefault() {} };
 
-  return { ctrl, context, getEl, toasts, closedModals, mockEvent };
+  return { ctrl, context, getEl, toasts, alerts, closedModals, mockEvent };
 }
 
 test('源码规则核查：handleUpdateProject 能正确解包标准错误包对象并提供 403/409 降级处理', () => {
@@ -130,7 +132,7 @@ test('源码规则核查：handleUpdateProject 能正确解包标准错误包对
 });
 
 test('行为测试：后端返回 403 PROJECT_READ_ONLY 时，Toast 显示具体中文原因且弹窗不关闭', async () => {
-  const { ctrl, toasts, closedModals, mockEvent } = createHarness({
+  const { ctrl, toasts, alerts, closedModals, mockEvent } = createHarness({
     fetchStatus: 403,
     fetchBody: {
       detail: {
@@ -143,14 +145,17 @@ test('行为测试：后端返回 403 PROJECT_READ_ONLY 时，Toast 显示具体
   await ctrl.handleUpdateProject(mockEvent);
 
   assert.equal(closedModals.length, 0, '保存被拒时不应关闭编辑弹窗');
-  assert.ok(toasts.length > 0, '应弹出错误 Toast');
-  const toastHtml = toasts[toasts.length - 1].innerHTML;
-  assert.doesNotMatch(toastHtml, /\[object Object\]/, '不得出现 [object Object]');
-  assert.match(toastHtml, /项目处于归档状态，只读不可修改/);
+  assert.equal(alerts.length, 0, '不得调用原生 alert');
+  assert.ok(toasts.length > 0, '应通过顶栏消息槽弹出错误提示');
+  const lastToast = toasts[toasts.length - 1];
+  assert.equal(lastToast.tone, 'danger', '403 保存失败必须使用 danger 语义色');
+  assert.equal(lastToast.opts?.phase, 'done');
+  assert.doesNotMatch(lastToast.innerHTML, /\[object Object\]/, '不得出现 [object Object]');
+  assert.match(lastToast.innerHTML, /项目处于归档状态，只读不可修改/);
 });
 
 test('行为测试：后端返回 409 VERSION_CONFLICT 时，Toast 显示版本冲突且弹窗不关闭', async () => {
-  const { ctrl, toasts, closedModals, mockEvent } = createHarness({
+  const { ctrl, toasts, alerts, closedModals, mockEvent } = createHarness({
     fetchStatus: 409,
     fetchBody: {
       detail: {
@@ -163,14 +168,17 @@ test('行为测试：后端返回 409 VERSION_CONFLICT 时，Toast 显示版本�
   await ctrl.handleUpdateProject(mockEvent);
 
   assert.equal(closedModals.length, 0, '409 冲突时不应关闭编辑弹窗');
-  assert.ok(toasts.length > 0, '应弹出错误 Toast');
-  const toastHtml = toasts[toasts.length - 1].innerHTML;
-  assert.doesNotMatch(toastHtml, /\[object Object\]/, '不得出现 [object Object]');
-  assert.match(toastHtml, /版本冲突/);
+  assert.equal(alerts.length, 0, '不得调用原生 alert');
+  assert.ok(toasts.length > 0, '应通过顶栏消息槽弹出错误提示');
+  const lastToast = toasts[toasts.length - 1];
+  assert.equal(lastToast.tone, 'danger', '409 冲突必须使用 danger 语义色');
+  assert.equal(lastToast.opts?.phase, 'done');
+  assert.doesNotMatch(lastToast.innerHTML, /\[object Object\]/, '不得出现 [object Object]');
+  assert.match(lastToast.innerHTML, /版本冲突/);
 });
 
 test('行为测试：后端返回无 message 的 403/409 时，回退为语义化中文提示而非空白或通用失败', async () => {
-  const { ctrl, toasts, closedModals, mockEvent } = createHarness({
+  const { ctrl, toasts, alerts, closedModals, mockEvent } = createHarness({
     fetchStatus: 403,
     fetchBody: {}
   });
@@ -178,8 +186,11 @@ test('行为测试：后端返回无 message 的 403/409 时，回退为语义�
   await ctrl.handleUpdateProject(mockEvent);
 
   assert.equal(closedModals.length, 0, '403 时不应关闭编辑弹窗');
-  assert.ok(toasts.length > 0, '应弹出错误 Toast');
-  const toastHtml = toasts[toasts.length - 1].innerHTML;
-  assert.doesNotMatch(toastHtml, /\[object Object\]/);
-  assert.match(toastHtml, /权限不足|只读/);
+  assert.equal(alerts.length, 0, '不得调用原生 alert');
+  assert.ok(toasts.length > 0, '应通过顶栏消息槽弹出错误提示');
+  const lastToast = toasts[toasts.length - 1];
+  assert.equal(lastToast.tone, 'danger', '403 降级提示必须使用 danger 语义色');
+  assert.equal(lastToast.opts?.phase, 'done');
+  assert.doesNotMatch(lastToast.innerHTML, /\[object Object\]/);
+  assert.match(lastToast.innerHTML, /权限不足|只读/);
 });

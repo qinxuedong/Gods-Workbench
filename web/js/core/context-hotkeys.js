@@ -36,7 +36,31 @@
     });
   }
 
+  function resolveReadyTopbarBus() {
+    const candidates = [window];
+    if (window.parent && window.parent !== window) candidates.push(window.parent);
+    if (window.top && window.top !== window && window.top !== window.parent) candidates.push(window.top);
+    for (const host of candidates) {
+      try {
+        const bus = host?.GWTopbarStatus;
+        if (bus && typeof bus.announce === 'function' && (typeof bus.snapshot !== 'function' || bus.snapshot() !== null)) {
+          return bus;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   function announce(message) {
+    const bus = resolveReadyTopbarBus();
+    if (bus) {
+      clearTimeout(feedbackTimer);
+      feedbackTimer = null;
+      feedback?.remove();
+      feedback = null;
+      bus.announce(message, { phase: 'done', tone: 'info', durationMs: 1800, priority: 'low' });
+      return;
+    }
     clearTimeout(feedbackTimer);
     if (!feedback) {
       feedback = document.createElement('div');
@@ -47,7 +71,7 @@
       document.body.appendChild(feedback);
     }
     feedback.textContent = message;
-    feedbackTimer = setTimeout(() => { feedback?.remove(); feedback = null; }, 1500);
+    feedbackTimer = setTimeout(() => { feedback?.remove(); feedback = null; }, 1800);
   }
 
   function keydown(event) {

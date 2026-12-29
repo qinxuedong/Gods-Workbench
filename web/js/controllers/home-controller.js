@@ -872,7 +872,7 @@ window.WorkbenchHome = (function () {
     if (!query && auraState.attachments.length === 0) return;
     if (auraState.sending) return;
     if (!auraState.providerId || !auraState.chatModel) {
-      window.alert('请先选择服务端已配置的 Provider 和模型。');
+      window.GWTopbarStatus?.announce?.('请先选择服务端已配置的 Provider 和模型。', { phase: 'done', tone: 'danger', durationMs: 4800 });
       toggleAuraApiPopover(true);
       return;
     }
@@ -1155,7 +1155,7 @@ window.WorkbenchHome = (function () {
           syncHomeThemeToggle(target);
         } catch (err) {
           syncHomeThemeToggle(current);
-          alert('保存主题偏好失败，请检查存储设置。');
+          window.GWTopbarStatus?.announce?.('保存主题偏好失败，请检查存储设置。', { phase: 'done', tone: 'danger', durationMs: 4800 });
         }
       };
       window.addEventListener('studio-theme-change', event => {
@@ -1172,7 +1172,7 @@ window.WorkbenchHome = (function () {
     const langToggle = document.getElementById('languageToggle');
     if (langToggle) {
       langToggle.onclick = () => {
-        alert('界面已锁定当前“简体中文”专业影视制片工作台配置。');
+        window.GWTopbarStatus?.announce?.('界面已锁定当前“简体中文”专业影视制片工作台配置。', { phase: 'done', tone: 'info', durationMs: 4000 });
       };
     }
 
@@ -1413,6 +1413,13 @@ window.WorkbenchHome = (function () {
       const list = document.getElementById('promptSourceList');
       const stateBadge = document.getElementById('promptSourceSnapshotState');
       if (!list) return;
+      if (list.dataset && list.dataset.gwVerifyBound !== '1') {
+        list.dataset.gwVerifyBound = '1';
+        list.addEventListener('click', event => {
+          if (!event.target?.closest?.('[data-prompt-source-verify]')) return;
+          window.GWTopbarStatus?.announce?.('已重新校验快照文件 SHA-256', { phase: 'done', tone: 'info', durationMs: 4000 });
+        });
+      }
 
       try {
         const res = await fetch('/static/prompt-registry/manifest.json', { cache: 'no-store' });
@@ -1441,7 +1448,7 @@ window.WorkbenchHome = (function () {
                 </div>
               </div>
               <div class="prompt-source-actions">
-                <button type="button" class="hw-btn hw-btn-sm" onclick="alert('已重新校验快照文件 SHA-256')">校验快照</button>
+                <button type="button" class="hw-btn hw-btn-sm" data-prompt-source-verify>校验快照</button>
               </div>
             </article>
           `;

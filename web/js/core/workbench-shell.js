@@ -638,14 +638,13 @@
 
   function notifyComfy(message, isError) {
     if (window.showWorkbenchToast && !window.showWorkbenchToast.__gwDefault) { window.showWorkbenchToast(message, isError); return; }
-    if (window.showToast) { window.showToast(message, isError); return; }
-    if (window.showWorkbenchToast) { window.showWorkbenchToast(message, isError); return; }
-    let notice = document.getElementById('gwComfyNotice');
-    if (!notice) { notice = document.createElement('div'); notice.id = 'gwComfyNotice'; notice.setAttribute('role','alert'); notice.style.cssText='position:fixed;top:90px;right:20px;z-index:9999;background:#151515;color:#dfc384;padding:12px;border:1px solid #dfc384'; document.body.appendChild(notice); }
-    notice.textContent = message;
-    notice.hidden = false;
-    clearTimeout(notice._timer);
-    notice._timer = setTimeout(() => { notice.hidden = true; }, 5000);
+    if (window.GWTopbarStatus?.announce && window.GWTopbarStatus.snapshot?.() !== null) {
+      window.GWTopbarStatus.announce(message, {
+        phase: 'done',
+        tone: isError ? 'danger' : 'info',
+        durationMs: 5000
+      });
+    }
   }
   function authReady() { return Boolean(window.GWAuthGate?.isAuthenticated()); }
   function renderComfyState(data) {
@@ -1179,6 +1178,12 @@
       return snapshot();
     }
     function announce(message, options = {}) {
+      const priority = options?.priority === 'low' ? 'low' : 'normal';
+      // 顶栏已挂载且当前处于未结束高保护态（danger 或带内联动作按钮）时，
+      // 低优先级瞬态回显（如快捷键提示）保留当前态并返回非空当前 generation 哨兵，绝不返回 null 触发局部降级双弹。
+      if (priority === 'low' && options?.phase !== 'idle' && phase === 'done' && (tone === 'danger' || Boolean(action))) {
+        return generation;
+      }
       cancelIdleTimer();
       pausedRemainingMs = null;
       generation += 1;
@@ -1459,7 +1464,13 @@
     const container = bar.firstElementChild || bar;
     let btn = container.querySelector?.('.gw-topbar-action-btn') || null;
     if (!state.action || !state.action.label) {
-      if (btn && typeof btn.remove === 'function') btn.remove();
+      if (btn) {
+        if (bar.ownerDocument?.activeElement === btn && typeof btn.blur === 'function') {
+          try { btn.blur(); } catch (_) {}
+        }
+        if (typeof btn.remove === 'function') btn.remove();
+        if (typeof bar.__gwResetFocus === 'function') bar.__gwResetFocus();
+      }
       return;
     }
     if (!btn && bar.ownerDocument?.createElement) {
@@ -1495,6 +1506,9 @@
       const bar = node.closest?.('.gw-topbar-msg-bar');
       if (bar) {
         topbarSyncActionButton(bar, state);
+        if ((!state.action || state.phase === 'idle') && typeof bar.__gwSyncPause === 'function') {
+          bar.__gwSyncPause();
+        }
         bar.classList.remove('is-compact');
         const runnerOverflow = (runner?.scrollWidth || node.scrollWidth || 0) > (node.clientWidth || 0) + 1;
         if (node.clientWidth < GW_TOPBAR_MIN_STATUS_WIDTH && (bar.classList.contains('is-narrow') || runnerOverflow)) {
@@ -1538,7 +1552,23 @@
       if (typeof bar.addEventListener !== 'function') continue;
       let hovered = false;
       let focused = false;
-      const syncPause = () => { if (topbarEngine) topbarEngine.setPaused(hovered || focused); };
+      const isFocusInsideBar = () => {
+        const active = bar.ownerDocument?.activeElement;
+        if (!active || active === bar.ownerDocument?.body) return false;
+        return typeof bar.contains === 'function' ? Boolean(bar.contains(active)) : false;
+      };
+      const syncPause = () => {
+        if (focused && bar.ownerDocument && 'activeElement' in bar.ownerDocument && !isFocusInsideBar()) {
+          focused = false;
+        }
+        if (topbarEngine) topbarEngine.setPaused(hovered || focused);
+      };
+      const resetFocus = () => {
+        focused = isFocusInsideBar();
+        syncPause();
+      };
+      bar.__gwSyncPause = syncPause;
+      bar.__gwResetFocus = resetFocus;
       const onEnter = () => { hovered = true; syncPause(); };
       const onLeave = () => { hovered = false; syncPause(); };
       const onFocusIn = () => { focused = true; syncPause(); };
@@ -1552,6 +1582,8 @@
       bar.addEventListener('focusin', onFocusIn);
       bar.addEventListener('focusout', onFocusOut);
       topbarInteractionCleanup.push(() => {
+        delete bar.__gwSyncPause;
+        delete bar.__gwResetFocus;
         bar.removeEventListener('mouseenter', onEnter);
         bar.removeEventListener('mouseleave', onLeave);
         bar.removeEventListener('focusin', onFocusIn);
