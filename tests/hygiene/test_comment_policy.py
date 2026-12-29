@@ -144,3 +144,92 @@ def test_comment_and_fake_test_detectors_reject_synthetic_violations() -> None:
 
     real_test = "import { parseWorkflow } from '../../web/js/modules/workflow.js';\n"
     assert not is_source_slice_fake_test_source(real_test, ext=".mjs")
+
+
+def test_source_slice_detector_blocks_all_banner_slice_forms_and_adjacent_read_bypasses():
+    """必改护栏回归：拦截全部横幅等值/前缀/RegExp/小写变量切片与邻行非生产读取掩盖。"""
+    must_reject: list[tuple[str, str]] = [
+        (
+            "const src = readFileSync('web/css/pages/asset-vault.css', 'utf8');\n"
+            "assert.equal(src.slice(0, 50), '/* QIN-571');\n",
+            ".mjs",
+        ),
+        (
+            "const src = readFileSync('web/css/pages/asset-vault.css', 'utf8');\n"
+            "assert.equal(src.slice(0, 40), '================');\n",
+            ".mjs",
+        ),
+        (
+            "const src = readFileSync('web/js/modules/asset-manager.js', 'utf8');\n"
+            "assert.match(src, new RegExp('QIN-571'));\n",
+            ".mjs",
+        ),
+        (
+            "const src = readFileSync('web/css/pages/asset-vault.css', 'utf8');\n"
+            "assert.ok(src.startsWith('/* QIN-571'));\n",
+            ".mjs",
+        ),
+        (
+            "src = Path('gw/api/routes_settings.py').read_text(encoding='utf-8')\n"
+            "assert src[:40] == '/* QIN-571'\n",
+            ".py",
+        ),
+        (
+            "src = Path('gw/api/routes_settings.py').read_text(encoding='utf-8')\n"
+            "assert src.startswith('# QIN-571')\n",
+            ".py",
+        ),
+        (
+            "const css = readFileSync('web/css/pages/asset-vault.css', 'utf8');\n"
+            "const banner = '/* QIN-571';\n"
+            "const part = css.slice(css.indexOf(banner));\n",
+            ".mjs",
+        ),
+        # 邻行非生产读取不得掩盖真实生产源码读取（前置 & 后置）
+        (
+            "const s = readFileSync('tests/hygiene/fixtures/admissions/issue-1231.json', 'utf8');\n"
+            "const src = readFileSync('web/js/a.js', 'utf8');\n"
+            "assert.equal(src.slice(src.indexOf('QIN-571'), 100), 'x');\n",
+            ".mjs",
+        ),
+        (
+            "const src = readFileSync('web/js/a.js', 'utf8');\n"
+            "const s = readFileSync('tests/hygiene/fixtures/cleanroom_admission_metadata.json', 'utf8');\n"
+            "assert.equal(src.slice(0, 80), '/* QIN-571 banner */');\n",
+            ".mjs",
+        ),
+        (
+            "cat = Path('docs/contracts/ASSET-REGISTRY-INTERFACE-CATALOG.yaml').read_text(encoding='utf-8')\n"
+            "src = Path('gw/api/routes_settings.py').read_text(encoding='utf-8')\n"
+            "assert src[:40] == '# QIN-571'\n",
+            ".py",
+        ),
+        (
+            "const m = readFileSync('tests/frontend/node-files.txt', 'utf8');\n"
+            "const css = readFileSync('web/css/pages/asset-vault.css', 'utf8');\n"
+            "assert.equal(css.slice(0, 80), '/* QIN-571 banner */');\n",
+            ".mjs",
+        ),
+    ]
+    for sample, ext in must_reject:
+        assert is_source_slice_fake_test_source(sample, ext=ext), f"应拦截未拦截:\n{sample}"
+
+    must_allow: list[tuple[str, str]] = [
+        (
+            "catalog_path = (\n"
+            "    Path(__file__).resolve().parents[3]\n"
+            "    / 'docs/contracts/ASSET-REGISTRY-INTERFACE-CATALOG.yaml'\n"
+            ")\n"
+            "catalog = yaml.safe_load(catalog_path.read_text(encoding='utf-8'))\n"
+            "assert 'QIN-616b' in catalog['decisions']['perf']\n",
+            ".py",
+        ),
+        (
+            "const manager = readFileSync('web/js/modules/asset-manager.js', 'utf8');\n"
+            "assert.equal(manager.match(/const X = '([^']+)'/)?.[1], '96px'); // 【QIN-609】\n"
+            "if (trimmed.startsWith('/*')) inComment = true;\n",
+            ".mjs",
+        ),
+    ]
+    for sample, ext in must_allow:
+        assert not is_source_slice_fake_test_source(sample, ext=ext), f"不应误报:\n{sample}"

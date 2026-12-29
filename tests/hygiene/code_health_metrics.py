@@ -72,14 +72,44 @@ _NON_PROD_ONLY_READ_RE = re.compile(
     r"(?:cleanroom_admission_metadata\.json|INTERFACE-CATALOG\.yaml|node-files\.txt|admissions/issue-\d+\.json)"
 )
 _BANNER_MARKER = r"(?:QIN-\d+|MVP\d+|Phase\s*\d+|LAYER_BANNER|=====|(?<!\*)/\*)"
+_START_END_BANNER_MARKER = r"(?:QIN-\d+|MVP\d+|Phase\s*\d+|LAYER_BANNER|=====|(?<!\*)/\*\s*[^\s'\")])"
 _JS_REGEX_BANNER_MARKER = r"(?:QIN-\d+|MVP\d+|Phase\s*\d+|LAYER_BANNER|=====|\\\/\\\*)"
 BANNER_OR_LINENO_SLICE_RE = re.compile(
     rf"(?:indexOf|lastIndexOf|slice|includes|find|search|extractBlock)\s*\([^)\n]*{_BANNER_MARKER}"
+    rf"|(?:startsWith|endsWith|startswith|endswith)\s*\([^)\n]*{_START_END_BANNER_MARKER}"
+    rf"|\bnew\s+RegExp\s*\([^)\n]*{_BANNER_MARKER}"
     rf"|\bassert\.(?:match|doesNotMatch)\s*\([^,\n]+,\s*/(?:\\/|[^/\n])*{_JS_REGEX_BANNER_MARKER}(?:\\/|[^/\n])*/"
-    rf"|\b(?:const|let|var)\s+[A-Z0-9_]+\s*=\s*['\"][^'\"\n]*(?:/\*|QIN-\d+|MVP\d+|Phase\s*\d+|=====)[^'\"\n]*['\"]"
-    rf"|\bassert\b[^\n]*['\"][^'\"\n]*{_BANNER_MARKER}[^'\"\n]*['\"]\s+(?:not\s+)?in\s+[A-Za-z_]\w*"
+    rf"|\bassert\b[^\n]*{_BANNER_MARKER}"
+    rf"|\b(?:const|let|var)\s+[A-Z0-9_]+\s*=\s*['\"][^'\"\n]*(?:(?<!\*)/\*|QIN-\d+|MVP\d+|Phase\s*\d+|=====)[^'\"\n]*['\"]"
     r"|splitlines\(\)\s*\[\s*\d+"
     r"|\.split\(\s*(?:/\\r\?\\n/|['\"]\\n['\"])\s*\)\s*(?:\[\s*\d+|\.slice\s*\(\s*\d+)"
+)
+_BANNER_VAR_ASSIGN_RE = re.compile(
+    r"(?:^|[;\s])(?:(?:const|let|var)\s+)?([A-Za-z_]\w*)\s*=\s*(['\"])([^'\"\n]*)\2"
+)
+_BANNER_LITERAL_VALUE_RE = re.compile(
+    r"(?:(?<!\*)/\*|<!--|=====|\b(?:QIN-\d+|MVP\d+|Phase\s*\d+)\b)"
+)
+_PATH_LIKE_VALUE_RE = re.compile(
+    r"\.(?:mjs|js|py|json|yaml|yml|txt|html|css|md)\b"
+)
+_NON_PROD_VAR_ASSIGN_RE = re.compile(
+    r"\b([A-Za-z_]\w*)\s*=\s*(?:\([\s\S]{0,260}?\n\s*\)|[^\n]{0,200})"
+)
+_JS_ASSERT_CALL_RE = re.compile(
+    r"\bassert(?:\.(ok|equal|strictEqual|notEqual|notStrictEqual|deepEqual|deepStrictEqual|match|doesNotMatch))?\s*\("
+)
+_JS_ASSERT_TWO_ARG_METHODS = frozenset(
+    {
+        "equal",
+        "strictEqual",
+        "notEqual",
+        "notStrictEqual",
+        "deepEqual",
+        "deepStrictEqual",
+        "match",
+        "doesNotMatch",
+    }
 )
 
 MODEL_BASE_NAMES = frozenset(
@@ -387,11 +417,26 @@ def collect_prod_ticket_comments(
 def _strip_trailing_line_comment(line: str, is_python: bool = False) -> str:
     """剥离引号与正则字面量外的行尾注释（Python 剥 `#`，JS 剥 `//`），防止注释文本误触发匹配。"""
     in_quote: str | None = None
+    in_regex = False
+    in_regex_class = False
     escaped = False
     i = 0
     n = len(line)
     while i < n:
         ch = line[i]
+        if in_regex:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == "[":
+                in_regex_class = True
+            elif ch == "]" and in_regex_class:
+                in_regex_class = False
+            elif ch == "/" and not in_regex_class:
+                in_regex = False
+            i += 1
+            continue
         if in_quote is not None:
             if escaped:
                 escaped = False
@@ -407,29 +452,132 @@ def _strip_trailing_line_comment(line: str, is_python: bool = False) -> str:
             continue
         if is_python and ch == "#":
             return line[:i]
-        if not is_python and ch == "/" and i + 1 < n and line[i + 1] == "/":
-            prev = line[:i].rstrip()
-            if not prev.endswith(":") and not prev.endswith("\\"):
-                return line[:i]
+        if not is_python and ch == "/":
+            if i + 1 < n and line[i + 1] == "/":
+                prev = line[:i].rstrip()
+                if not prev.endswith(":") and not prev.endswith("\\"):
+                    return line[:i]
+            elif i + 1 < n and line[i + 1] != "*":
+                prev = line[:i].rstrip()
+                if not prev or prev[-1] in "(,=:[!&|?{;":
+                    in_regex = True
         i += 1
     return line
 
 
+def _split_top_level_commas(text: str) -> list[str]:
+    """按顶层逗号拆分单行表达式参数，跳过引号与嵌套括号内的逗号。"""
+    parts: list[str] = []
+    start = 0
+    depth = 0
+    in_quote: str | None = None
+    escaped = False
+    for idx, ch in enumerate(text):
+        if in_quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            continue
+        if ch in ("'", '"', "`"):
+            in_quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}" and depth > 0:
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(text[start:idx])
+            start = idx + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _strip_assert_message_arg(line: str, is_python: bool = False) -> str:
+    """仅剥离断言末尾的人类可读失败提示参数，保留全部条件与期望值参数。"""
+    if is_python:
+        m = re.match(r"^(\s*assert\s+)(.+)$", line)
+        if not m:
+            return line
+        parts = _split_top_level_commas(m.group(2))
+        return f"{m.group(1)}{parts[0]}" if len(parts) >= 2 else line
+
+    m = _JS_ASSERT_CALL_RE.search(line)
+    if not m:
+        return line
+    method = m.group(1) or ""
+    open_idx = m.end() - 1
+    depth = 0
+    in_quote: str | None = None
+    escaped = False
+    close_idx = -1
+    for idx in range(open_idx, len(line)):
+        ch = line[idx]
+        if in_quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            continue
+        if ch in ("'", '"', "`"):
+            in_quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                close_idx = idx
+                break
+    if close_idx < 0:
+        return line
+    args = _split_top_level_commas(line[open_idx + 1 : close_idx])
+    keep = 2 if method in _JS_ASSERT_TWO_ARG_METHODS else 1
+    if len(args) <= keep:
+        return line
+    return f"{line[: open_idx + 1]}{','.join(args[:keep])}{line[close_idx:]}"
+
+
 def _reads_prod_source(source: str) -> bool:
-    """判断测试是否读取了生产源码文件（排除仅读取准入账本或契约文档的情况）。"""
+    """按单条读取语句作用域判断测试是否读取生产源码（绝不用跨语句窗口豁免）。"""
     if not SOURCE_READ_RE.search(source) or not PROD_FILE_HINT_RE.search(source):
         return False
     if "readAssetManagerAggregate(" in source:
         return True
-    lines = source.splitlines()
+
+    non_prod_vars: set[str] = set()
+    prod_vars: set[str] = set()
+    for m in _NON_PROD_VAR_ASSIGN_RE.finditer(source):
+        var_name = m.group(1)
+        expr = m.group(0)
+        has_non_prod = bool(_NON_PROD_ONLY_READ_RE.search(expr))
+        has_prod = bool(PROD_FILE_HINT_RE.search(expr))
+        if has_non_prod and not has_prod:
+            non_prod_vars.add(var_name)
+        elif has_prod and not has_non_prod:
+            prod_vars.add(var_name)
+    non_prod_vars -= prod_vars
+
     saw_read = False
-    for idx, line in enumerate(lines):
+    for line in source.splitlines():
         if not SOURCE_READ_RE.search(line):
             continue
         saw_read = True
-        window = "\n".join(lines[max(0, idx - 3) : min(len(lines), idx + 2)])
-        if not _NON_PROD_ONLY_READ_RE.search(window):
+        if PROD_FILE_HINT_RE.search(line) and not _NON_PROD_ONLY_READ_RE.search(line):
             return True
+        if _NON_PROD_ONLY_READ_RE.search(line):
+            continue
+        if non_prod_vars and any(
+            re.search(
+                rf"(?:\b{re.escape(var)}\.read_text\s*\(|\b(?:readFileSync|open|readText|readRepo)\s*\(\s*{re.escape(var)}\b)",
+                line,
+            )
+            for var in non_prod_vars
+        ):
+            continue
+        return True
     return not saw_read
 
 
@@ -440,10 +588,26 @@ def is_source_slice_fake_test_source(source: str, ext: str = "") -> bool:
     is_python = ext == ".py" or (
         not ext and bool(re.search(r"^\s*(?:def |import |from .+ import )", source, re.M))
     )
+    banner_vars: set[str] = set()
+    code_lines: list[str] = []
     for raw_line in source.splitlines():
         code_line = _strip_trailing_line_comment(raw_line, is_python=is_python)
-        if BANNER_OR_LINENO_SLICE_RE.search(code_line):
+        check_line = _strip_assert_message_arg(code_line, is_python=is_python)
+        if BANNER_OR_LINENO_SLICE_RE.search(check_line):
             return True
+        code_lines.append(check_line)
+        for m in _BANNER_VAR_ASSIGN_RE.finditer(code_line):
+            var_name, val = m.group(1), m.group(3)
+            if _BANNER_LITERAL_VALUE_RE.search(val) and not _PATH_LIKE_VALUE_RE.search(val):
+                banner_vars.add(var_name)
+    if banner_vars:
+        var_pat = "|".join(re.escape(v) for v in sorted(banner_vars))
+        use_re = re.compile(
+            rf"(?:indexOf|lastIndexOf|slice|includes|find|search|startsWith|endsWith|startswith|endswith|extractBlock|RegExp)\s*\([^)\n]*\b(?:{var_pat})\b"
+        )
+        for check_line in code_lines:
+            if use_re.search(check_line):
+                return True
     return False
 
 
