@@ -43,12 +43,7 @@ from gw.core import storage
 from gw.core.auth import EDIT_ROLES, AuthContext
 from gw.core.config import load_runtime_auth_config
 from gw.core.errors import CleanroomException
-from gw.core.runtime_paths import (
-    DATA_DIR_ENV,
-    LOCAL_AUTH_DB_ENV,
-    RUNTIME_MODE_ENV,
-    VIDEO_DATA_DIR_ENV,
-)
+from gw.core.runtime_paths import RUNTIME_PATH_ENV_NAMES
 from gw.workspaces import context as workspace_context
 from gw.workspaces.service import default_workspace_service
 
@@ -1610,16 +1605,7 @@ def _restore_matching_removed_root(candidate_path: str) -> bool:
 
 
 def _runtime_path_configuration():
-    return tuple(
-        (name, os.environ.get(name))
-        for name in (
-            RUNTIME_MODE_ENV,
-            DATA_DIR_ENV,
-            LOCAL_AUTH_DB_ENV,
-            VIDEO_DATA_DIR_ENV,
-            "LOCALAPPDATA",
-        )
-    )
+    return tuple((name, os.environ.get(name)) for name in RUNTIME_PATH_ENV_NAMES)
 
 
 def _video_frame_rate(path: Path) -> float | None:

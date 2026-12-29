@@ -29,9 +29,18 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 
 RUNTIME_MODE_ENV = "GW_RUNTIME_MODE"
+PROD_ROOT_ENV = "GW_PROD_ROOT"
 DATA_DIR_ENV = "GW_DATA_DIR"
 LOCAL_AUTH_DB_ENV = "GW_LOCAL_AUTH_DB"
 VIDEO_DATA_DIR_ENV = "GW_VIDEO_DATA_DIR"
+RUNTIME_PATH_ENV_NAMES = (
+    RUNTIME_MODE_ENV,
+    PROD_ROOT_ENV,
+    DATA_DIR_ENV,
+    LOCAL_AUTH_DB_ENV,
+    VIDEO_DATA_DIR_ENV,
+    "LOCALAPPDATA",
+)
 
 # QIN-648：统一引导目录为 %LOCALAPPDATA%\Gods Workbench，默认数据目录为
 # %LOCALAPPDATA%\Gods Workbench\user data；保留旧版 GodsWorkbench /
@@ -319,6 +328,48 @@ def _pointer_data_location(runtime_root: Path) -> Path | None:
     return _canonical(payload["data_location"], code=PROD_DATA_LOCATION_INVALID)
 
 
+def _resolve_prod_roots(
+    source: Mapping[str, str], localappdata: Path | None
+) -> tuple[Path, Path | None, Path]:
+    """解析生产态引导根、指针位置与数据基目录。
+
+    当显式提供 ``GW_PROD_ROOT``（如容器单卷 ``/data``）时严格优先于
+    ``LOCALAPPDATA``，不读取 ``LOCALAPPDATA`` 及其旧指针。
+    """
+    raw_prod_root = _env_value(source, PROD_ROOT_ENV)
+    if raw_prod_root is not None:
+        prod_root = _canonical(raw_prod_root, code="INVALID_PRODUCTION_ROOT")
+        pointer = _pointer_data_location(prod_root)
+        return prod_root, pointer, (pointer if pointer is not None else prod_root)
+
+    local_root = _localappdata(localappdata, source)
+    new_bootstrap = _canonical(
+        local_root / PROD_BOOTSTRAP_DIR_NAME, code="INVALID_PRODUCTION_ROOT"
+    )
+    legacy_bootstrap = _canonical(
+        local_root / LEGACY_PROD_DATA_DIR_NAME, code="INVALID_PRODUCTION_ROOT"
+    )
+    legacy_installer_data = _canonical(
+        local_root / LEGACY_INSTALLER_DATA_DIR_NAME, code="INVALID_PRODUCTION_ROOT"
+    )
+    # 先校验新、旧两处指针（任一存在但损坏必失败关闭）；合法指针优先于目录探测。
+    new_pointer = _pointer_data_location(new_bootstrap)
+    legacy_pointer = _pointer_data_location(legacy_bootstrap)
+    if new_pointer is not None:
+        return new_bootstrap, new_pointer, new_pointer
+    if legacy_pointer is not None:
+        return legacy_bootstrap, legacy_pointer, legacy_pointer
+    if has_existing_production_data(new_bootstrap / DEFAULT_INSTALLER_DATA_DIR_NAME):
+        return new_bootstrap, None, new_bootstrap / DEFAULT_INSTALLER_DATA_DIR_NAME
+    if has_existing_production_data(new_bootstrap):
+        return new_bootstrap, None, new_bootstrap
+    if has_existing_production_data(legacy_bootstrap):
+        return legacy_bootstrap, None, legacy_bootstrap
+    if has_existing_production_data(legacy_installer_data):
+        return new_bootstrap, None, legacy_installer_data
+    return new_bootstrap, None, new_bootstrap / DEFAULT_INSTALLER_DATA_DIR_NAME
+
+
 # ---------------------------------------------------------------------------
 # 公开解析入口
 # ---------------------------------------------------------------------------
@@ -378,42 +429,9 @@ def resolve_runtime_paths(
         ):
             _fail("DEV_PATH_NOT_ALLOWED", "开发态只允许固定三根运行路径")
     elif selected == MODE_PROD:
-        local_root = _localappdata(localappdata, source)
-        new_bootstrap = _canonical(
-            local_root / PROD_BOOTSTRAP_DIR_NAME, code="INVALID_PRODUCTION_ROOT"
+        runtime_root, pointer_location, base_root = _resolve_prod_roots(
+            source, localappdata
         )
-        legacy_bootstrap = _canonical(
-            local_root / LEGACY_PROD_DATA_DIR_NAME, code="INVALID_PRODUCTION_ROOT"
-        )
-        legacy_installer_data = _canonical(
-            local_root / LEGACY_INSTALLER_DATA_DIR_NAME, code="INVALID_PRODUCTION_ROOT"
-        )
-        # QIN-648：先校验新、旧两处指针（任一存在但损坏必失败关闭，绝不因新目录已有 data 跳过）；
-        # 合法指针优先于无指针目录探测：新指针 → 旧指针 → 新/旧目录生产数据 → 全新默认 user data。
-        new_pointer = _pointer_data_location(new_bootstrap)
-        legacy_pointer = _pointer_data_location(legacy_bootstrap)
-        if new_pointer is not None:
-            runtime_root = new_bootstrap
-            pointer_location = new_pointer
-            base_root = new_pointer
-        elif legacy_pointer is not None:
-            runtime_root = legacy_bootstrap
-            pointer_location = legacy_pointer
-            base_root = legacy_pointer
-        else:
-            runtime_root = new_bootstrap
-            pointer_location = None
-            if has_existing_production_data(new_bootstrap / DEFAULT_INSTALLER_DATA_DIR_NAME):
-                base_root = new_bootstrap / DEFAULT_INSTALLER_DATA_DIR_NAME
-            elif has_existing_production_data(new_bootstrap):
-                base_root = new_bootstrap
-            elif has_existing_production_data(legacy_bootstrap):
-                runtime_root = legacy_bootstrap
-                base_root = legacy_bootstrap
-            elif has_existing_production_data(legacy_installer_data):
-                base_root = legacy_installer_data
-            else:
-                base_root = new_bootstrap / DEFAULT_INSTALLER_DATA_DIR_NAME
         defaults = (
             base_root / "data",
             base_root / "auth" / "auth.sqlite3",
@@ -509,7 +527,9 @@ __all__ = [
     "MODE_TEST",
     "PROD_BOOTSTRAP_DIR_NAME",
     "PROD_DATA_LOCATION_INVALID",
+    "PROD_ROOT_ENV",
     "RUNTIME_MODE_ENV",
+    "RUNTIME_PATH_ENV_NAMES",
     "RuntimePathError",
     "RuntimePaths",
     "VIDEO_DATA_DIR_ENV",

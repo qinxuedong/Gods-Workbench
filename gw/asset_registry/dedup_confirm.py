@@ -48,12 +48,7 @@ from gw.core import storage
 from gw.core.asset_visibility import asset_owner_key, asset_visible, current_asset_owner
 from gw.core.auth import EDIT_ROLES
 from gw.core.errors import CleanroomException
-from gw.core.runtime_paths import (
-    DATA_DIR_ENV,
-    LOCAL_AUTH_DB_ENV,
-    RUNTIME_MODE_ENV,
-    VIDEO_DATA_DIR_ENV,
-)
+from gw.core.runtime_paths import RUNTIME_PATH_ENV_NAMES
 
 # PM 拍板默认限速与并发参数（2026-11-18）
 DEFAULT_MAX_READ_BYTES_PER_SEC = 20 * 1024 * 1024
@@ -128,16 +123,7 @@ def _owner(actor: Mapping[str, Any]) -> str:
 
 
 def _runtime_path_configuration() -> tuple[tuple[str, Optional[str]], ...]:
-    return tuple(
-        (name, os.environ.get(name))
-        for name in (
-            RUNTIME_MODE_ENV,
-            DATA_DIR_ENV,
-            LOCAL_AUTH_DB_ENV,
-            VIDEO_DATA_DIR_ENV,
-            "LOCALAPPDATA",
-        )
-    )
+    return tuple((name, os.environ.get(name)) for name in RUNTIME_PATH_ENV_NAMES)
 
 
 def is_valid_sha256_hex(value: Any) -> bool:

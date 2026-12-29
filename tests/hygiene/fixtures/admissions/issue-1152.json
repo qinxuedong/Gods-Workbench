@@ -1,0 +1,29 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1152,
+  "authorization_basis": "GitHub Issue #1152 (QIN-799) 与 PM 设计表 v2 批准确认（#issuecomment-8183327723 / design-approved），交付单文件 NAS Compose、单 /data 卷运行态路径与免 SSH 首次管理员一次性引导码，2026-12-29",
+  "files": [
+    "deploy/docker/compose.nas.release.yml",
+    "deploy/docker/README.md",
+    "deploy/docker/.env.example",
+    "gw/core/runtime_paths.py",
+    "gw/core/setup_bootstrap.py",
+    "gw/api/routes_local_accounts.py",
+    "gw/api/routes_auth.py",
+    "gw/api/app.py",
+    "gw/core/storage.py",
+    "gw/asset_registry/repository.py",
+    "gw/asset_registry/dedup_confirm.py",
+    "gw/asset_registry/governance.py",
+    "gw/asset_registry/index_jobs.py",
+    "web/js/core/local-setup-modal.js",
+    "web/js/core/hardware-telemetry.js",
+    "tests/runtime/test_qin_799_single_volume_runtime.py",
+    "tests/contracts/auth/test_qin_799_setup_bootstrap.py",
+    "tests/frontend/qin-799-local-setup-bootstrap.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1152.json"
+  ],
+  "admitted_files": [],
+  "notes": "QIN-799 (#1152) 新增单文件 NAS 发布模板 deploy/docker/compose.nas.release.yml，更新 deploy/docker/README.md 与 .env.example；在 gw/core/runtime_paths.py 支持 GW_PROD_ROOT 单卷根映射并同步 5 个运行态缓存签名（净行数 <= 0）；新增 gw/core/setup_bootstrap.py 实现冷启动一次性引导码与单事务原子首管创建，并接入 routes_local_accounts.py / routes_auth.py / app.py；新增按需加载弹窗模块 web/js/core/local-setup-modal.js 并瘦身接入 hardware-telemetry.js（净负行，不改动 9 个 HTML）。未改动 Dockerfile、docker-compose.nas.yml、local_accounts.py、ci.yml、lock 文件或基础卫生准入账本。"
+}

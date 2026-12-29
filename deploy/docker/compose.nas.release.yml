@@ -1,0 +1,53 @@
+# Copyright 2026 qinxuedong (Gods-Workbench Authors)
+# SPDX-License-Identifier: FSL-1.1-Apache-2.0
+#
+# Gods-Workbench 官方镜像零门槛 NAS 单文件部署模板（免 git clone、免本地构建）。
+# 单持久化卷 /data 自动落盘 data/、auth/auth.sqlite3、video/ 三个固定子路径。
+
+services:
+  app:
+    image: "ghcr.io/qinxuedong/gods-workbench:${GW_IMAGE_TAG:-latest}"
+    container_name: gods-workbench
+    command: ["python", "run.py", "--prod"]
+    user: "${GW_UID:-1000}:${GW_GID:-1000}"
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${GW_HOST_PORT:-2077}:2077"
+    environment:
+      GW_RUNTIME_MODE: prod
+      GW_PROD_ROOT: /data
+      GW_AUTH_MODE: "${GW_AUTH_MODE:-local_account}"
+      GW_TRUSTED_LOCAL: "0"
+      GW_ALLOWED_HOSTS: "${GW_ALLOWED_HOSTS:?请设置浏览器访问 NAS 时使用的 IP 或域名，不含 http:// 和端口}"
+      GW_HOST: 0.0.0.0
+      GW_PORT: "2077"
+    volumes:
+      # 必选：单持久化卷，容器内自动创建 data/、auth/auth.sqlite3、video/
+      - "${GW_DATA_ROOT:?请设置为 NAS 上已授权给 GW_UID:GW_GID 的绝对路径}:/data"
+      # 可选：公共素材库池（挂载后在工作台「设置 -> 目录权限」中添加 /media 为允许根）
+      # - "${GW_MEDIA_DIR}:/media"
+      # 可选：项目工作区目录（挂载后可在项目设置中绑定 /projects 下的项目文件夹）
+      # - "${GW_PROJECTS_DIR}:/projects"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import http.client;
+          conn = http.client.HTTPConnection('127.0.0.1', 2077, timeout=2);
+          conn.request('GET', '/healthz');
+          resp = conn.getresponse();
+          raise SystemExit(0 if resp.status == 200 else 1)
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
