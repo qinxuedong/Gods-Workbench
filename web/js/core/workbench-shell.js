@@ -391,7 +391,8 @@
     openGlobalTrashDrawer,
     changeRecyclerDirectory,
     showMessage: showRecyclerMessage,
-    refreshRecyclerDirectoryTitle: loadGlobalTrashDirectoryTitle
+    refreshRecyclerDirectoryTitle: loadGlobalTrashDirectoryTitle,
+    openStartupNotice
   });
   function routeScriptKey(script, baseURI = document.baseURI) {
     const type = (script.getAttribute('type') || '').trim().toLowerCase();
@@ -938,6 +939,300 @@
     };
     host.appendChild(script);
   }
+  /* ============================ QIN-814 启动使用公告与赞助支持弹窗 ============================ *
+   * - 独立组件样式 web/css/components/startup-notice.css 与核心脚本 web/js/core/startup-notice.js *
+   *   按需挂载，不改动 HTML 模板与 workspace-pages.css；                                            *
+   * - 严格遵守顶层主工作台 + 已认证 + 避让 embed/share/iframe/webdriver/bootstrapping/其他模态；  *
+   * - gw-auth-state 监听严禁使用无条件 { once: true }，仅在进入 settled 终态后统一解绑。           *
+   * =============================================================================================== */
+  let startupNoticeShellState = 'idle'; // 'idle' | 'waiting_auth' | 'awaiting_bootstrap' | 'loading' | 'settled'
+  let startupNoticeAuthBound = false;
+  let startupNoticeTrustedBound = false;
+  let startupNoticeBootstrapWatched = false;
+  let startupNoticeLastUnauthorizedRevision = null;
+  let pendingStartupNoticeOpen = null;
+  const startupNoticeReadyCallbacks = [];
+
+  function startupNoticeQueryParam(name) {
+    try {
+      if (typeof location === 'undefined' || typeof location.search !== 'string') return '';
+      if (typeof URLSearchParams !== 'function') return '';
+      return String(new URLSearchParams(location.search).get(name) || '').trim().toLowerCase();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function startupNoticeTruthy(value) {
+    return value === '1' || value === 'true' || value === 'yes';
+  }
+
+  function startupNoticeStaticSuppressed() {
+    try {
+      if (window.top && window.self && window.self !== window.top) return true;
+    } catch (_) {
+      return true;
+    }
+    if (startupNoticeTruthy(startupNoticeQueryParam('embed')) || startupNoticeTruthy(startupNoticeQueryParam('embedded'))) {
+      return true;
+    }
+    try {
+      const pathname = String((typeof location !== 'undefined' && location.pathname) || '').toLowerCase();
+      if (
+        pathname.includes('/embeds/') ||
+        pathname.includes('/share/') ||
+        pathname.endsWith('/asset-share.html') ||
+        pathname === 'asset-share.html'
+      ) {
+        return true;
+      }
+    } catch (_) {}
+    try {
+      if (document?.body?.classList?.contains?.('share-page')) return true;
+    } catch (_) {}
+    try {
+      if (typeof navigator !== 'undefined' && navigator?.webdriver === true) {
+        if (!startupNoticeTruthy(startupNoticeQueryParam('show_startup_notice'))) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function hasBlockingStartupModal() {
+    try {
+      const accountModal = document?.getElementById?.('accountModal');
+      if (accountModal?.classList?.contains?.('open')) return true;
+      if (document?.getElementById?.('localRecoveryCodes')) return true;
+      if (window.FloatingDismissal?.hasOpen?.()) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function flushStartupNoticeCallbacks() {
+    while (startupNoticeReadyCallbacks.length) {
+      const cb = startupNoticeReadyCallbacks.shift();
+      if (typeof cb === 'function') {
+        try { cb(); } catch (_) {}
+      }
+    }
+    runPendingStartupNoticeOpen();
+  }
+
+  function runPendingStartupNoticeOpen() {
+    const pending = pendingStartupNoticeOpen;
+    if (!pending || !window.GWStartupNotice?.open) return;
+    pendingStartupNoticeOpen = null;
+    try {
+      void window.GWStartupNotice.open(pending);
+    } catch (_) {}
+  }
+
+  function ensureStartupNoticeStyles(onReady) {
+    if (typeof document === 'undefined' || !document.createElement) {
+      if (typeof onReady === 'function') onReady();
+      return;
+    }
+    const host = document.head || document.body;
+    if (!host || typeof host.appendChild !== 'function') {
+      if (typeof onReady === 'function') onReady();
+      return;
+    }
+    let stylesheet = document.querySelector?.('link[data-gw-startup-notice-styles]') || null;
+    if (!stylesheet) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '/static/css/components/startup-notice.css';
+      if (link.dataset) link.dataset.gwStartupNoticeStyles = '1';
+      else if (typeof link.setAttribute === 'function') link.setAttribute('data-gw-startup-notice-styles', '1');
+      host.appendChild(link);
+      stylesheet = document.querySelector?.('link[data-gw-startup-notice-styles]') || link;
+    }
+    if (typeof onReady !== 'function') return;
+    if (!stylesheet || stylesheet.sheet || typeof stylesheet.addEventListener !== 'function') {
+      onReady();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      onReady();
+    };
+    stylesheet.addEventListener('load', finish, {once: true});
+    stylesheet.addEventListener('error', finish, {once: true});
+  }
+
+  function appendStartupNoticeScript() {
+    if (window.GWStartupNotice?.open) {
+      flushStartupNoticeCallbacks();
+      return;
+    }
+    if (typeof document === 'undefined' || !document.createElement) return;
+    const host = document.head || document.body;
+    if (!host || typeof host.appendChild !== 'function') return;
+    const existing = document.querySelector?.('script[data-gw-startup-notice]') || null;
+    if (existing) {
+      if (typeof existing.addEventListener === 'function') {
+        existing.addEventListener('load', flushStartupNoticeCallbacks, {once: true});
+        existing.addEventListener('error', flushStartupNoticeCallbacks, {once: true});
+      }
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = '/static/js/core/startup-notice.js';
+    script.async = false;
+    if (script.dataset) script.dataset.gwStartupNotice = '1';
+    else if (typeof script.setAttribute === 'function') script.setAttribute('data-gw-startup-notice', '1');
+    script.onload = () => flushStartupNoticeCallbacks();
+    script.onerror = () => flushStartupNoticeCallbacks();
+    host.appendChild(script);
+  }
+
+  function loadStartupNotice(onReady) {
+    if (typeof onReady === 'function') {
+      startupNoticeReadyCallbacks.push(onReady);
+    }
+    if (window.GWStartupNotice?.open) {
+      ensureStartupNoticeStyles();
+      flushStartupNoticeCallbacks();
+      return;
+    }
+    ensureStartupNoticeStyles(() => {
+      if (window.FloatingDismissal?.register) {
+        appendStartupNoticeScript();
+      } else if (typeof document !== 'undefined' && document.createElement && (document.head || document.body)) {
+        loadFloatingDismissal(appendStartupNoticeScript);
+      } else {
+        appendStartupNoticeScript();
+      }
+    });
+  }
+
+  function openStartupNotice(options = {}) {
+    if (window.GWStartupNotice?.open) {
+      ensureStartupNoticeStyles();
+      return window.GWStartupNotice.open(options);
+    }
+    pendingStartupNoticeOpen = options;
+    loadStartupNotice();
+    return null;
+  }
+
+  function onStartupNoticeAuthState() {
+    evaluateStartupNoticeSchedule();
+  }
+
+  function onStartupNoticeTrustedLocal() {
+    if (window.GWTrustedLocal?.state === 'bootstrapping') return;
+    if (startupNoticeShellState === 'awaiting_bootstrap') {
+      startupNoticeShellState = 'idle';
+      evaluateStartupNoticeSchedule();
+    }
+  }
+
+  function bindStartupNoticeAuthListener() {
+    if (startupNoticeAuthBound || typeof window.addEventListener !== 'function') return;
+    startupNoticeAuthBound = true;
+    window.addEventListener('gw-auth-state', onStartupNoticeAuthState);
+  }
+
+  function teardownStartupNoticeListeners() {
+    if (startupNoticeAuthBound && typeof window.removeEventListener === 'function') {
+      startupNoticeAuthBound = false;
+      window.removeEventListener('gw-auth-state', onStartupNoticeAuthState);
+    }
+    if (startupNoticeTrustedBound && typeof window.removeEventListener === 'function') {
+      startupNoticeTrustedBound = false;
+      window.removeEventListener('gw-trusted-local', onStartupNoticeTrustedLocal);
+    }
+  }
+
+  function watchTrustedLocalBootstrap() {
+    if (startupNoticeBootstrapWatched) return;
+    startupNoticeBootstrapWatched = true;
+    if (!startupNoticeTrustedBound && typeof window.addEventListener === 'function') {
+      startupNoticeTrustedBound = true;
+      window.addEventListener('gw-trusted-local', onStartupNoticeTrustedLocal);
+    }
+    const ready = window.GWTrustedLocal?.ready;
+    if (ready && typeof ready.then === 'function') {
+      Promise.resolve(ready).then(() => {
+        if (startupNoticeShellState === 'awaiting_bootstrap' && window.GWTrustedLocal?.state !== 'bootstrapping') {
+          startupNoticeShellState = 'idle';
+          evaluateStartupNoticeSchedule();
+        }
+      }).catch(() => {
+        if (startupNoticeShellState === 'awaiting_bootstrap') {
+          startupNoticeShellState = 'idle';
+          evaluateStartupNoticeSchedule();
+        }
+      });
+    }
+  }
+
+  function evaluateStartupNoticeSchedule() {
+    if (startupNoticeShellState === 'settled' || startupNoticeShellState === 'loading') return;
+    if (startupNoticeStaticSuppressed()) {
+      startupNoticeShellState = 'settled';
+      teardownStartupNoticeListeners();
+      return;
+    }
+    if (!authReady()) {
+      startupNoticeLastUnauthorizedRevision = null;
+      startupNoticeShellState = 'waiting_auth';
+      bindStartupNoticeAuthListener();
+      return;
+    }
+    const currentAuthRev = window.GWAuthGate ? window.GWAuthGate.revision : undefined;
+    if (startupNoticeLastUnauthorizedRevision !== null && currentAuthRev === startupNoticeLastUnauthorizedRevision) {
+      return;
+    }
+    if (window.GWTrustedLocal?.state === 'bootstrapping') {
+      startupNoticeShellState = 'awaiting_bootstrap';
+      bindStartupNoticeAuthListener();
+      watchTrustedLocalBootstrap();
+      return;
+    }
+    if (hasBlockingStartupModal()) {
+      startupNoticeShellState = 'settled';
+      teardownStartupNoticeListeners();
+      return;
+    }
+
+    startupNoticeShellState = 'loading';
+    Promise.resolve().then(() => {
+      if (startupNoticeShellState !== 'loading') return;
+      loadStartupNotice(() => {
+        if (startupNoticeShellState !== 'loading') return;
+        const api = window.GWStartupNotice;
+        if (!api || typeof api.maybeAutoOpen !== 'function') {
+          startupNoticeShellState = 'settled';
+          teardownStartupNoticeListeners();
+          return;
+        }
+        Promise.resolve(api.maybeAutoOpen({ source: 'shell' })).then(result => {
+          if (result && result.outcome === 'unauthorized') {
+            startupNoticeLastUnauthorizedRevision = authReady()
+              ? (window.GWAuthGate ? window.GWAuthGate.revision : 0)
+              : null;
+            startupNoticeShellState = 'waiting_auth';
+            bindStartupNoticeAuthListener();
+            return;
+          }
+          startupNoticeShellState = 'settled';
+          teardownStartupNoticeListeners();
+        }).catch(() => {
+          startupNoticeShellState = 'settled';
+          teardownStartupNoticeListeners();
+        });
+      });
+    });
+  }
+
+  function scheduleStartupNotice() {
+    evaluateStartupNoticeSchedule();
+  }
+
   function loadGlobalAgentDrawer() {
     loadWorkbenchContextProvider();
     if (window.GlobalAgentDrawer?.toggle) {
@@ -1693,6 +1988,7 @@
     }
     syncNavPills(location.href);
     window.GWTextSurface?.enhanceAll?.(document);
+    scheduleStartupNotice();
   }
   function shellWorkspace() { return activeRouteWorkspace || targetWorkspace(document); }
   function targetWorkspace(doc) {

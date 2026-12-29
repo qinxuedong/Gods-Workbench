@@ -635,11 +635,26 @@
     const degraded = appResult.error || statusResult.error;
     const info = q('#systemInfo');
     if (info) info.dataset.gwDegradation = degraded ? (degraded.code === 'SERVICE_UNAVAILABLE' ? 'service_unavailable' : 'not_integrated') : 'ok';
-    q('#systemInfo').innerHTML=`<div class="summary-stat"><span>工作台版本</span><strong style="font-size:var(--gw-type-body-lg)">${esc(appLabel)}</strong></div><div class="summary-stat"><span>资产后端</span><strong style="font-size:var(--gw-type-body-lg)">${esc(backendLabel)}</strong></div><div class="summary-stat"><span>注册表状态</span><strong style="font-size:var(--gw-type-body-lg)">${esc(readyLabel)}</strong></div><div style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="hw-btn btn-size-sm" id="checkUpdate">检查更新</button><button type="button" class="hw-btn hw-btn-gold btn-size-sm" id="installUpdate" style="display:none">立即升级</button><span id="updateStatus" class="gw-type-body-sm font-mono" role="status" aria-live="polite" style="color:var(--gw-text-muted)"></span></div><div id="updateNotes" class="gw-type-body-sm font-mono" style="display:none;margin-top:8px;white-space:pre-wrap;color:var(--gw-text-muted)"></div>`;
+    q('#systemInfo').innerHTML=`<div class="summary-stat"><span>工作台版本</span><strong style="font-size:var(--gw-type-body-lg)">${esc(appLabel)}</strong></div><div class="summary-stat"><span>资产后端</span><strong style="font-size:var(--gw-type-body-lg)">${esc(backendLabel)}</strong></div><div class="summary-stat"><span>注册表状态</span><strong style="font-size:var(--gw-type-body-lg)">${esc(readyLabel)}</strong></div><div style="margin-top:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="hw-btn btn-size-sm" id="checkUpdate">检查更新</button><button type="button" class="hw-btn hw-btn-gold btn-size-sm" id="installUpdate" style="display:none">立即升级</button><button type="button" class="hw-btn btn-size-sm" id="btnOpenStartupNotice">使用公告</button><button type="button" class="hw-btn btn-size-sm" id="btnOpenSponsorModal">赞助作者</button><span id="updateStatus" class="gw-type-body-sm font-mono" role="status" aria-live="polite" style="color:var(--gw-text-muted)"></span></div><div id="updateNotes" class="gw-type-body-sm font-mono" style="display:none;margin-top:8px;white-space:pre-wrap;color:var(--gw-text-muted)"></div>`;
     const checkBtn = q('#checkUpdate');
     const installBtn = q('#installUpdate');
+    const startupNoticeBtn = q('#btnOpenStartupNotice');
+    const sponsorModalBtn = q('#btnOpenSponsorModal');
     const statusEl = q('#updateStatus');
     const notesEl = q('#updateNotes');
+    const resolvedAppVersion = !appResult.error && app.version ? String(app.version) : '';
+    const openNoticeEntry = (tab, trigger) => {
+      const options = resolvedAppVersion ? { tab, trigger, version: resolvedAppVersion } : { tab, trigger };
+      if (window.GWStartupNotice && typeof window.GWStartupNotice.open === 'function') {
+        void window.GWStartupNotice.open(options);
+        return;
+      }
+      if (window.GWWorkbenchShell && typeof window.GWWorkbenchShell.openStartupNotice === 'function') {
+        void window.GWWorkbenchShell.openStartupNotice(options);
+      }
+    };
+    startupNoticeBtn?.addEventListener('click', () => openNoticeEntry('notice', startupNoticeBtn));
+    sponsorModalBtn?.addEventListener('click', () => openNoticeEntry('sponsor', sponsorModalBtn));
     const resolveDesktopInvoke = () => {
       const direct = window.__TAURI__?.core?.invoke;
       if (typeof direct === 'function') return direct;
