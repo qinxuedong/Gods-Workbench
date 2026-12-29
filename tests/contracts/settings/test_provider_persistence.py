@@ -572,3 +572,71 @@ def test_provider_api_key_routes_settings_secret_through_credential_vault(
 
     monkeypatch.setattr(CredentialVault, "resolve", fail_resolve)
     assert execution_config.provider_api_key(runtime) == ""
+
+
+def test_kling_cli_profile_id_persistence_validation_and_env_rejection(monkeypatch):
+    # 旧配置缺少 cli_profile_id 时读取快照自动补 default 且不改写磁盘
+    ProviderService().replace([entry()], 1)
+    snap = ProviderService().get_snapshot()
+    assert snap.providers[0]["cli_profile_id"] == "default"
+
+    # 非 kling 协议禁止设置非默认 cli_profile_id
+    bad_non_kling = entry()
+    bad_non_kling["cli_profile_id"] = "team-a"
+    with pytest.raises(CleanroomException) as exc:
+        ProviderService().replace([bad_non_kling], snap.revision)
+    assert exc.value.status_code == 400
+
+    # 非法格式（非字符串、1 字符）拒绝
+    bad_kling_int = {
+        "id": "kling-cn",
+        "name": "可灵 CN",
+        "protocol": "kling",
+        "base_url": "",
+        "video_protocol": "kling_cli",
+        "video_models": ["kling-v2-master"],
+        "cli_profile_id": 123,
+    }
+    with pytest.raises(CleanroomException):
+        ProviderService().replace([bad_kling_int], snap.revision)
+
+    bad_kling_short = {**bad_kling_int, "cli_profile_id": "a"}
+    with pytest.raises(CleanroomException):
+        ProviderService().replace([bad_kling_short], snap.revision)
+
+    # 合法 kling 协议与托管档案持久化，并通过 execution_config 正确解析
+    good_kling = {
+        "id": "kling-cn",
+        "name": "可灵 CN",
+        "protocol": "kling",
+        "base_url": "",
+        "video_protocol": "kling_cli",
+        "video_models": ["kling-v2-master"],
+        "cli_profile_id": "team_cn",
+    }
+    saved = ProviderService().replace([good_kling], snap.revision)
+    assert saved.providers[0]["cli_profile_id"] == "team_cn"
+    assert saved.providers[0]["video_protocol"] == "kling_cli"
+    runtime = execution_config.resolve_provider("kling-cn", capability="video")
+    assert runtime is not None
+    assert runtime.protocol == "kling"
+    assert runtime.video_protocol == "kling_cli"
+    assert runtime.cli_profile_id == "team_cn"
+    assert runtime.models == ("kling-v2-master",)
+
+    # 环境变量禁止注入 kling_cli
+    monkeypatch.setenv(
+        execution_config.PROVIDER_RUNTIME_ENV,
+        json.dumps(
+            {
+                "env-kling": {
+                    "base_url": "https://env.invalid",
+                    "api_key_env": "GW_ENV_KLING_KEY",
+                    "model": "kling-v2-master",
+                    "video_protocol": "kling_cli",
+                }
+            }
+        ),
+    )
+    with pytest.raises(execution_config.RuntimeConfigError):
+        execution_config.load_provider_runtime()

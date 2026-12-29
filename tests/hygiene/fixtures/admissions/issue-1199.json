@@ -1,0 +1,26 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1199,
+  "authorization_basis": "GitHub Issue #1199 (QIN-827), 可灵 CLI 接入真实视频生成（kling_cli 协议）",
+  "files": [
+    "gw/core/cli_kling.py",
+    "gw/settings/models.py",
+    "gw/settings/service.py",
+    "gw/settings/execution_config.py",
+    "gw/settings/probes.py",
+    "gw/api/routes_settings.py",
+    "gw/video_tasks/service.py",
+    "gw/agent_runtime/adapters/global_scoped_tools.py",
+    "web/embeds/api-settings.html",
+    "web/js/modules/api-settings.js",
+    "web/css/pages/api-settings.css",
+    "web/js/controllers/production-controller.js",
+    "tests/contracts/settings/test_provider_persistence.py",
+    "tests/contracts/episodes/test_qin_827_kling_cli_video_generation.py",
+    "tests/frontend/qin-827-kling-cli-video.test.mjs",
+    "tests/frontend/qin-631-native-select-pilot.test.mjs",
+    "tests/frontend/node-files.txt",
+    "tests/hygiene/fixtures/admissions/issue-1199.json"
+  ],
+  "notes": "QIN-827：可灵 CLI 接入真实视频生成（kling_cli 协议），含 Provider cli_profile_id 持久化与治理门禁、who_am_i 真实模型规格预检与参数防注入、单次短命令 L2 锁提交与轮询、无水印产物安全校验禁回落与 MP4 容器验证、重启快照恢复与取消/退出整树终止，以及 API 设置页与分镜制作台前端接线（不新增 HTTP 路由）。"
+}

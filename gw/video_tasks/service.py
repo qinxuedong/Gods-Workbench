@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import atexit
 import concurrent.futures
 import http.client
 import ipaddress
@@ -150,7 +151,11 @@ def _public_addresses(host: str, port: int) -> list[str]:
 
 
 def download_provider_artifact(
-    url: str, destination: Path, *, allow_private_for_test: bool = False
+    url: str,
+    destination: Path,
+    *,
+    allow_private_for_test: bool = False,
+    cancel_check: Any = None,
 ) -> int:
     """拉取非可信上游 URL；钉住 DNS 解析 IP、逐跳复验且不携带上游凭据。"""
     started = time.monotonic()
@@ -248,6 +253,11 @@ def download_provider_artifact(
                                 "VIDEO_DOWNLOAD_FAILED", "视频产物长度无效", 502
                             ) from None
                     while True:
+                        if cancel_check is not None and cancel_check():
+                            conn.close()
+                            raise _err(
+                                "VIDEO_TASK_CANCELLED", "视频任务已取消", 409
+                            )
                         if time.monotonic() - started > 60:
                             raise _err(
                                 "VIDEO_DOWNLOAD_TIMEOUT", "视频产物下载超时", 504
@@ -295,6 +305,10 @@ class VideoTaskService:
         )
         self._scheduled: set[str] = set()
         self._lock = threading.Lock()
+        self._cancel_events: dict[str, threading.Event] = {}
+        self._active_processes: dict[str, subprocess.Popen[Any]] = {}
+        self._preflight_schemas: dict[str, dict[str, Any]] = {}
+        self._shutdown_called = False
         for job in self.store.recoverable():
             try:
                 self._require_project_binding(job["project_id"], job["actor_key"])
@@ -491,12 +505,14 @@ class VideoTaskService:
         if not provider:
             raise _err(
                 "VIDEO_PROVIDER_NOT_CONFIGURED",
-                "未配置支持 newapi_video 或 jimeng_cli 的视频 Provider",
+                "未配置支持 newapi_video、jimeng_cli 或 kling_cli 的视频 Provider",
             )
         if payload["model"] not in provider.models:
             raise _err(
                 "VIDEO_MODEL_UNSUPPORTED", "所选视频模型未在该 Provider 配置中允许", 422
             )
+        normalized = dict(payload)
+        normalized["duration"] = float(payload["duration"])
         if provider.video_protocol == "jimeng_cli":
             from gw.core import cli_runtime
 
@@ -506,10 +522,61 @@ class VideoTaskService:
                     "VIDEO_PROVIDER_CREDENTIALS_MISSING",
                     f"即梦 CLI 未就绪：{reason}",
                 )
+        elif provider.video_protocol == "kling_cli":
+            from gw.core import cli_kling
+
+            if not cli_kling._kling_execution_enabled():
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    "可灵 CLI 未就绪：CLI_EXECUTION_DISABLED",
+                )
+            ready, reason = cli_kling.kling_cli_ready(provider.cli_profile_id)
+            if not ready:
+                if reason == "CLI_REGION_AMBIGUOUS":
+                    raise _err(
+                        "VIDEO_PROVIDER_MISCONFIGURED",
+                        "本机同时存在中国区与国际区可灵 CLI 且未绑定区域，请在 API 设置页可灵 CLI 面板切换至已绑定区域的托管档案",
+                    )
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    f"可灵 CLI 未就绪：{reason or 'CLI_NOT_INSTALLED'}",
+                )
+            try:
+                ctx = cli_kling.resolve_kling_generation_context(provider.cli_profile_id)
+                catalog = cli_kling.kling_get_model_schema(provider.cli_profile_id)
+            except CleanroomException as exc:
+                if exc.code == "CLI_REGION_AMBIGUOUS":
+                    raise _err(
+                        "VIDEO_PROVIDER_MISCONFIGURED",
+                        "本机同时存在中国区与国际区可灵 CLI 且未绑定区域，请在 API 设置页可灵 CLI 面板切换至已绑定区域的托管档案",
+                    ) from None
+                if exc.code == "CLI_PROFILE_BUSY":
+                    raise _err(
+                        "CLI_PROFILE_BUSY",
+                        "该可灵档案正在执行其他操作，请稍候重试",
+                        409,
+                    ) from None
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    f"可灵 CLI 未就绪：{exc.code}",
+                ) from None
+            model_schema = cli_kling.kling_get_text_to_video_schema(
+                provider.cli_profile_id, payload["model"], catalog=catalog
+            )
+            cli_kling.validate_and_build_submit_args(
+                model=payload["model"],
+                prompt=payload["prompt"],
+                duration=normalized["duration"],
+                aspect_ratio=payload["aspect_ratio"],
+                model_schema=model_schema,
+            )
+            normalized["_cli_video_protocol"] = "kling_cli"
+            normalized["_cli_profile_id"] = ctx["profile_id"]
+            normalized["_cli_region"] = ctx["region"]
+            normalized["_cli_region_mode"] = ctx["region_mode"]
+            preflight_kling_schema = model_schema
         elif not execution_config.provider_api_key(provider):
             raise _err("VIDEO_PROVIDER_CREDENTIALS_MISSING", "视频 Provider 凭据未配置")
-        normalized = dict(payload)
-        normalized["duration"] = float(payload["duration"])
         row, created = self.store.create_job(
             actor=owner,
             operation="video-generation",
@@ -522,6 +589,9 @@ class VideoTaskService:
             model=payload["model"],
         )
         if created:
+            if provider.video_protocol == "kling_cli":
+                with self._lock:
+                    self._preflight_schemas[row["job_id"]] = preflight_kling_schema
             self.schedule(row["job_id"])
         return _job_view(row)
 
@@ -577,6 +647,8 @@ class VideoTaskService:
                     or row["status"] != "running"
                     or not row.get("upstream_task_id")
                 ):
+                    with self._lock:
+                        self._preflight_schemas.pop(job_id, None)
                     return
             self._require_project_binding(row["project_id"], row["actor_key"])
             request = json.loads(row["request_json"])
@@ -637,6 +709,26 @@ class VideoTaskService:
                 raise _err(
                     "VIDEO_PROVIDER_CREDENTIALS_MISSING",
                     f"即梦 CLI 未就绪：{reason}",
+                )
+            return provider, ""
+        if provider.video_protocol == "kling_cli":
+            from gw.core import cli_kling
+
+            if not cli_kling._kling_execution_enabled():
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    "可灵 CLI 未就绪：CLI_EXECUTION_DISABLED",
+                )
+            ready, reason = cli_kling.kling_cli_ready(provider.cli_profile_id)
+            if not ready:
+                if reason == "CLI_REGION_AMBIGUOUS":
+                    raise _err(
+                        "VIDEO_PROVIDER_MISCONFIGURED",
+                        "本机同时存在中国区与国际区可灵 CLI 且未绑定区域，请在 API 设置页可灵 CLI 面板切换至已绑定区域的托管档案",
+                    )
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    f"可灵 CLI 未就绪：{reason or 'CLI_NOT_INSTALLED'}",
                 )
             return provider, ""
         token = execution_config.provider_api_key(provider)
@@ -855,11 +947,279 @@ class VideoTaskService:
         finally:
             shutil.rmtree(download_dir, ignore_errors=True)
 
+    def _cancel_event_for(self, job_id: str) -> threading.Event:
+        with self._lock:
+            ev = self._cancel_events.get(job_id)
+            if ev is None:
+                ev = threading.Event()
+                self._cancel_events[job_id] = ev
+            return ev
+
+    def _set_active_process(
+        self, job_id: str, proc: subprocess.Popen[Any] | None
+    ) -> None:
+        with self._lock:
+            if proc is None:
+                self._active_processes.pop(job_id, None)
+            else:
+                self._active_processes[job_id] = proc
+
+    def _cleanup_job_runtime(self, job_id: str) -> None:
+        with self._lock:
+            self._active_processes.pop(job_id, None)
+            self._cancel_events.pop(job_id, None)
+            self._preflight_schemas.pop(job_id, None)
+
+    def _run_kling_cli_generation(
+        self,
+        row: dict[str, Any],
+        request: dict[str, Any],
+        *,
+        is_recovery: bool = False,
+        provider: Any = None,
+    ) -> None:
+        from gw.core import cli_kling
+
+        job_id = row["job_id"]
+        cancel_event = self._cancel_event_for(job_id)
+        profile_id = str(
+            request.get("_cli_profile_id")
+            or (getattr(provider, "cli_profile_id", None) if provider else None)
+            or "default"
+        )
+        expected_region = request.get("_cli_region")
+        expected_region_mode = request.get("_cli_region_mode")
+        upstream_id = row.get("upstream_task_id")
+
+        try:
+            try:
+                ctx = cli_kling.resolve_kling_generation_context(
+                    profile_id,
+                    expected_region=expected_region,
+                    expected_region_mode=expected_region_mode,
+                )
+            except CleanroomException as exc:
+                if is_recovery or upstream_id:
+                    self.store.mark_interrupted(
+                        job_id,
+                        "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                        f"可灵 CLI 档案不可用或区域已变化（{exc.code}）；保留上游引用，已停止自动轮询",
+                    )
+                    return
+                if exc.code == "CLI_REGION_AMBIGUOUS":
+                    raise _err("VIDEO_PROVIDER_MISCONFIGURED", exc.message, 503) from None
+                raise _err(
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING", exc.message, 503
+                ) from None
+
+            if not upstream_id:
+                self._require_project_binding(row["project_id"], row["actor_key"])
+                with self._lock:
+                    model_schema = self._preflight_schemas.pop(job_id, None)
+                if model_schema is None:
+                    model_schema = cli_kling.kling_get_text_to_video_schema(
+                        profile_id, request["model"]
+                    )
+                if not self.store.begin_remote_create(job_id):
+                    return
+                try:
+                    created = cli_kling.kling_submit_video(
+                        ctx,
+                        model=request["model"],
+                        prompt=request["prompt"],
+                        duration=float(request["duration"]),
+                        aspect_ratio=request["aspect_ratio"],
+                        model_schema=model_schema,
+                        cancel_event=cancel_event,
+                        on_process=lambda p: self._set_active_process(job_id, p),
+                    )
+                except CleanroomException as exc:
+                    if exc.code == "VIDEO_CREATE_RESULT_UNKNOWN":
+                        self.store.mark_interrupted(
+                            job_id, exc.code, exc.message, unknown=True
+                        )
+                        return
+                    if exc.code == "CLI_PROFILE_BUSY":
+                        self.store.mark_failed(job_id, "CLI_PROFILE_BUSY", exc.message)
+                        return
+                    raise
+                if created.get("cancelled") or cancel_event.is_set():
+                    return
+                upstream_id = created.get("generation_id")
+                if not isinstance(upstream_id, str) or not upstream_id:
+                    self.store.mark_interrupted(
+                        job_id,
+                        "VIDEO_CREATE_RESULT_UNKNOWN",
+                        "可灵 CLI 未返回可恢复 generationId；已停止自动重提",
+                        unknown=True,
+                    )
+                    return
+                try:
+                    keep_going = self.store.set_upstream_task(job_id, upstream_id)
+                except Exception:
+                    self.store.mark_interrupted(
+                        job_id,
+                        "VIDEO_CREATE_RESULT_UNKNOWN",
+                        "已收到可灵 generationId 但持久化失败；已停止自动重提以避免重复扣费",
+                        unknown=True,
+                    )
+                    return
+                if not keep_going:
+                    return
+
+            deadline = time.monotonic() + MAX_REMOTE_WAIT
+            while time.monotonic() < deadline:
+                if cancel_event.is_set():
+                    return
+                current = self.store.get_by_id(job_id)
+                if not current or current["status"] != "running":
+                    return
+                try:
+                    state = cli_kling.kling_query_task(
+                        ctx,
+                        upstream_id,
+                        cancel_event=cancel_event,
+                        on_process=lambda p: self._set_active_process(job_id, p),
+                    )
+                except CleanroomException as exc:
+                    if exc.code in {
+                        "CLI_PROFILE_BUSY",
+                        "CLI_COMMAND_TIMEOUT",
+                        "KLING_QUERY_UNAVAILABLE",
+                    }:
+                        cancel_event.wait(2.0)
+                        continue
+                    if exc.code == "VIDEO_PROVIDER_CREDENTIALS_MISSING":
+                        self.store.mark_interrupted(job_id, exc.code, exc.message)
+                        return
+                    raise
+                if state.get("cancelled") or cancel_event.is_set():
+                    return
+                current = self.store.get_by_id(job_id)
+                if not current or current["status"] != "running":
+                    return
+                state_name = str(state.get("status") or "").lower()
+                if state_name in {
+                    "submitted",
+                    "pending",
+                    "queuing",
+                    "queueing",
+                    "processing",
+                    "running",
+                    "queued",
+                }:
+                    cancel_event.wait(2.0)
+                    continue
+                if state_name == "failed":
+                    self.store.mark_failed(
+                        job_id,
+                        "VIDEO_PROVIDER_FAILED",
+                        state.get("error_message") or "可灵 CLI 视频生成失败",
+                    )
+                    return
+                if state_name not in {
+                    "succeed",
+                    "succeeded",
+                    "success",
+                    "completed",
+                    "partial_completed",
+                }:
+                    self.store.mark_failed(
+                        job_id,
+                        "VIDEO_PROVIDER_STATE_INVALID",
+                        "可灵 CLI 返回未知视频状态",
+                    )
+                    return
+
+                works = [w for w in (state.get("works") or []) if isinstance(w, dict)]
+                if not works:
+                    self.store.mark_failed(
+                        job_id,
+                        "VIDEO_PROVIDER_RESPONSE_INVALID",
+                        "可灵 CLI 生成完成但缺少视频产物",
+                    )
+                    return
+                work = works[0]
+                raw_no_wm = work.get("urlWithoutWatermark")
+                if not raw_no_wm:
+                    raw_no_wm = work.get("url_without_watermark")
+                raw_wm = work.get("url")
+                if isinstance(raw_no_wm, str) and raw_no_wm.strip():
+                    artifact_url = raw_no_wm.strip()
+                    used_no_wm = True
+                elif isinstance(raw_wm, str) and raw_wm.strip():
+                    artifact_url = raw_wm.strip()
+                    used_no_wm = False
+                else:
+                    self.store.mark_failed(
+                        job_id,
+                        "VIDEO_PROVIDER_RESPONSE_INVALID",
+                        "可灵 CLI 生成完成但缺少有效视频产物地址",
+                    )
+                    return
+
+                temporary = self.store.work_root / (
+                    f"{job_id}.{threading.get_ident()}.download"
+                )
+                temporary.unlink(missing_ok=True)
+                try:
+                    self._require_project_binding(row["project_id"], row["actor_key"])
+                    try:
+                        download_provider_artifact(
+                            artifact_url,
+                            temporary,
+                            allow_private_for_test=self.allow_private_artifacts_for_test,
+                            cancel_check=cancel_event.is_set,
+                        )
+                    except CleanroomException as exc:
+                        if exc.code == "VIDEO_TASK_CANCELLED":
+                            return
+                        if exc.code in {
+                            "VIDEO_DOWNLOAD_BLOCKED",
+                            "VIDEO_REDIRECT_BLOCKED",
+                        }:
+                            self.store.mark_failed(
+                                job_id,
+                                "VIDEO_PROVIDER_RESPONSE_INVALID",
+                                "可灵无水印产物地址未通过安全校验，已拒绝回落与下载"
+                                if used_no_wm
+                                else "可灵产物地址未通过安全校验",
+                            )
+                            return
+                        raise
+                    if cancel_event.is_set():
+                        return
+                    media = self._probe(temporary, require_mp4_container=True)
+                    current = self.store.get_by_id(job_id)
+                    if not current or current["status"] != "running":
+                        return
+                    self._require_project_binding(row["project_id"], row["actor_key"])
+                    self.store.complete_success(job_id, temporary, media)
+                    return
+                finally:
+                    temporary.unlink(missing_ok=True)
+
+            self.store.mark_interrupted(
+                job_id,
+                "VIDEO_POLL_TIMEOUT",
+                "等待可灵 CLI 视频完成超时；保留上游引用，不重新创建",
+            )
+        finally:
+            self._cleanup_job_runtime(job_id)
+
     def _run_generation(self, row: dict[str, Any], request: dict[str, Any]) -> None:
         self._require_project_binding(row["project_id"], row["actor_key"])
+        if row.get("upstream_task_id") and request.get("_cli_video_protocol") == "kling_cli":
+            self._run_kling_cli_generation(row, request, is_recovery=True)
+            return
         provider, token = self._provider(row["provider_id"], row["model"])
         if provider.video_protocol == "jimeng_cli":
             self._run_jimeng_cli_generation(row, request)
+            return
+        if provider.video_protocol == "kling_cli":
+            self._run_kling_cli_generation(
+                row, request, is_recovery=False, provider=provider
+            )
             return
         upstream_id = row.get("upstream_task_id")
         if not upstream_id:
@@ -1081,7 +1441,24 @@ class VideoTaskService:
             temporary.unlink(missing_ok=True)
 
     @staticmethod
-    def _probe(path: Path) -> dict[str, Any]:
+    def _has_mp4_header(path: Path) -> bool:
+        try:
+            with path.open("rb") as f:
+                header = f.read(16)
+        except OSError:
+            return False
+        if len(header) < 12:
+            return False
+        return header[4:8] in (b"ftyp", b"moov", b"mdat", b"free", b"wide")
+
+    @staticmethod
+    def _probe(path: Path, *, require_mp4_container: bool = False) -> dict[str, Any]:
+        if require_mp4_container and not VideoTaskService._has_mp4_header(path):
+            raise _err(
+                "VIDEO_PROVIDER_RESPONSE_INVALID",
+                "下载的视频产物不是合法 MP4 文件",
+                502,
+            )
         ffprobe = resolve_ffmpeg_tool("ffprobe").path
         if not ffprobe:
             raise _err("VIDEO_FFPROBE_UNAVAILABLE", "本机 ffprobe 不可用")
@@ -1104,9 +1481,24 @@ class VideoTaskService:
         except (OSError, subprocess.TimeoutExpired):
             raise _err("VIDEO_FFPROBE_FAILED", "ffprobe 媒体验证失败", 502) from None
         if done.returncode:
+            if require_mp4_container:
+                raise _err(
+                    "VIDEO_PROVIDER_RESPONSE_INVALID",
+                    "下载的视频产物不是合法 MP4 文件",
+                    502,
+                )
             raise _err("VIDEO_MEDIA_INVALID", "媒体文件未通过 ffprobe 校验", 422)
         try:
             data = json.loads(done.stdout.decode("utf-8"))
+            if require_mp4_container:
+                fmt_name = str(data.get("format", {}).get("format_name") or "").lower()
+                fmt_tokens = {tok.strip() for tok in fmt_name.split(",") if tok.strip()}
+                if not (fmt_tokens & {"mp4", "mov", "isom", "m4v"}):
+                    raise _err(
+                        "VIDEO_PROVIDER_RESPONSE_INVALID",
+                        "下载的视频产物不是合法 MP4 容器",
+                        502,
+                    )
             video = next(
                 stream
                 for stream in data.get("streams", [])
@@ -1116,11 +1508,25 @@ class VideoTaskService:
             duration = float(
                 video.get("duration") or data.get("format", {}).get("duration")
             )
+        except CleanroomException:
+            raise
         except (StopIteration, KeyError, TypeError, ValueError, json.JSONDecodeError):
+            if require_mp4_container:
+                raise _err(
+                    "VIDEO_PROVIDER_RESPONSE_INVALID",
+                    "下载的视频产物缺少有效视频流或时长",
+                    502,
+                ) from None
             raise _err(
                 "VIDEO_MEDIA_INVALID", "媒体文件缺少有效视频流或时长", 422
             ) from None
         if width < 1 or height < 1 or not math.isfinite(duration) or duration <= 0:
+            if require_mp4_container:
+                raise _err(
+                    "VIDEO_PROVIDER_RESPONSE_INVALID",
+                    "下载的视频产物元数据无效",
+                    502,
+                )
             raise _err("VIDEO_MEDIA_INVALID", "媒体文件元数据无效", 422)
         return {
             "width": width,
@@ -1134,6 +1540,15 @@ class VideoTaskService:
         # 既有任务由持久actor隔离；项目真源故障不能阻断原主体止损。
         prior = self.store.get_owned_job(job_id, actor)
         result = self.store.cancel(job_id, actor)
+        with self._lock:
+            ev = self._cancel_events.get(job_id)
+            if ev is not None:
+                ev.set()
+            active_proc = self._active_processes.get(job_id)
+        if active_proc is not None:
+            from gw.core import cli_kling
+
+            cli_kling._terminate_process_tree(active_proc)
         if prior["operation"] == "video-export":
             process = self.store.process_for(job_id)
             if process and process.poll() is None:
@@ -1144,6 +1559,24 @@ class VideoTaskService:
                     process.kill()
                     process.wait(timeout=3)
         return _job_view(result)
+
+    def shutdown(self) -> None:
+        """幂等回收全部活跃视频生成子进程与线程池。"""
+        with self._lock:
+            if self._shutdown_called:
+                return
+            self._shutdown_called = True
+            events = list(self._cancel_events.values())
+            procs = list(self._active_processes.values())
+            self._active_processes.clear()
+        for ev in events:
+            ev.set()
+        if procs:
+            from gw.core import cli_kling
+
+            for proc in procs:
+                cli_kling._terminate_process_tree(proc)
+        self.executor.shutdown(wait=False, cancel_futures=True)
 
     def get_job(self, job_id: str, context: Any) -> dict[str, Any]:
         actor = self.actor(context)
@@ -1193,4 +1626,11 @@ def _register_write_window_host() -> None:
     get_write_window().register_host("video_tasks", _active_job_count)
 
 
+def _shutdown_default_service() -> None:
+    service = _default_service
+    if service is not None:
+        service.shutdown()
+
+
 _register_write_window_host()
+atexit.register(_shutdown_default_service)

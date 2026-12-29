@@ -1484,6 +1484,15 @@ def _resolve_default_video_provider_and_model(
                 ready, _ = cli_runtime.jimeng_cli_ready()
                 if ready:
                     return str(prov.provider_id), _pick_model(prov)
+            elif prov.video_protocol == "kling_cli":
+                from gw.core import cli_adapters, cli_kling, cli_runtime
+
+                if cli_runtime.cli_execution_enabled() or bool(
+                    cli_adapters.read_config().get("enabled")
+                ):
+                    ready, _ = cli_kling.kling_cli_ready(prov.cli_profile_id)
+                    if ready:
+                        return str(prov.provider_id), _pick_model(prov)
             elif execution_config.provider_api_key(prov):
                 return str(prov.provider_id), _pick_model(prov)
         except Exception:

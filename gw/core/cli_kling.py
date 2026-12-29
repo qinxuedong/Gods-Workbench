@@ -1435,17 +1435,30 @@ def _looks_not_logged_in(stdout_text: str, stderr_text: str) -> bool:
     return any(hint in combined for hint in _NOT_LOGGED_IN_HINTS)
 
 
+def _unwrap_cli_envelope(payload: dict[str, Any]) -> dict[str, Any]:
+    """解包官方 @klingai/cli-cn {ok, status, body} 响应信封，同时兼容平铺旧格式。"""
+    body = payload.get("body")
+    return body if isinstance(body, dict) else payload
+
+
 def _sanitize_who_am_i_identity(payload: dict[str, Any]) -> str | None:
     """仅提取白名单展示字段并经 cli_profiles.mask_account() 不可逆脱敏。"""
+    body = _unwrap_cli_envelope(payload)
+    containers = [body] if body is payload else [body, payload]
     candidates: list[Any] = []
-    for key in ("display_name", "nickname", "account_label", "username", "user_name"):
-        if key in payload:
-            candidates.append(payload.get(key))
-    user_obj = payload.get("user") or payload.get("account") or payload.get("profile")
-    if isinstance(user_obj, dict):
-        for key in ("display_name", "nickname", "account_label", "username", "name"):
-            if key in user_obj:
-                candidates.append(user_obj.get(key))
+    for container in containers:
+        for key in ("display_name", "nickname", "account_label", "username", "user_name"):
+            if key in container:
+                candidates.append(container.get(key))
+        user_obj = (
+            container.get("user")
+            or container.get("account")
+            or container.get("profile")
+        )
+        if isinstance(user_obj, dict):
+            for key in ("display_name", "nickname", "account_label", "username", "name"):
+                if key in user_obj:
+                    candidates.append(user_obj.get(key))
     for raw in candidates:
         if isinstance(raw, str) and raw.strip():
             return cli_profiles.mask_account(raw.strip())
@@ -1483,28 +1496,40 @@ def _normalize_command_spec(spec: Any) -> dict[str, Any] | None:
 
 
 def _extract_model_catalog(payload: dict[str, Any]) -> dict[str, Any]:
-    """从 who_am_i 结构化提取各生成命令的模型与参数规格（不硬编码模型名）。"""
+    """从 who_am_i 结构化提取各生成命令的模型与参数规格（兼容官方 body.availableModels 与既有平铺结构）。"""
     commands_out: dict[str, Any] = {}
-    sources = [
-        payload.get("commands"),
-        payload.get("capabilities"),
-        payload.get("models"),
-        payload.get("tools"),
-    ]
+    body = _unwrap_cli_envelope(payload)
+    containers = [body] if body is payload else [body, payload]
+    sources: list[Any] = []
+    for container in containers:
+        for key in (
+            "availableModels",
+            "available_models",
+            "commands",
+            "capabilities",
+            "models",
+            "tools",
+            "catalog",
+        ):
+            val = container.get(key)
+            if isinstance(val, dict):
+                sources.append(val)
     for src in sources:
-        if isinstance(src, dict):
-            for cmd_name, spec in src.items():
-                if not isinstance(cmd_name, str):
-                    continue
-                normalized = _normalize_command_spec(spec)
-                if normalized is not None:
-                    commands_out[cmd_name] = normalized
-    # 也检查顶层直接以命令名作为键的结构
-    for cmd_name in _EXPECTED_COMMANDS:
-        if cmd_name not in commands_out and isinstance(payload.get(cmd_name), dict):
-            normalized = _normalize_command_spec(payload[cmd_name])
+        for cmd_name, spec in src.items():
+            if not isinstance(cmd_name, str) or cmd_name in commands_out:
+                continue
+            normalized = _normalize_command_spec(spec)
             if normalized is not None:
                 commands_out[cmd_name] = normalized
+    # 也检查顶层（含 body 顶层）直接以命令名作为键的结构
+    for container in containers:
+        for cmd_name in _EXPECTED_COMMANDS:
+            if cmd_name not in commands_out and isinstance(
+                container.get(cmd_name), (dict, list)
+            ):
+                normalized = _normalize_command_spec(container[cmd_name])
+                if normalized is not None:
+                    commands_out[cmd_name] = normalized
     return commands_out
 
 
@@ -1544,7 +1569,29 @@ def _run_who_am_i_unlocked(ctx: dict[str, Any]) -> dict[str, Any]:
                 "payload": None,
                 "commands": {},
             }
-        if payload.get("logged_in") is False or payload.get("authenticated") is False:
+        body = _unwrap_cli_envelope(payload)
+        if payload.get("ok") is False:
+            if _looks_not_logged_in(out, err) or payload.get("status") in (401, 403):
+                return {
+                    "logged_in": False,
+                    "login_reason": "not_logged_in",
+                    "masked_account": None,
+                    "payload": payload,
+                    "commands": {},
+                }
+            return {
+                "logged_in": None,
+                "login_reason": "probe_failed",
+                "masked_account": None,
+                "payload": payload,
+                "commands": {},
+            }
+        if (
+            payload.get("logged_in") is False
+            or payload.get("authenticated") is False
+            or body.get("logged_in") is False
+            or body.get("authenticated") is False
+        ):
             return {
                 "logged_in": False,
                 "login_reason": "not_logged_in",
@@ -2453,3 +2500,731 @@ def shutdown() -> None:
     for item in logins:
         if item.thread is not None and item.thread.is_alive():
             item.thread.join(timeout=3)
+
+
+# ---------------------------------------------------------------------------
+# QIN-827: 可灵 CLI 真实视频生成（kling_cli 协议）
+# ---------------------------------------------------------------------------
+
+KLING_SUBMIT_TIMEOUT_SECONDS = 60
+KLING_QUERY_TIMEOUT_SECONDS = 30
+KLING_OUTPUT_MAX_BYTES = 512 * 1024
+_KLING_UPSTREAM_ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,512}$")
+_KLING_SECRET_RE = re.compile(
+    r"(?i)("
+    r"\bauthorization[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|basic|token)\s+)?[^\s,;\"']+"
+    r"|\bbearer\s+[A-Za-z0-9._~+/=-]+"
+    r"|\b(?:access_?token|refresh_?token|id_?token|auth_?token|token|api_?key|secret(?:_?key)?)[\"']?\s*[:=]\s*[\"']?[^\s,;\"']+"
+    r")"
+)
+_KLING_PHONE_RE = re.compile(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)")
+_KLING_ABS_PATH_RE = re.compile(
+    r"(?:[A-Za-z]:\\[^\s\"']+|/(?:Users|home|var|tmp|opt|etc|root)/[^\s\"']+)"
+)
+_KLING_INSUFFICIENT_HINTS = (
+    "余额不足",
+    "灵感值不足",
+    "insufficient",
+    "balance",
+    "credit",
+    "quota",
+    "not enough",
+)
+
+
+def _kling_execution_enabled() -> bool:
+    from gw.core import cli_adapters, cli_runtime
+
+    return bool(
+        cli_runtime.cli_execution_enabled()
+        or cli_adapters.read_config().get("enabled")
+    )
+
+
+def _sanitize_kling_error(raw: str) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    lower = text.lower()
+    if any(hint in lower for hint in _KLING_INSUFFICIENT_HINTS):
+        return "可灵灵感值或账户余额不足，请在 API 设置页可灵 CLI 面板查看余额"
+    cleaned = _KLING_SECRET_RE.sub("[已脱敏]", text)
+    cleaned = _KLING_PHONE_RE.sub("[已脱敏手机号]", cleaned)
+    cleaned = _KLING_ABS_PATH_RE.sub("<本地路径>", cleaned)
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", cleaned).strip()
+    if len(cleaned) > 220:
+        cleaned = cleaned[:220] + "..."
+    return cleaned
+
+
+def resolve_kling_generation_context(
+    profile_id: str | None = None,
+    *,
+    expected_region: str | None = None,
+    expected_region_mode: str | None = None,
+) -> dict[str, Any]:
+    """委托复用 QIN-826 档案解析，追加双区歧义、安装就绪与区域快照一致性校验。"""
+    ctx = resolve_kling_profile_context(profile_id)
+    if ctx["region_ambiguous"]:
+        raise CleanroomException(
+            409,
+            "CLI_REGION_AMBIGUOUS",
+            "本机同时存在中国区与国际区可灵 CLI 且未绑定区域，请在 API 设置页可灵 CLI 面板切换至已绑定区域的托管档案",
+        )
+    if not ctx["argv_prefix"]:
+        node_info = resolve_node_runtime()
+        if not node_info["available"]:
+            raise CleanroomException(409, "CLI_NODE_MISSING", "Node.js 运行时不可用")
+        raise CleanroomException(409, "CLI_NOT_INSTALLED", "可灵 CLI 尚未安装")
+    if expected_region_mode is not None and ctx["region_mode"] != expected_region_mode:
+        raise CleanroomException(
+            409, "CLI_PROFILE_REGION_DRIFT", "可灵 CLI 档案区域模式已发生变化"
+        )
+    if expected_region is not None and ctx["region"] != expected_region:
+        raise CleanroomException(
+            409, "CLI_PROFILE_REGION_DRIFT", "可灵 CLI 档案区域已发生变化"
+        )
+    return ctx
+
+
+def kling_generation_ready(profile_id: str | None = None) -> tuple[bool, str]:
+    """POST /api/video-tasks 提交前完整门禁：执行开关 → 快速就绪 → 上下文 → who_am_i 登录态。"""
+    if not _kling_execution_enabled():
+        return False, "CLI_EXECUTION_DISABLED"
+    ready, reason = kling_cli_ready(profile_id)
+    if not ready:
+        return False, reason or "CLI_NOT_INSTALLED"
+    try:
+        resolve_kling_generation_context(profile_id)
+        kling_get_model_schema(profile_id)
+    except CleanroomException as exc:
+        return False, exc.code
+    return True, "ok"
+
+
+def kling_get_text_to_video_schema(
+    profile_id: str | None = None,
+    model: str = "",
+    *,
+    catalog: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """委托复用 kling_get_model_schema，提取 text_to_video 目标模型的参数规格。"""
+    schema = catalog if catalog is not None else kling_get_model_schema(profile_id)
+    commands = schema.get("commands") or {}
+    t2v = commands.get("text_to_video") or commands.get("text-to-video") or {}
+    if isinstance(t2v, dict):
+        models_raw = t2v.get("models") if isinstance(t2v.get("models"), list) else []
+        top_params = t2v.get("params") if isinstance(t2v.get("params"), dict) else {}
+    elif isinstance(t2v, list):
+        models_raw = t2v
+        top_params = {}
+    else:
+        models_raw = []
+        top_params = {}
+
+    matched_entry: Any = None
+    for entry in models_raw:
+        if isinstance(entry, str) and entry == model:
+            matched_entry = entry
+            break
+        if isinstance(entry, dict):
+            eid = entry.get("id") or entry.get("model") or entry.get("name")
+            if isinstance(eid, str) and eid == model:
+                matched_entry = entry
+                break
+    if matched_entry is None:
+        raise CleanroomException(
+            422,
+            "VIDEO_MODEL_UNSUPPORTED",
+            "所选视频模型未在当前可灵 CLI 账户的 text_to_video 目录中声明",
+        )
+    merged_params = dict(top_params)
+    declared_flags: dict[str, str] = {}
+
+    def _record_declared_flag(raw_name: str) -> None:
+        norm = raw_name.strip().lower().replace("_", "").replace("-", "")
+        if norm == "duration":
+            declared_flags.setdefault("duration", raw_name.strip())
+        elif norm == "aspectratio":
+            declared_flags.setdefault("aspect_ratio", raw_name.strip())
+        elif norm == "prompt":
+            declared_flags.setdefault("prompt", raw_name.strip())
+        elif norm == "model":
+            declared_flags.setdefault("model", raw_name.strip())
+
+    for k in top_params:
+        if isinstance(k, str) and k.strip():
+            _record_declared_flag(k)
+
+    if isinstance(matched_entry, dict):
+        # 官方 @klingai/cli-cn 条目使用 arguments: [{name, required, default, allowedValues}]
+        raw_arguments = matched_entry.get("arguments")
+        if isinstance(raw_arguments, list):
+            for arg in raw_arguments:
+                if not isinstance(arg, dict):
+                    continue
+                arg_name = arg.get("name")
+                if isinstance(arg_name, str) and arg_name.strip():
+                    clean_name = arg_name.strip()
+                    merged_params[clean_name] = arg
+                    _record_declared_flag(clean_name)
+        entry_params = (
+            matched_entry.get("params") or matched_entry.get("parameters") or {}
+        )
+        if isinstance(entry_params, dict):
+            for k, v in entry_params.items():
+                if isinstance(k, str) and k.strip():
+                    merged_params[k] = v
+                    _record_declared_flag(k)
+        for key in (
+            "durations",
+            "duration",
+            "aspect_ratios",
+            "aspect_ratio",
+            "aspectRatio",
+        ):
+            if key in matched_entry and key not in merged_params:
+                merged_params[key] = matched_entry[key]
+                _record_declared_flag(key)
+    return {
+        "model": model,
+        "params": merged_params,
+        "declared_flags": declared_flags,
+        "raw": matched_entry if isinstance(matched_entry, dict) else {},
+        "profile_id": schema["profile_id"],
+        "region": schema["region"],
+        "region_mode": schema["region_mode"],
+    }
+
+
+def _extract_choice_list(spec: Any) -> list[Any] | None:
+    if isinstance(spec, (list, tuple)):
+        return list(spec)
+    if isinstance(spec, dict):
+        for key in (
+            "allowedValues",
+            "allowed_values",
+            "enum",
+            "choices",
+            "values",
+            "allowed",
+        ):
+            val = spec.get(key)
+            if isinstance(val, (list, tuple)):
+                return list(val)
+    return None
+
+
+def validate_and_build_submit_args(
+    *,
+    model: str,
+    prompt: str,
+    duration: float,
+    aspect_ratio: str,
+    model_schema: dict[str, Any] | None = None,
+) -> list[str]:
+    """依据模型参数规格校验时长与宽高比，并构造固定白名单子命令与防前导 `-` 注入的安全 argv。"""
+    params = (model_schema or {}).get("params") or {}
+    raw = (model_schema or {}).get("raw") or {}
+    declared_flags = (model_schema or {}).get("declared_flags") or {}
+
+    dur_spec = (
+        params.get("duration")
+        if "duration" in params
+        else params.get("durations", raw.get("durations", raw.get("duration")))
+    )
+    allowed_durs = _extract_choice_list(dur_spec)
+    dur_float = float(duration)
+    if allowed_durs:
+        parsed_ints: list[int] = []
+        all_int = True
+        for item in allowed_durs:
+            if isinstance(item, bool):
+                all_int = False
+                break
+            if isinstance(item, int):
+                parsed_ints.append(item)
+            elif isinstance(item, float) and item.is_integer():
+                parsed_ints.append(int(item))
+            elif isinstance(item, str) and item.strip().isdigit():
+                parsed_ints.append(int(item.strip()))
+            else:
+                all_int = False
+                break
+        if all_int:
+            if not dur_float.is_integer() or int(dur_float) not in parsed_ints:
+                raise CleanroomException(
+                    422,
+                    "VIDEO_MODEL_UNSUPPORTED",
+                    "当前可灵模型不支持所选视频时长（禁止静默取整）",
+                )
+        else:
+            allowed_floats = []
+            for item in allowed_durs:
+                try:
+                    allowed_floats.append(float(item))
+                except (TypeError, ValueError):
+                    continue
+            if dur_float not in allowed_floats:
+                raise CleanroomException(
+                    422,
+                    "VIDEO_MODEL_UNSUPPORTED",
+                    "当前可灵模型不支持所选视频时长",
+                )
+
+    ratio_spec = None
+    for ratio_key in ("aspectRatio", "aspect_ratio", "aspect_ratios"):
+        if ratio_key in params:
+            ratio_spec = params[ratio_key]
+            break
+    if ratio_spec is None:
+        for ratio_key in ("aspectRatio", "aspect_ratio", "aspect_ratios"):
+            if ratio_key in raw:
+                ratio_spec = raw[ratio_key]
+                break
+    allowed_ratios = _extract_choice_list(ratio_spec)
+    if allowed_ratios and aspect_ratio not in {str(r) for r in allowed_ratios}:
+        raise CleanroomException(
+            422,
+            "VIDEO_ASPECT_RATIO_UNSUPPORTED",
+            "当前可灵模型不支持所选视频宽高比",
+        )
+
+    # 严格固定命令白名单，禁止动态接受任意子命令；flag 名按官方声明解析（默认 aspectRatio）
+    model_flag = str(declared_flags.get("model") or "model")
+    duration_flag = str(declared_flags.get("duration") or "duration")
+    aspect_flag = str(
+        declared_flags.get("aspect_ratio")
+        or ("aspect_ratio" if "aspect_ratio" in params else "aspectRatio")
+    )
+    prompt_flag = str(declared_flags.get("prompt") or "prompt")
+    dur_arg = str(int(dur_float)) if dur_float.is_integer() else str(dur_float)
+    return [
+        "text_to_video",
+        f"--{model_flag}={model}",
+        f"--{duration_flag}={dur_arg}",
+        f"--{aspect_flag}={aspect_ratio}",
+        f"--{prompt_flag}={prompt}",
+    ]
+
+
+def _run_cancellable_kling_command(
+    argv_prefix: list[str],
+    sub_args: list[str],
+    *,
+    env: dict[str, str],
+    cwd: Path,
+    timeout_seconds: float,
+    max_bytes: int = KLING_OUTPUT_MAX_BYTES,
+    cancel_event: threading.Event | None = None,
+    on_process: Any = None,
+) -> tuple[int, str, str, str | None]:
+    """可取消、整树可终止的有界输出命令执行器（绝不使用 shell=True）。"""
+    if cancel_event is not None and cancel_event.is_set():
+        return -1, "", "", "cancelled"
+    proc = subprocess.Popen(
+        [*argv_prefix, *sub_args],
+        **_popen_kwargs(env, cwd),
+    )
+    if on_process is not None:
+        with contextlib.suppress(Exception):
+            on_process(proc)
+    out_chunks: list[bytes] = []
+    err_chunks: list[bytes] = []
+
+    def _drain(stream: Any, target: list[bytes]) -> None:
+        total = 0
+        if stream is None:
+            return
+        try:
+            while True:
+                chunk = stream.read(4096)
+                if not chunk:
+                    break
+                if total < max_bytes:
+                    keep = chunk[: max_bytes - total]
+                    target.append(keep)
+                    total += len(keep)
+        except OSError:
+            pass
+
+    t_out = threading.Thread(target=_drain, args=(proc.stdout, out_chunks), daemon=True)
+    t_err = threading.Thread(target=_drain, args=(proc.stderr, err_chunks), daemon=True)
+    t_out.start()
+    t_err.start()
+    deadline = time.monotonic() + timeout_seconds
+    reason: str | None = None
+    try:
+        while proc.poll() is None:
+            if cancel_event is not None and cancel_event.is_set():
+                reason = "cancelled"
+                _terminate_process_tree(proc)
+                break
+            if time.monotonic() >= deadline:
+                reason = "timeout"
+                _terminate_process_tree(proc)
+                break
+            time.sleep(0.05)
+    finally:
+        if on_process is not None:
+            with contextlib.suppress(Exception):
+                on_process(None)
+        t_out.join(timeout=2)
+        t_err.join(timeout=2)
+        with contextlib.suppress(OSError):
+            if proc.stdout is not None:
+                proc.stdout.close()
+        with contextlib.suppress(OSError):
+            if proc.stderr is not None:
+                proc.stderr.close()
+    rc = proc.returncode if proc.returncode is not None else -1
+    out_text = b"".join(out_chunks).decode("utf-8", errors="replace")
+    err_text = b"".join(err_chunks).decode("utf-8", errors="replace")
+    return rc, out_text, err_text, reason
+
+
+_DO_NOT_RESUBMIT_EXIT_CODE = 3
+_CLI_CONTRACT_ERROR_HINTS = (
+    "unknown command",
+    "unknown option",
+    "unknown flag",
+    "unknown argument",
+    "未知选项",
+    "位置参数过多",
+    "必须作为位置参数",
+    "未知参数",
+    "未知命令",
+    "missing required argument",
+    "unexpected argument",
+    "invalid option",
+    "invalid argument",
+    "invalid value",
+    "invalid enum",
+    "invalid integer",
+    "invalid number",
+    "must be one of",
+)
+
+
+def _extract_generation_id(payload: dict[str, Any] | None) -> str | None:
+    if not isinstance(payload, dict):
+        return None
+    body = payload.get("body") if isinstance(payload.get("body"), dict) else {}
+    body_data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    data_obj = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+    for candidate in (
+        body.get("generationId"),
+        body.get("generation_id"),
+        body_data.get("generationId"),
+        body_data.get("generation_id"),
+        payload.get("generationId"),
+        payload.get("generation_id"),
+        data_obj.get("generationId"),
+        data_obj.get("generation_id"),
+        body.get("task_id"),
+        payload.get("task_id"),
+    ):
+        if isinstance(candidate, str) and _KLING_UPSTREAM_ID_RE.fullmatch(
+            candidate.strip()
+        ):
+            return candidate.strip()
+    return None
+
+
+def _extract_submission_status(payload: dict[str, Any] | None) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    body = payload.get("body") if isinstance(payload.get("body"), dict) else {}
+    for candidate in (
+        payload.get("submissionStatus"),
+        payload.get("submission_status"),
+        body.get("submissionStatus"),
+        body.get("submission_status"),
+    ):
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip().lower()
+    return ""
+
+
+def _looks_cli_contract_error(stdout_text: str, stderr_text: str) -> bool:
+    combined = f"{stdout_text}\n{stderr_text}".lower()
+    return any(hint in combined for hint in _CLI_CONTRACT_ERROR_HINTS)
+
+
+def kling_submit_video(
+    ctx: dict[str, Any],
+    *,
+    model: str,
+    prompt: str,
+    duration: float,
+    aspect_ratio: str,
+    model_schema: dict[str, Any] | None = None,
+    cancel_event: threading.Event | None = None,
+    on_process: Any = None,
+) -> dict[str, Any]:
+    """持 L2 锁提交可灵文生视频任务，释放锁后返回 generation_id。"""
+    sub_args = validate_and_build_submit_args(
+        model=model,
+        prompt=prompt,
+        duration=duration,
+        aspect_ratio=aspect_ratio,
+        model_schema=model_schema,
+    )
+    if cancel_event is not None and cancel_event.is_set():
+        return {"cancelled": True}
+    pid = str(ctx["profile_id"])
+    lease = cli_profiles.try_acquire_profile_lock(
+        PROVIDER,
+        pid,
+        op="video_submit",
+        hard_timeout_sec=KLING_SUBMIT_TIMEOUT_SECONDS * 2,
+    )
+    if lease is None:
+        raise CleanroomException(
+            409, "CLI_PROFILE_BUSY", "该可灵档案正在执行其他操作，请稍候重试"
+        )
+    try:
+        rc, out, err, reason = _run_cancellable_kling_command(
+            list(ctx["argv_prefix"]),
+            sub_args,
+            env=dict(ctx["env"]),
+            cwd=Path(ctx["cwd"]),
+            timeout_seconds=KLING_SUBMIT_TIMEOUT_SECONDS,
+            max_bytes=KLING_OUTPUT_MAX_BYTES,
+            cancel_event=cancel_event,
+            on_process=on_process,
+        )
+    finally:
+        lease.release()
+
+    if reason == "cancelled":
+        return {"cancelled": True}
+    payload = _extract_json_payload(out)
+    sub_status = _extract_submission_status(payload)
+    gen_id = _extract_generation_id(payload)
+
+    # 官方 DO_NOT_RESUBMIT_EXIT_CODE = 3：已提交带 generationId 则承接轮询防孤儿扣费，否则标结果未知禁重提
+    if rc == _DO_NOT_RESUBMIT_EXIT_CODE:
+        if sub_status == "submitted" and gen_id:
+            return {"generation_id": gen_id}
+        raise CleanroomException(
+            503,
+            "VIDEO_CREATE_RESULT_UNKNOWN",
+            "可灵 CLI 提交结果未知（退出码 3）；已停止自动重提以避免重复扣费",
+        )
+    if reason == "timeout" or rc == 130:
+        raise CleanroomException(
+            503,
+            "VIDEO_CREATE_RESULT_UNKNOWN",
+            "可灵 CLI 提交超时或被中断，结果未知；已停止自动重提以避免重复扣费",
+        )
+    if rc != 0:
+        if _looks_not_logged_in(out, err):
+            raise CleanroomException(
+                401,
+                "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                "可灵 CLI 当前未登录，请先完成 OAuth 登录",
+            )
+        raise CleanroomException(
+            502,
+            "VIDEO_PROVIDER_FAILED",
+            _sanitize_kling_error(err or out) or "可灵 CLI 提交视频生成失败",
+        )
+    if not isinstance(payload, dict):
+        raise CleanroomException(
+            503,
+            "VIDEO_CREATE_RESULT_UNKNOWN",
+            "可灵 CLI 提交返回格式无效，结果未知；已停止自动重提",
+        )
+    if payload.get("ok") is False:
+        if sub_status == "submitted" and gen_id:
+            return {"generation_id": gen_id}
+        if sub_status == "unknown":
+            raise CleanroomException(
+                503,
+                "VIDEO_CREATE_RESULT_UNKNOWN",
+                "可灵 CLI 提交结果未知；已停止自动重提以避免重复扣费",
+            )
+        raise CleanroomException(
+            502,
+            "VIDEO_PROVIDER_FAILED",
+            _sanitize_kling_error(err or out) or "可灵 CLI 提交视频生成失败",
+        )
+    if not gen_id:
+        raise CleanroomException(
+            503,
+            "VIDEO_CREATE_RESULT_UNKNOWN",
+            "可灵 CLI 未返回合法 generationId，已停止自动重提以避免重复扣费",
+        )
+    return {"generation_id": gen_id}
+
+
+def kling_query_task(
+    ctx: dict[str, Any],
+    upstream_task_id: str,
+    *,
+    cancel_event: threading.Event | None = None,
+    on_process: Any = None,
+) -> dict[str, Any]:
+    """单次短命令持/释 L2 锁只读查询可灵任务状态（绝不在轮询等待期间持锁）。"""
+    if not isinstance(upstream_task_id, str) or not _KLING_UPSTREAM_ID_RE.fullmatch(
+        upstream_task_id.strip()
+    ):
+        raise CleanroomException(
+            400, "VIDEO_PROVIDER_RESPONSE_INVALID", "无效的可灵上游任务 ID"
+        )
+    clean_id = upstream_task_id.strip()
+    if clean_id.startswith("-"):
+        raise CleanroomException(
+            400, "VIDEO_PROVIDER_RESPONSE_INVALID", "无效的可灵上游任务 ID"
+        )
+    if cancel_event is not None and cancel_event.is_set():
+        return {"cancelled": True}
+    pid = str(ctx["profile_id"])
+    lease = cli_profiles.try_acquire_profile_lock(
+        PROVIDER,
+        pid,
+        op="video_query",
+        hard_timeout_sec=KLING_QUERY_TIMEOUT_SECONDS * 2,
+    )
+    if lease is None:
+        raise CleanroomException(
+            409, "CLI_PROFILE_BUSY", "该可灵档案正在执行其他操作，稍后继续轮询"
+        )
+    try:
+        rc, out, err, reason = _run_cancellable_kling_command(
+            list(ctx["argv_prefix"]),
+            ["query_tasks", clean_id],
+            env=dict(ctx["env"]),
+            cwd=Path(ctx["cwd"]),
+            timeout_seconds=KLING_QUERY_TIMEOUT_SECONDS,
+            max_bytes=KLING_OUTPUT_MAX_BYTES,
+            cancel_event=cancel_event,
+            on_process=on_process,
+        )
+    finally:
+        lease.release()
+
+    if reason == "cancelled":
+        return {"cancelled": True}
+    if reason == "timeout":
+        raise CleanroomException(503, "CLI_COMMAND_TIMEOUT", "可灵 CLI 查询任务超时")
+    if rc != 0:
+        err_payload = _extract_json_payload(out)
+        if isinstance(err_payload, dict) and err_payload.get("ok") is False:
+            status_code = err_payload.get("status")
+            err_body = (
+                err_payload.get("body")
+                if isinstance(err_payload.get("body"), dict)
+                else {}
+            )
+            err_data = (
+                err_body.get("data")
+                if isinstance(err_body.get("data"), dict)
+                else {}
+            )
+            detail_raw = (
+                err_body.get("message")
+                or err_body.get("error")
+                or err_data.get("message")
+                or err_data.get("error")
+                or err_payload.get("message")
+                or err_payload.get("error")
+                or err_body.get("code")
+                or ""
+            )
+            detail_text = str(detail_raw or "")
+            if status_code in (401, 403) or _looks_not_logged_in(
+                detail_text or out, err
+            ):
+                raise CleanroomException(
+                    401,
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    "可灵 CLI 登录态已失效，请重新登录",
+                )
+            if status_code == 429 or (
+                isinstance(status_code, int) and status_code >= 500
+            ):
+                raise CleanroomException(
+                    503,
+                    "KLING_QUERY_UNAVAILABLE",
+                    _sanitize_kling_error(detail_text or err or out)
+                    or "可灵 CLI 查询任务状态暂时不可用",
+                )
+            if (isinstance(status_code, int) and 400 <= status_code < 500) or (
+                _looks_cli_contract_error(detail_text or out, err)
+            ):
+                raise CleanroomException(
+                    502,
+                    "VIDEO_PROVIDER_FAILED",
+                    _sanitize_kling_error(detail_text or err or out)
+                    or "可灵 CLI 查询任务被上游拒绝",
+                )
+        if _looks_not_logged_in(out, err):
+            raise CleanroomException(
+                401,
+                "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                "可灵 CLI 登录态已失效，请重新登录",
+            )
+        if _looks_cli_contract_error(out, err):
+            raise CleanroomException(
+                502,
+                "VIDEO_PROVIDER_FAILED",
+                _sanitize_kling_error(err or out) or "可灵 CLI 查询命令参数契约错误",
+            )
+        raise CleanroomException(
+            503,
+            "KLING_QUERY_UNAVAILABLE",
+            _sanitize_kling_error(err or out) or "可灵 CLI 查询任务状态失败",
+        )
+    payload = _extract_json_payload(out)
+    if not isinstance(payload, dict):
+        raise CleanroomException(
+            502,
+            "VIDEO_PROVIDER_RESPONSE_INVALID",
+            "可灵 CLI 查询返回了无法解析的 JSON",
+        )
+    body = payload.get("body") if isinstance(payload.get("body"), dict) else None
+    if body is not None:
+        inner = body.get("data") if isinstance(body.get("data"), dict) else body
+        raw_status = inner.get("status")
+        if raw_status is None and inner is not body:
+            raw_status = body.get("status")
+        works_val = (
+            inner.get("works")
+            if isinstance(inner.get("works"), list)
+            else (body.get("works") if isinstance(body.get("works"), list) else [])
+        )
+        err_raw = (
+            inner.get("error")
+            or inner.get("message")
+            or body.get("error")
+            or body.get("message")
+            or payload.get("error")
+            or payload.get("message")
+            or ""
+        )
+    else:
+        inner = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        raw_status = inner.get("status")
+        if raw_status is None and inner is not payload:
+            raw_status = payload.get("status")
+        works_val = (
+            inner.get("works")
+            if isinstance(inner.get("works"), list)
+            else (payload.get("works") if isinstance(payload.get("works"), list) else [])
+        )
+        err_raw = (
+            inner.get("error")
+            or inner.get("message")
+            or payload.get("error")
+            or payload.get("message")
+            or ""
+        )
+    # 绝不将外层 HTTP 状态码（如 int 200）误读为任务状态
+    status_val = raw_status.strip().lower() if isinstance(raw_status, str) else ""
+    return {
+        "status": status_val,
+        "works": works_val,
+        "error_message": _sanitize_kling_error(str(err_raw)),
+    }

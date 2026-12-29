@@ -239,6 +239,7 @@ tests/frontend/qin-821-unified-topbar-notifications.test.mjs
 tests/frontend/qin-823-asset-semantic-and-vlm-ui.test.mjs
 tests/frontend/qin-825-libtv-cli-config.test.mjs
 tests/frontend/qin-826-kling-cli-config.test.mjs
+tests/frontend/qin-827-kling-cli-video.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs

@@ -27,7 +27,7 @@
     <script src="/static/js/core/i18n.js?v=ui-b3-20261012"></script>
     <script src="/static/js/core/floating-dismissal.js?v=v0.0.1-alpha-2026&m3=floating-dismissal"></script>
     <link rel="stylesheet" href="/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026">
-    <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261228-qin826"><link rel="stylesheet" href="/static/css/components/gw-native-select.css">
+    <link rel="stylesheet" href="/static/css/pages/api-settings.css?v=20261228-qin827"><link rel="stylesheet" href="/static/css/components/gw-native-select.css">
 </head>
 <body class="api-settings-page gw-page--api-settings studio-theme-dark theme-dark gw-type-body-md" data-theme="dark">
     <div class="page">
@@ -494,6 +494,7 @@
                                             <option value="gemini" data-i18n="api.protocolGemini">Gemini 协议</option>
                                             <option value="grok">Grok 视频协议</option>
                                             <option value="volcengine">方舟/Ark 任务协议</option>
+                                            <option value="kling">可灵 CLI (Kling)</option>
                                         </select>
                                     </div>
                                 </div>
@@ -746,8 +747,21 @@
                                                 <option value="" data-i18n="api.videoNotEnabled">暂不启用视频生成</option>
                                                 <option value="newapi_video">New API / OpenAI 视频兼容接口</option>
                                                 <option value="jimeng_cli">即梦 CLI (Dreamina)</option>
+                                                <option value="kling_cli">可灵 CLI (Kling)</option>
                                             </select>
                                         </div>
+                                    </div>
+                                    <div id="klingProviderConfigBlock" class="kling-provider-config" hidden>
+                                        <div class="adapter-row">
+                                            <label class="label" for="cliProfileIdInput">可灵 CLI 账号档案</label>
+                                            <div class="field-frame">
+                                                <select id="cliProfileIdInput" class="gw-native-select" aria-label="可灵 CLI 账号档案">
+                                                    <option value="default">default（默认档案）</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <p id="klingCliProfileNotice" class="hint kling-profile-notice" role="status" aria-live="polite" hidden></p>
+                                        <p id="klingCreditsHint" class="hint kling-credits-hint">提示：调用可灵 CLI 生成视频将消耗所绑定账号的灵感值，请前往左侧「可灵 CLI」面板查看账号余额与登录态。</p>
                                     </div>
                                     <div class="model-manage-bar" data-model-manage-bar="video" hidden>
                                         <div class="model-search-wrap">
@@ -910,7 +924,7 @@
     </div>
 
     <script src="/static/js/core/degradation.js?v=v0.0.1-alpha-2026"></script>
-    <script src="/static/js/modules/api-settings.js?v=20261228-qin826"></script>
+    <script src="/static/js/modules/api-settings.js?v=20261228-qin827"></script>
 <script src="/static/js/core/gw-native-select.js"></script>
 </body>
 </html>

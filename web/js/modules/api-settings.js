@@ -57,6 +57,7 @@ const PROVIDER_PRESET_TEMPLATES = Object.freeze([
     { key: 'siliconflow', idPrefix: 'siliconflow', name: '硅基流动 SiliconFlow', protocol: 'openai', base_url: 'https://api.siliconflow.cn/v1', image_request_mode: 'openai', video_protocol: null, desc: '国内高速开源模型推理（DeepSeek / Qwen / FLUX）' },
     { key: 'volcengine', fixedId: 'volcengine', idPrefix: 'volcengine', name: '火山方舟', protocol: 'volcengine', base_url: 'https://ark.cn-beijing.volces.com/api/v3', image_request_mode: 'openai', video_protocol: null, desc: '火山引擎方舟 Ark 与 Seedance 视频生成' },
     { key: 'modelscope', fixedId: 'modelscope', idPrefix: 'modelscope', name: 'ModelScope', protocol: 'openai', base_url: 'https://api-inference.modelscope.cn/v1', image_request_mode: 'openai', video_protocol: null, desc: '魔搭推理 API 与内置生图 / LoRA 生态' },
+    { key: 'kling', idPrefix: 'kling', name: '可灵 CLI', protocol: 'kling', base_url: '', image_request_mode: 'openai', video_protocol: 'kling_cli', cli_profile_id: 'default', desc: '本机可灵 CLI 多账户视频生成（无需 API Key，消耗灵感值）' },
     { key: 'custom', idPrefix: 'custom-api', name: '自定义 API', protocol: 'openai', base_url: '', image_request_mode: 'openai', video_protocol: null, desc: '空白草稿，自由填写请求地址、协议与模型' },
 ]);
 function resetModelManageState(){
@@ -156,7 +157,23 @@ const CODEX_DEFAULT_IMAGE_MODELS = ['gpt-image-2'];
 const CODEX_DEFAULT_CHAT_MODELS = ['gpt-5.5'];
 const GEMINI_CLI_DEFAULT_IMAGE_MODELS = ['auto'];
 const GEMINI_CLI_DEFAULT_CHAT_MODELS = ['auto'];
-const CLI_PROTOCOLS = new Set(['jimeng', 'codex', 'gemini-cli']);
+const CLI_PROTOCOLS = new Set(['jimeng', 'kling', 'codex', 'gemini-cli']);
+let klingProviderProfileGen = 0;
+let klingProviderModelsGen = 0;
+let klingProviderProfileAbort = null;
+let klingProviderModelsAbort = null;
+function klingProviderInvalidateInFlight(){
+    klingProviderProfileGen += 1;
+    klingProviderModelsGen += 1;
+    if(klingProviderProfileAbort){
+        try { klingProviderProfileAbort.abort(); } catch(_) {}
+        klingProviderProfileAbort = null;
+    }
+    if(klingProviderModelsAbort){
+        try { klingProviderModelsAbort.abort(); } catch(_) {}
+        klingProviderModelsAbort = null; providerProbePending = false;
+    }
+}
 const MODEL_LIST_KEYS = Object.freeze(['image_models', 'video_models', 'audio_models', 'chat_models']);
 function modelListKey(kind){
     const value = String(kind || '');
@@ -248,7 +265,7 @@ async function saveLiblibKeys(clear){
         if(created) providers = providers.filter(entry => entry !== item);
     }
 }
-const API_PROTOCOLS = ['openai', 'apimart', 'gemini', 'grok', 'volcengine', 'jimeng', 'codex', 'gemini-cli'];
+const API_PROTOCOLS = ['openai', 'apimart', 'gemini', 'grok', 'volcengine', 'jimeng', 'kling', 'codex', 'gemini-cli'];
 const CLI_PROVIDER_PRESETS = {
     jimeng:{id:'jimeng', name:'即梦 CLI', protocol:'jimeng'},
     codex:{id:'codex', name:'GPT CLI', protocol:'codex'},
@@ -281,6 +298,10 @@ function applyCliProtocolFields(item, protocol){
     item.base_url = '';
     item.protocol = value;
     if(value === 'jimeng' && !item.video_protocol) item.video_protocol = 'jimeng_cli';
+    if(value === 'kling'){
+        if(!item.video_protocol) item.video_protocol = 'kling_cli';
+        if(!item.cli_profile_id) item.cli_profile_id = 'default';
+    }
 }
 function applyCliProtocolDefaults(item, protocol){
     if(!item) return;
@@ -584,9 +605,13 @@ function syncEditor(){
     item.base_url = CLI_PROTOCOLS.has(selectedProtocol) ? '' : normalizeProviderBaseInput();
     // 固定平台不从协议下拉读取
     item.protocol = selectedProtocol;
-    item.video_protocol = (videoProtocolInput?.value === 'newapi_video' || videoProtocolInput?.value === 'jimeng_cli')
+    item.video_protocol = (videoProtocolInput?.value === 'newapi_video' || videoProtocolInput?.value === 'jimeng_cli' || videoProtocolInput?.value === 'kling_cli')
         ? videoProtocolInput.value
         : null;
+    const cliProfileIdInput = document.getElementById('cliProfileIdInput');
+    item.cli_profile_id = selectedProtocol === 'kling'
+        ? (String(cliProfileIdInput?.value || item.cli_profile_id || 'default').trim() || 'default')
+        : 'default';
     item.image_request_mode = normalizeImageRequestMode(
         item.id === 'modelscope' || item.id === 'volcengine' || CLI_PROTOCOLS.has(selectedProtocol)
             ? 'openai'
@@ -624,6 +649,7 @@ function updateProtocolFromInput(){
     // 切协议清空校验错误标记，内存中的空行保留，下次保存由 validateModelRows 拦截。
     clearAllModelRowErrors();
     document.body.classList.toggle('show-jimeng', item.protocol === 'jimeng');
+    document.body.classList.toggle('show-kling', item.protocol === 'kling');
     document.body.classList.toggle('show-codex', item.protocol === 'codex');
     document.body.classList.toggle('show-gemini-cli', item.protocol === 'gemini-cli');
     clearVerifyResult();
@@ -767,6 +793,7 @@ function selectSpecialPanel(panel){
     if(activeSpecialPanel === 'kling' && panel !== 'kling' && typeof klingInvalidateInFlightOnLeave === 'function'){
         klingInvalidateInFlightOnLeave();
     }
+    klingProviderInvalidateInFlight();
     activeSpecialPanel = panel;
     renderEditor();
     updateDirtyState();
@@ -774,7 +801,10 @@ function selectSpecialPanel(panel){
     if(panel === 'kling' && typeof initKlingPanel === 'function') initKlingPanel();
 }
 function renderProviderList(){
-    const httpProviders = sortedProviders().filter(item => !CLI_PROTOCOLS.has(String(item.protocol || 'openai').toLowerCase()));
+    const httpProviders = sortedProviders().filter(item => {
+        const proto = String(item.protocol || 'openai').toLowerCase();
+        return proto === 'kling' || !CLI_PROTOCOLS.has(proto);
+    });
     if(!httpProviders.length){
         providerList.innerHTML = `<div class="empty">${escapeHtml(tr('api.noProviders'))}</div>`;
     } else {
@@ -876,6 +906,7 @@ function availableModelTabsForProvider(item){
     const proto = String(item.protocol || 'openai').toLowerCase();
     const hasAudio = Array.isArray(item.audio_models) && item.audio_models.length > 0;
     if(proto === 'jimeng') return hasAudio ? ['image', 'video', 'audio'] : ['image', 'video'];
+    if(proto === 'kling') return hasAudio ? ['video', 'audio'] : ['video'];
     if(proto === 'codex' || proto === 'gemini-cli') return hasAudio ? ['image', 'chat', 'audio'] : ['image', 'chat'];
     return hasAudio ? ['image', 'chat', 'video', 'audio'] : ['image', 'chat', 'video'];
 }
@@ -966,7 +997,9 @@ function renderEditor(){
     const rawProto = String(item.protocol || 'openai').toLowerCase();
     const isCliProvider = CLI_PROTOCOLS.has(rawProto);
     if(protocolInput){
-        protocolInput.value = item.id === 'volcengine' ? 'volcengine' : (isCliProvider ? 'openai' : rawProto);
+        protocolInput.value = rawProto === 'kling'
+            ? 'kling'
+            : (item.id === 'volcengine' ? 'volcengine' : (isCliProvider ? 'openai' : rawProto));
         protocolInput.disabled = FIXED_PROTOCOL_PROVIDER_IDS.has(item.id) || isCliProvider;
         protocolInput.title = protocolInput.disabled ? '内置平台使用固定协议' : '';
     }
@@ -989,6 +1022,7 @@ function renderEditor(){
     const isVolcengine = item.id === 'volcengine' || rawProto === 'volcengine';
     const isStandaloneVolcengine = item.id === 'volcengine';
     const isJimeng = rawProto === 'jimeng';
+    const isKling = rawProto === 'kling';
     const isCodex = rawProto === 'codex';
     const isGeminiCli = rawProto === 'gemini-cli';
     if(editorSub){
@@ -1025,6 +1059,11 @@ function renderEditor(){
         keyInput.placeholder = '即梦 CLI 使用本机 dreamina login，无需 API Key';
         keyHint.textContent = '请先在终端安装 dreamina CLI，并执行 dreamina login';
     }
+    if(isKling){
+        applyCliProtocolFields(item, 'kling');
+        keyInput.placeholder = '可灵 CLI 使用本机 OAuth 登录档案，无需 API Key';
+        keyHint.textContent = '请在左侧「可灵 CLI」面板管理登录与多账号档案';
+    }
     if(isCodex){
         applyCliProtocolFields(item, 'codex');
         keyInput.placeholder = 'Codex CLI 不使用 HTTP API Key';
@@ -1041,9 +1080,19 @@ function renderEditor(){
     const volcKeys = document.querySelector('.volcengine-key-stack');
     if(volcKeys) volcKeys.hidden = !isStandaloneVolcengine;
     document.body.classList.toggle('show-jimeng', isJimeng);
+    document.body.classList.toggle('show-kling', isKling);
     document.body.classList.toggle('show-codex', isCodex);
     document.body.classList.toggle('show-gemini-cli', isGeminiCli);
     document.body.classList.toggle('is-cli-provider', isCliProvider);
+    const klingProviderBlock = document.getElementById('klingProviderConfigBlock');
+    if(klingProviderBlock){
+        klingProviderBlock.hidden = !isKling;
+        if(isKling){
+            syncKlingProfileSelector(item);
+        } else {
+            klingProviderInvalidateInFlight();
+        }
+    }
     updateApimartDomesticHint(item);
     updateProbeAvailability();
     if(msLoraBlock) msLoraBlock.style.display = isModelScope ? 'block' : 'none';
@@ -1887,12 +1936,142 @@ function updateProbeAvailability(){
         pickerButton.style.removeProperty('opacity');
     }
 }
+async function syncKlingProfileSelector(item){
+    const select = document.getElementById('cliProfileIdInput');
+    const notice = document.getElementById('klingCliProfileNotice');
+    if(!select || !item) return;
+    const savedProfileId = String(item.cli_profile_id || 'default').trim() || 'default';
+    const renderOptions = (profiles) => {
+        const list = Array.isArray(profiles) ? profiles : [];
+        const seen = new Set();
+        const opts = [];
+        list.forEach(p => {
+            const pid = String(p?.profile_id || '').trim();
+            if(!pid || seen.has(pid)) return;
+            seen.add(pid);
+            const regionTag = p?.region ? ` · ${p.region}` : '';
+            const label = p?.label ? `${pid}（${p.label}${regionTag}）` : `${pid}${regionTag}`;
+            opts.push({ value: pid, label });
+        });
+        if(!seen.has('default')){
+            opts.unshift({ value: 'default', label: 'default（默认档案）' });
+            seen.add('default');
+        }
+        if(!seen.has(savedProfileId)){
+            opts.push({ value: savedProfileId, label: `${savedProfileId}（当前绑定）` });
+        }
+        select.innerHTML = opts.map(o => `<option value="${escapeAttr(o.value)}">${escapeHtml(o.label)}</option>`).join('');
+        select.value = savedProfileId;
+    };
+    renderOptions([]);
+    if(notice){ notice.hidden = true; notice.textContent = ''; }
+    klingProviderProfileGen += 1;
+    const gen = klingProviderProfileGen;
+    if(klingProviderProfileAbort){
+        try { klingProviderProfileAbort.abort(); } catch(_) {}
+    }
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    klingProviderProfileAbort = ctrl;
+    try {
+        const {data} = await requestJson('/api/cli/kling/profiles', {
+            method: 'GET',
+            signal: ctrl?.signal,
+        }, '读取可灵 CLI 档案列表失败');
+        if(gen !== klingProviderProfileGen || selectedId !== item.id) return;
+        renderOptions(data?.profiles || []);
+        select.disabled = false;
+        if(notice){ notice.hidden = true; notice.textContent = ''; }
+    } catch(err){
+        if(err?.name === 'AbortError' || gen !== klingProviderProfileGen || selectedId !== item.id) return;
+        select.value = savedProfileId;
+        if(err?.status === 403){
+            select.disabled = true;
+            if(notice){
+                notice.hidden = false;
+                notice.textContent = '当前角色无权查看或变更可灵 CLI 档案，已以只读模式保留当前绑定档案与视频模型。';
+            }
+        } else if(notice){
+            notice.hidden = false;
+            notice.textContent = `档案列表暂不可用（${err?.message || '请稍后重试'}），已保留当前绑定档案。`;
+        }
+    } finally {
+        if(klingProviderProfileAbort === ctrl) klingProviderProfileAbort = null;
+    }
+}
 async function performModelProbe(kind){
     normalizeProviderBaseInput();
     const item = provider();
     if(!item || providerProbePending || providerSavePending) return;
     syncEditor();
     const protocol = String(item.protocol || 'openai').toLowerCase();
+    if(kind === 'fetch-models' && protocol === 'kling'){
+        const profileId = String(item.cli_profile_id || 'default').trim() || 'default';
+        klingProviderModelsGen += 1;
+        const gen = klingProviderModelsGen;
+        if(klingProviderModelsAbort){
+            try { klingProviderModelsAbort.abort(); } catch(_) {}
+        }
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        klingProviderModelsAbort = ctrl;
+        providerProbePending = true;
+        updateProbeAvailability();
+        setStatus('正在读取可灵 CLI 账号可用视频模型…');
+        showVerifyResult('<span class="verify-detail">正在读取可灵 CLI 账号可用视频模型…</span>');
+        try {
+            const {data} = await requestJson(`/api/cli/kling/models?profile_id=${encodeURIComponent(profileId)}`, {
+                method: 'GET',
+                signal: ctrl?.signal,
+            }, '读取可灵 CLI 模型目录失败');
+            if(gen !== klingProviderModelsGen || selectedId !== item.id) return;
+            const t2v = data?.commands?.text_to_video || data?.commands?.['text-to-video'] || data?.availableModels?.text_to_video || data?.availableModels?.['text-to-video'] || data?.body?.availableModels?.text_to_video || data?.body?.availableModels?.['text-to-video'] || {};
+            const rawModels = Array.isArray(t2v?.models) ? t2v.models : (Array.isArray(t2v) ? t2v : []);
+            const videoModels = [];
+            const modelNames = {};
+            rawModels.forEach(entry => {
+                if(typeof entry === 'string' && entry.trim()){
+                    videoModels.push(entry.trim());
+                } else if(entry && typeof entry === 'object'){
+                    const mid = String(entry.id || entry.model || entry.name || '').trim();
+                    if(mid){
+                        videoModels.push(mid);
+                        if(entry.label || entry.display_name) modelNames[mid] = String(entry.label || entry.display_name);
+                    }
+                }
+            });
+            const normalized = {
+                ok: true,
+                all: videoModels, models: videoModels,
+                image_models: [],
+                chat_models: [],
+                video_models: videoModels,
+                audio_models: [],
+                model_names: modelNames,
+                message: `已从可灵档案 ${profileId} 读取 ${videoModels.length} 个文生视频模型`,
+            };
+            setFetchedModelState(normalized);
+            const openButton = document.getElementById('openPickerBtn');
+            if(openButton){ openButton.disabled = lastFetchedAll.length === 0; openButton.style.removeProperty('opacity'); }
+            setProviderRuntimeStatus(item.id, 'ok', `可灵目录 (${videoModels.length})`);
+            renderProviderList();
+            showVerifyResult(`<div class="verify-summary-card"><div class="verify-success">${escapeHtml(normalized.message)}</div></div>`);
+            setStatus(normalized.message, 'success');
+            if(lastFetchedAll.length) openModelPicker();
+        } catch(error){
+            if(error?.name === 'AbortError' || gen !== klingProviderModelsGen || selectedId !== item.id) return;
+            const msg = error?.status === 403
+                ? '当前角色无权拉取可灵 CLI 模型目录（403），已保留当前已配置的视频模型。'
+                : degradationLabel(error, error.message || '读取可灵 CLI 模型目录失败');
+            setProviderRuntimeStatus(item.id, 'error', error?.status === 403 ? '只读权限' : '探测失败');
+            renderProviderList();
+            setStatus(msg, error?.status === 403 ? 'warning' : 'error');
+            showVerifyResult(`<div class="verify-summary-card"><div class="verify-error">${escapeHtml(msg)}</div></div>`);
+        } finally {
+            if(klingProviderModelsAbort === ctrl) klingProviderModelsAbort = null;
+            providerProbePending = false;
+            updateProbeAvailability();
+        }
+        return;
+    }
     const isCliFetch = kind === 'fetch-models' && CLI_PROTOCOLS.has(protocol);
     if(!isCliFetch && !supportsHttpModelDiscovery(item)){
         setStatus('该协议的HTTP模型目录探测未接入，请查看专用面板或手动配置模型。', 'warning');
@@ -2616,6 +2795,7 @@ function selectProvider(id){
     if(activeSpecialPanel === 'kling' && typeof klingInvalidateInFlightOnLeave === 'function'){
         klingInvalidateInFlightOnLeave();
     }
+    klingProviderInvalidateInFlight();
     activeSpecialPanel = '';
     clearAllModelRowErrors();
     resetModelManageState();
@@ -2679,6 +2859,7 @@ function applyProviderPreset(presetKey){
         image_generation_endpoint: '',
         image_edit_endpoint: '',
         video_protocol: preset.video_protocol || null,
+        cli_profile_id: preset.cli_profile_id || 'default',
         enabled: true,
         primary: false,
         image_models: [],
@@ -3008,6 +3189,9 @@ async function saveProviders(){
                 : item.image_edit_route
         );
         applyCliProtocolFields(item, item.protocol);
+        item.cli_profile_id = item.protocol === 'kling'
+            ? (String(item.cli_profile_id || 'default').trim() || 'default')
+            : 'default';
         const supportsAdvancedEndpoints = item.id !== 'modelscope' && item.id !== 'volcengine' && !isCliProtocol;
         item.image_generation_endpoint = supportsAdvancedEndpoints ? String(item.image_generation_endpoint || '').trim() : '';
         item.image_edit_endpoint = supportsAdvancedEndpoints ? String(item.image_edit_endpoint || '').trim() : '';
@@ -3064,6 +3248,7 @@ async function saveProviders(){
                 video_models:item.video_models || [],
                 audio_models:item.audio_models || [],
                 video_protocol:item.video_protocol || null,
+                cli_profile_id:item.protocol === 'kling' ? (item.cli_profile_id || 'default') : 'default',
                 model_names:(item.model_names && typeof item.model_names === 'object') ? item.model_names : {},
                 model_protocols:(item.model_protocols && typeof item.model_protocols === 'object') ? item.model_protocols : {},
                 ms_loras:item.id === 'modelscope' ? (item.ms_loras || []) : [],
@@ -3109,7 +3294,10 @@ async function saveProviders(){
         broadcastStudioApiChange('providers-changed');
         return true;
     } catch(err) {
-        setStatus(err.code === 'VERSION_CONFLICT' ? tr('api.versionConflict') : (err.message || tr('api.saveFailed')), 'error');
+        const msg = err.status === 403
+            ? '当前角色无权修改可灵 CLI 账号档案（403），已保留原有配置。'
+            : (err.code === 'VERSION_CONFLICT' ? tr('api.versionConflict') : (err.message || tr('api.saveFailed')));
+        setStatus(msg, 'error');
         return false;
     } finally {
         providerSavePending = false;
@@ -5352,10 +5540,11 @@ async function loadKlingModels(){
                         const text = Array.isArray(pv) ? pv.join(', ') : (typeof pv === 'object' ? JSON.stringify(pv) : String(pv));
                         if(text) summaryParts.push(`${pk}: ${text}`);
                     }
+                    const modelLabels = models.map(m => typeof m === 'string' ? m : String(m?.model || m?.id || m?.name || '')).filter(Boolean);
                     return `
                         <div class="kling-model-item">
                             <div class="kling-model-name">${escapeHtml(cmd)}</div>
-                            <div class="kling-model-key">${escapeHtml(models.length ? models.join(', ') : '未列出模型')}</div>
+                            <div class="kling-model-key">${escapeHtml(modelLabels.length ? modelLabels.join(', ') : '未列出模型')}</div>
                             ${summaryParts.length ? `<div class="kling-meta-label">${escapeHtml(summaryParts.join(' · '))}</div>` : ''}
                         </div>
                     `;

@@ -558,11 +558,35 @@ def replace_providers(
     else:
         raw = payload
     if isinstance(raw, list):
+        snapshot_providers = default_provider_service.get_snapshot().providers
         liblib_fields = ("liblib_access_key", "liblib_secret_key", "clear_liblib_access_key", "clear_liblib_secret_key")
         modifies_liblib_secret = any(isinstance(item, dict) and any(item.get(key) for key in liblib_fields) for item in raw)
-        existing_liblib = any(item.get("provider_id") == "liblibai" for item in default_provider_service.get_snapshot().providers)
+        existing_liblib = any(item.get("provider_id") == "liblibai" for item in snapshot_providers)
         keeps_liblib = any(isinstance(item, dict) and (item.get("provider_id") or item.get("id")) == "liblibai" for item in raw)
-        if modifies_liblib_secret or (existing_liblib and not keeps_liblib):
+        existing_cli_profiles = {
+            str(item.get("provider_id") or item.get("id") or ""): str(item.get("cli_profile_id") or "default")
+            for item in snapshot_providers
+        }
+        modifies_cli_profile = False
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            pid = str(item.get("provider_id") or item.get("id") or "")
+            raw_profile = item.get("cli_profile_id")
+            if raw_profile is None or raw_profile == "":
+                normalized_profile = "default"
+            elif isinstance(raw_profile, str):
+                normalized_profile = raw_profile
+            else:
+                normalized_profile = None
+            if pid in existing_cli_profiles:
+                if normalized_profile != existing_cli_profiles[pid]:
+                    modifies_cli_profile = True
+                    break
+            elif normalized_profile != "default":
+                modifies_cli_profile = True
+                break
+        if modifies_liblib_secret or (existing_liblib and not keeps_liblib) or modifies_cli_profile:
             require_governance_access(authorization, x_user_role)
         if modifies_liblib_secret and request.url.scheme != "https" and not _is_direct_loopback_request(request):
             raise CleanroomException(403, "SECURE_TRANSPORT_REQUIRED", "远程提交 LiblibAI 密钥需要 HTTPS")
