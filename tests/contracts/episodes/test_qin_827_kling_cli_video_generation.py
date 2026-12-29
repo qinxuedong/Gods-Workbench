@@ -272,7 +272,10 @@ def _write_fake_kling_cli(script_path: Path, state_path: Path) -> None:
                         "status": 400,
                         "body": {{
                             "code": "TASK_NOT_FOUND",
-                            "message": "generation task not found",
+                            "message": st.get(
+                                "query_business_reject_message",
+                                "generation task not found",
+                            ),
                         }},
                     }}))
                     sys.exit(1)
@@ -1296,3 +1299,89 @@ def test_kling_cli_l2_lock_busy_blocks_submit_and_backs_off_poll(
         assert exc_q.value.code == "CLI_PROFILE_BUSY"
     finally:
         lease.release()
+
+
+def test_kling_cli_error_sanitization_non_short_circuit_and_query_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # 1. 非 insufficient/余额 短路路径下，Authorization: Bearer / Authorization=Bearer / 裸 token / api_key / secret 均须完整脱敏
+    auth_bearer = cli_kling._sanitize_kling_error(
+        "upstream rejected header Authorization: Bearer secret-tok-999 phone 13800138000"
+    )
+    assert "灵感值" not in auth_bearer
+    assert "secret-tok-999" not in auth_bearer
+    assert "13800138000" not in auth_bearer
+    assert "[已脱敏]" in auth_bearer
+    assert "[已脱敏手机号]" in auth_bearer
+
+    auth_eq_jwt = cli_kling._sanitize_kling_error(
+        "gateway error Authorization=Bearer eyJhbGciOiJIUzI1NiJ9.real_jwt_secret_999"
+    )
+    assert "灵感值" not in auth_eq_jwt
+    assert "eyJhbGciOiJIUzI1NiJ9" not in auth_eq_jwt
+    assert "real_jwt_secret_999" not in auth_eq_jwt
+    assert "[已脱敏]" in auth_eq_jwt
+
+    kv_secrets = cli_kling._sanitize_kling_error(
+        "upstream bad request token=plain_tok_123456 api_key=sk_live_987654 secret=my_sec_000"
+    )
+    assert "灵感值" not in kv_secrets
+    assert "plain_tok_123456" not in kv_secrets
+    assert "sk_live_987654" not in kv_secrets
+    assert "my_sec_000" not in kv_secrets
+    assert "[已脱敏]" in kv_secrets
+
+    # 2. 端到端 kling_query_task（stdout ok:false, status:400, exit 1）与 HTTP 任务落库回显均不得泄露 token 本体
+    _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
+    secret_msg = (
+        "upstream rejected header Authorization: Bearer real_upstream_jwt_abcdef123456 "
+        "token=plain_tok_123456 13800138000"
+    )
+    state_path.write_text(
+        json.dumps(
+            {
+                "submit_mode": "ok",
+                "query_business_reject": True,
+                "query_business_reject_message": secret_msg,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    ctx_kling = cli_kling.resolve_kling_generation_context("team_cn")
+    with pytest.raises(CleanroomException) as exc_q:
+        cli_kling.kling_query_task(ctx_kling, "kling-gen-001")
+    assert exc_q.value.status_code == 502
+    assert exc_q.value.code == "VIDEO_PROVIDER_FAILED"
+    assert "灵感值" not in exc_q.value.message
+    assert "real_upstream_jwt_abcdef123456" not in exc_q.value.message
+    assert "plain_tok_123456" not in exc_q.value.message
+    assert "13800138000" not in exc_q.value.message
+    assert "[已脱敏]" in exc_q.value.message
+
+    service, client, _ = _make_service_and_client(tmp_path, monkeypatch)
+    try:
+        resp = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-sanitize-e2e"},
+            json={
+                "prompt": "sanitization e2e check",
+                "provider_id": "kling-prod",
+                "model": "kling-v2-master",
+                "duration": 5,
+                "aspect_ratio": "16:9",
+                "production_context": dict(CONTEXT),
+            },
+        )
+        assert resp.status_code == 202
+        final = _wait_job_http(client, resp.json()["job_id"], timeout=8.0)
+        assert final["status"] == "failed"
+        assert final["error"]["code"] == "VIDEO_PROVIDER_FAILED"
+        err_msg = final["error"]["message"]
+        assert "灵感值" not in err_msg
+        assert "real_upstream_jwt_abcdef123456" not in err_msg
+        assert "plain_tok_123456" not in err_msg
+        assert "13800138000" not in err_msg
+        assert "[已脱敏]" in err_msg
+    finally:
+        service.shutdown()

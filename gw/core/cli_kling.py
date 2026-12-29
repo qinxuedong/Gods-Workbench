@@ -2511,7 +2511,11 @@ KLING_QUERY_TIMEOUT_SECONDS = 30
 KLING_OUTPUT_MAX_BYTES = 512 * 1024
 _KLING_UPSTREAM_ID_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,512}$")
 _KLING_SECRET_RE = re.compile(
-    r"(?i)(bearer\s+[A-Za-z0-9._~+/=-]+|(?:access_?token|refresh_?token|api_?key|secret|authorization)\s*[:=]\s*[^\s,;\"']+)"
+    r"(?i)("
+    r"\bauthorization[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|basic|token)\s+)?[^\s,;\"']+"
+    r"|\bbearer\s+[A-Za-z0-9._~+/=-]+"
+    r"|\b(?:access_?token|refresh_?token|id_?token|auth_?token|token|api_?key|secret(?:_?key)?)[\"']?\s*[:=]\s*[\"']?[^\s,;\"']+"
+    r")"
 )
 _KLING_PHONE_RE = re.compile(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)")
 _KLING_ABS_PATH_RE = re.compile(
