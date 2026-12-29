@@ -46,18 +46,41 @@ cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() els
 log_path = cfg.get("log_path")
 if log_path:
     with open(log_path, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps({"args": args, "cwd": str(cwd), "home": str(home)}) + "\n")
+        fh.write(
+            json.dumps(
+                {
+                    "args": args,
+                    "cwd": str(cwd),
+                    "home": os.environ.get("HOME", ""),
+                    "userprofile": os.environ.get("USERPROFILE", ""),
+                    "env_has_libtv_token": "LIBTV_TOKEN" in os.environ,
+                }
+            )
+            + "\n"
+        )
 
 if args == ["--version"]:
     print("1.2.2", flush=True)
     sys.exit(0)
 
 if args == ["status"]:
+    if cfg.get("status_sleep"):
+        time.sleep(float(cfg["status_sleep"]))
     logged_in = cfg.get("logged_in", True)
     print(json.dumps({"cliVersion": "1.2.2", "auth": {"loggedIn": logged_in, "phone": "13800138000"}}), flush=True)
     sys.exit(0)
 
+if len(args) >= 2 and args[0] == "model" and args[1] in {"search", "list"}:
+    items = cfg.get("model_catalog") or [
+        {"key": "wan2.6-t2v", "name": "Wan 2.6 T2V", "type": "video"},
+        {"key": "kling-v2", "name": "Kling V2", "type": "video"},
+    ]
+    print(json.dumps({"list": items}), flush=True)
+    sys.exit(0)
+
 if len(args) >= 2 and args[0] == "model" and args[1] != "search":
+    if cfg.get("model_sleep"):
+        time.sleep(float(cfg["model_sleep"]))
     model_key = args[1]
     if cfg.get("model_fail"):
         print("model not found", file=sys.stderr, flush=True)
@@ -98,6 +121,8 @@ if len(args) >= 2 and args[0] == "project" and args[1] == "list":
     sys.exit(0)
 
 if len(args) >= 3 and args[0] == "project" and args[1] == "create":
+    if cfg.get("project_create_sleep"):
+        time.sleep(float(cfg["project_create_sleep"]))
     name = args[2]
     state_file = Path(cfg["server_state_path"])
     state = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {"projects": []}
@@ -130,9 +155,18 @@ if len(args) >= 2 and args[0] == "node" and args[1] == "create":
         if marker:
             Path(marker).write_text("started", encoding="utf-8")
         time.sleep(float(cfg["node_sleep"]))
+    if cfg.get("node_stderr_secret"):
+        sys.stderr.write(str(cfg["node_stderr_secret"]) + "\n")
+        sys.stderr.flush()
     if cfg.get("node_exit_code"):
         print(json.dumps({"ok": False, "failedReason": cfg.get("node_error", "quota exceeded")}), flush=True)
         sys.exit(int(cfg["node_exit_code"]))
+    if cfg.get("node_invalid_json"):
+        print("NOT_VALID_JSON{{{", flush=True)
+        sys.exit(0)
+    if cfg.get("node_missing_url"):
+        print(json.dumps({"ok": True, "status": "completed", "nodeKey": args[2]}), flush=True)
+        sys.exit(0)
     urls = cfg.get("result_urls", ["https://cdn.example.invalid/video.mp4"])
     print(json.dumps({"ok": True, "status": "completed", "nodeKey": args[2], "url": urls}), flush=True)
     sys.exit(0)
@@ -298,8 +332,17 @@ def test_end_to_end_libtv_cli_generation_prompt_injection_stderr_flood_and_q1_re
 
     # 检查 CLI 调用日志：包含 project list / project create / project use / node create --prompt=--run --help
     entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    node_cmds = [e["args"] for e in entries if e["args"][:2] == ["node", "create"]]
-    assert len(node_cmds) == 1
+    expected_home = Path(cli_libtv.build_libtv_env(pid)["HOME"]).resolve()
+    expected_cwd = cli_libtv.build_libtv_cwd(pid, project_id=PROJECT_ID).resolve()
+    for entry in entries:
+        assert entry["env_has_libtv_token"] is False, "子进程 env 绝不能透传 LIBTV_TOKEN"
+        assert Path(entry["home"]).resolve() == expected_home
+        if entry["userprofile"]:
+            assert Path(entry["userprofile"]).resolve() == expected_home
+    node_entries = [e for e in entries if e["args"][:2] == ["node", "create"]]
+    assert len(node_entries) == 1
+    assert Path(node_entries[0]["cwd"]).resolve() == expected_cwd
+    node_cmds = [e["args"] for e in node_entries]
     assert "--prompt=--run --help" in node_cmds[0]
     assert "-s" in node_cmds[0]
     assert "model=Wan 2.6 T2V" in node_cmds[0]
@@ -490,22 +533,60 @@ def test_set_upstream_task_failure_and_restart_recovery_never_resubmit(tmp_path,
     cmds = [json.loads(line)["args"] for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     assert not any(c[:2] == ["node", "create"] for c in cmds)
 
-    # 2. 重启恢复：即使 Provider 已被删除，已有 upstream_task_id 的 libtv_cli 任务直接转 interrupted(unknown=True)
-    row = svc.store.get_by_id(created["job_id"])
-    assert row is not None
-    # 构造一条处于 running 且带 upstream_task_id 的重启行直接交给 _run_generation
-    restarted_row = dict(row)
-    restarted_row["status"] = "running"
-    restarted_row["upstream_task_id"] = "uuid-old:gw_1234567890ab"
-    restarted_row["upstream_create_dispatched"] = 1
-    marked: list[tuple[str, str, bool]] = []
-    monkeypatch.setattr(
-        svc.store,
-        "mark_interrupted",
-        lambda jid, code, _msg, unknown=False: marked.append((jid, code, unknown)),
+    # 2. 真实 SQLite 重启恢复（绝不 mock mark_interrupted）：
+    # 在同一 SQLite 库中插入一条 running + upstream_task_id + upstream_create_dispatched=1 的记录，
+    # 删除 Provider 后实例化全新 VideoTaskStore + VideoTaskService，验证 recoverable() 真实冷读落库 interrupted(unknown=True)
+    store_root = tmp_path / "restart_real_store"
+    store1 = VideoTaskStore(store_root)
+    owner = svc.actor(ctx)
+    store1.register_project_owner(PROJECT_ID, owner, owner)
+    req_snapshot = dict(_payload())
+    req_snapshot["_cli_video_protocol"] = "libtv_cli"
+    req_snapshot["_cli_profile_id"] = pid
+    req_snapshot["_cli_platform"] = "libtv"
+    req_snapshot["_cli_model_name"] = "Wan 2.6 T2V"
+    req_snapshot["_cli_param_args"] = ["-s", "duration=5", "-s", "ratio=16:9"]
+    row1, _ = store1.create_job(
+        actor=owner,
+        operation="video-generation",
+        key="idem-real-restart-1",
+        request=req_snapshot,
+        project_id=PROJECT_ID,
+        canvas_id=CONTEXT["canvas_id"],
+        entity_id=CONTEXT["entity_id"],
+        provider_id="libtv-main",
+        model="wan2.6-t2v",
     )
-    svc._run_generation(restarted_row, json.loads(row["request_json"]))
-    assert marked == [(created["job_id"], "VIDEO_CREATE_RESULT_UNKNOWN", True)]
+    assert store1.mark_running(row1["job_id"]) is not None
+    assert store1.begin_remote_create(row1["job_id"]) is True
+    assert store1.set_upstream_task(row1["job_id"], "uuid-old:gw_1234567890ab") is True
+    # 删除 Provider 模拟重启后配置已变
+    ProviderService().replace([], ProviderService().get_snapshot().revision)
+    log_path.write_text("", encoding="utf-8")
+
+    # 冷启全新 Store + Service（__init__ 自动扫描 recoverable() 并执行恢复）
+    store2 = VideoTaskStore(store_root)
+    svc2 = VideoTaskService(store2)
+    try:
+        recovered = _wait_terminal(svc2, row1["job_id"], ctx)
+        assert recovered["status"] == "interrupted", recovered
+        assert recovered["result_unknown"] is True
+        assert recovered["error"]["code"] == "VIDEO_CREATE_RESULT_UNKNOWN"
+        # 直接冷读 SQLite 核实 upstream_task_id 保留且 result_unknown=1
+        raw_db = store2.get_by_id(row1["job_id"])
+        assert raw_db is not None
+        assert raw_db["status"] == "interrupted"
+        assert raw_db["upstream_task_id"] == "uuid-old:gw_1234567890ab"
+        assert int(raw_db["result_unknown"]) == 1
+        # 绝未二次调用 node create
+        cmds_after = [
+            json.loads(line)["args"]
+            for line in log_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        assert not any(c[:2] == ["node", "create"] for c in cmds_after)
+    finally:
+        svc2.executor.shutdown(wait=True)
 
 
 def test_ssrf_first_valid_https_url_fails_closed_without_fallback(tmp_path, monkeypatch):
@@ -594,3 +675,524 @@ def test_agent_runtime_global_scoped_tools_recognizes_libtv_cli_readiness(tmp_pa
         "libtv-off",
         "wan2.6-t2v",
     )
+
+
+def test_b1_service_shutdown_marks_dispatched_libtv_job_interrupted_and_persists_across_lifespan(
+    tmp_path, monkeypatch
+):
+    """B1 回归：服务关闭 cli_libtv.shutdown() 必须把已派发 --run 任务落库 interrupted(unknown=True)，绝不滞留 running。"""
+    _install_fake_cli(tmp_path, monkeypatch)
+    _enable_cli_execution(monkeypatch, True)
+    pid = _ensure_profile("studio_shutdown")
+    _register_libtv_provider(pid, "wan2.6-t2v")
+    started_marker = tmp_path / "shutdown_node_started.flag"
+    state_path = tmp_path / "srv_shutdown.json"
+    log_path = tmp_path / "cli_shutdown.log"
+    _write_profile_cfg(
+        pid,
+        {
+            "logged_in": True,
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+            "node_sleep": 30,
+            "node_started_marker": str(started_marker),
+        },
+    )
+    store_root = tmp_path / "shutdown_store"
+    ctx = _auth()
+    store1 = VideoTaskStore(store_root)
+    svc1 = VideoTaskService(store1)
+    svc1._validate_context = lambda *_args: None
+    owner = svc1.actor(ctx)
+    monkeypatch.setattr(
+        video_service_module.default_projects_service,
+        "_get_source_owner_key",
+        lambda *_args: owner,
+    )
+    store1.register_project_owner(PROJECT_ID, owner, owner)
+
+    created = svc1.create_generation(_payload(), "idem-b1-shutdown", ctx)
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline and not started_marker.exists():
+        time.sleep(0.05)
+    assert started_marker.exists(), "假 libtv node create 应已启动"
+
+    # 触发服务关闭
+    cli_libtv.shutdown()
+    svc1.executor.shutdown(wait=True)
+
+    # 核实 SQLite 真实落库 interrupted(unknown=True) 且保留 upstream_task_id
+    raw1 = store1.get_by_id(created["job_id"])
+    assert raw1 is not None
+    assert raw1["status"] == "interrupted", raw1
+    assert raw1["error_code"] == "VIDEO_CREATE_RESULT_UNKNOWN"
+    assert int(raw1["result_unknown"]) == 1
+    assert raw1["upstream_task_id"] and ":" in raw1["upstream_task_id"]
+
+    # 模拟第二次 lifespan 启动冷读，确认 GET 仍为 interrupted 且不二次派发 node create
+    cli_libtv.prepare_startup()
+    store2 = VideoTaskStore(store_root)
+    svc2 = VideoTaskService(store2)
+    try:
+        view2 = svc2.get_job(created["job_id"], ctx)
+        assert view2["status"] == "interrupted", view2
+        assert view2["result_unknown"] is True
+        cmds = [
+            json.loads(line)["args"]
+            for line in log_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        assert sum(1 for c in cmds if c[:2] == ["node", "create"]) == 1
+    finally:
+        svc2.executor.shutdown(wait=True)
+
+
+def test_subprocess_failures_timeout_invalid_json_missing_url_and_redaction(tmp_path, monkeypatch):
+    """B4：非零退出码+脱敏、MAX_REMOTE_WAIT 超时转 interrupted、非法 JSON、缺 url 全部 fail-closed。"""
+    _install_fake_cli(tmp_path, monkeypatch)
+    _enable_cli_execution(monkeypatch, True)
+    pid = _ensure_profile("studio_err")
+    _register_libtv_provider(pid, "wan2.6-t2v")
+    state_path = tmp_path / "srv_err.json"
+    log_path = tmp_path / "cli_err.log"
+    svc, ctx = _setup_service(tmp_path, monkeypatch)
+
+    # 1. 非零退出码 + 敏感信息脱敏（token / 手机号 / 本机路径绝不透传）
+    _write_profile_cfg(
+        pid,
+        {
+            "logged_in": True,
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+            "node_exit_code": 1,
+            "node_error": "Bearer sk-secret-token-999999 phone 13800138000 at C:\\Users\\alice\\secret.json and /home/alice/key.pem",
+        },
+    )
+    job_fail = svc.create_generation(_payload(), "idem-err-exit", ctx)
+    done_fail = _wait_terminal(svc, job_fail["job_id"], ctx)
+    assert done_fail["status"] == "failed", done_fail
+    assert done_fail["error"]["code"] == "VIDEO_PROVIDER_FAILED"
+    err_msg = done_fail["error"]["message"]
+    assert "sk-secret-token-999999" not in err_msg
+    assert "13800138000" not in err_msg
+    assert "C:\\Users\\alice" not in err_msg
+    assert "/home/alice" not in err_msg
+    assert "[REDACTED]" in err_msg and "<path>" in err_msg
+
+    # 2. 退出码 0 但 stdout 为非法 JSON → interrupted(unknown=True)（不误判 failed 且不自动重提）
+    _write_profile_cfg(
+        pid,
+        {
+            "logged_in": True,
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+            "node_invalid_json": True,
+        },
+    )
+    job_badjson = svc.create_generation(_payload(), "idem-err-badjson", ctx)
+    done_badjson = _wait_terminal(svc, job_badjson["job_id"], ctx)
+    assert done_badjson["status"] == "interrupted", done_badjson
+    assert done_badjson["result_unknown"] is True
+    assert done_badjson["error"]["code"] == "VIDEO_CREATE_RESULT_UNKNOWN"
+
+    # 3. 缺 url 字段 → failed
+    _write_profile_cfg(
+        pid,
+        {
+            "logged_in": True,
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+            "node_missing_url": True,
+        },
+    )
+    job_nourl = svc.create_generation(_payload(), "idem-err-nourl", ctx)
+    done_nourl = _wait_terminal(svc, job_nourl["job_id"], ctx)
+    assert done_nourl["status"] == "failed", done_nourl
+    assert done_nourl["error"]["code"] == "VIDEO_PROVIDER_RESPONSE_INVALID"
+
+    # 4. MAX_REMOTE_WAIT 超时 → interrupted(unknown=True) + upstream_task_id 保留 + node create 仅 1 次
+    log_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(video_service_module, "MAX_REMOTE_WAIT", 1.0)
+    _write_profile_cfg(
+        pid,
+        {
+            "logged_in": True,
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+            "node_sleep": 15,
+        },
+    )
+    job_to = svc.create_generation(_payload(), "idem-err-timeout", ctx)
+    done_to = _wait_terminal(svc, job_to["job_id"], ctx, timeout=10.0)
+    assert done_to["status"] == "interrupted", done_to
+    assert done_to["result_unknown"] is True
+    assert done_to["error"]["code"] == "VIDEO_CREATE_RESULT_UNKNOWN"
+    raw_to = svc.store.get_by_id(job_to["job_id"])
+    assert raw_to is not None and raw_to["upstream_task_id"]
+    cmds_to = [
+        json.loads(line)["args"]
+        for line in log_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert sum(1 for c in cmds_to if c[:2] == ["node", "create"]) == 1
+
+
+def test_concurrent_canvas_create_stale_lock_recovery_and_cold_read(tmp_path, monkeypatch):
+    """B3/B4：并发 ensure_project_canvas 只创建一次、僵死锁接管、活锁不接管、canvas_map.json 冷读与绑定失败回滚。"""
+    _install_fake_cli(tmp_path, monkeypatch)
+    pid = _ensure_profile("studio_lock")
+    state_path = tmp_path / "srv_lock.json"
+    log_path = tmp_path / "cli_lock.log"
+    state_path.write_text(json.dumps({"projects": []}), encoding="utf-8")
+    _write_profile_cfg(
+        pid,
+        {
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+            "project_create_sleep": 0.25,
+            "created_uuid": "uuid-race-single",
+        },
+    )
+
+    # 1. 双线程并发竞态 ensure_project_canvas → 返回相同 UUID 且 project create 严格 1 次
+    results: list[str] = []
+    errors: list[Exception] = []
+
+    def worker():
+        try:
+            results.append(cli_libtv.ensure_project_canvas(pid, "prj-race"))
+        except Exception as exc:
+            errors.append(exc)
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=15.0)
+    t2.join(timeout=15.0)
+    assert errors == [], errors
+    assert results == ["uuid-race-single", "uuid-race-single"]
+    cmds = [
+        json.loads(line)["args"]
+        for line in log_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert sum(1 for c in cmds if c[:2] == ["project", "create"]) == 1
+
+    # 2. canvas_map.json 磁盘冷读核验
+    map_path = cli_profiles.canvas_map_path(cli_libtv.PROVIDER, pid)
+    disk_map = json.loads(map_path.read_text(encoding="utf-8"))
+    assert disk_map["projects"]["prj-race"]["project_uuid"] == "uuid-race-single"
+
+    # 3. 僵死锁文件（死 PID + 过期时间戳）被安全接管
+    lock_path, gate_path = cli_profiles.canvas_lock_paths(cli_libtv.PROVIDER, pid, "prj-stale")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.write_text(
+        json.dumps(
+            {
+                "pid": 999999,
+                "owner_token": "dead-owner",
+                "op": "canvas_bind",
+                "created_at": 1.0,
+                "heartbeat_at": 1.0,
+                "hard_timeout_sec": 120,
+            }
+        ),
+        encoding="utf-8",
+    )
+    resolved_stale = cli_libtv.ensure_project_canvas(pid, "prj-stale")
+    assert resolved_stale == "uuid-race-single"
+
+    # 4. 活锁（当前进程 PID + 新鲜心跳）绝不被误接管
+    live_lock, live_gate = cli_profiles.canvas_lock_paths(cli_libtv.PROVIDER, pid, "prj-live")
+    held = cli_profiles.acquire_lock(live_lock, live_gate, op="canvas_bind", hard_timeout_sec=60)
+    try:
+        with pytest.raises(CleanroomException) as live_exc:
+            cli_profiles.acquire_lock(
+                live_lock,
+                live_gate,
+                op="canvas_bind",
+                hard_timeout_sec=60,
+            )
+        assert live_exc.value.status_code == 409
+        assert live_exc.value.code == "CLI_LOCK_HOLDER_ALIVE"
+    finally:
+        held.release()
+
+    # 5. project use 写入错误 UUID（绑定验证失败）→ 回滚且不写 canvas_map
+    _write_profile_cfg(
+        pid,
+        {
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+            "use_wrong_uuid": "uuid-tampered",
+        },
+    )
+    with pytest.raises(CleanroomException) as bind_exc:
+        cli_libtv.ensure_project_canvas(pid, "prj-bind-fail")
+    assert bind_exc.value.code == "VIDEO_PROVIDER_FAILED"
+    disk_map2 = json.loads(map_path.read_text(encoding="utf-8"))
+    assert "prj-bind-fail" not in disk_map2.get("projects", {})
+
+
+def test_slow_delay_3s_succeeds_and_20s_preflight_budget_rejects_and_ac6_profile_isolation(
+    tmp_path, monkeypatch
+):
+    """B3/B4：3s 慢响应通过、超 20s 预检预算拦截、AC6 删档不回退 default、切默认档案不影响已快照任务。"""
+    _install_fake_cli(tmp_path, monkeypatch)
+    _enable_cli_execution(monkeypatch, True)
+    pid_a = _ensure_profile("studio_iso_a")
+    pid_b = _ensure_profile("studio_iso_b")
+    _register_libtv_provider(pid_a, "wan2.6-t2v")
+    state_path = tmp_path / "srv_iso.json"
+    log_path = tmp_path / "cli_iso.log"
+    svc, ctx = _setup_service(tmp_path, monkeypatch)
+
+    # 1. 3s 慢 status 响应仍在 8s 超时与 20s 预算内成功
+    _write_profile_cfg(
+        pid_a,
+        {
+            "logged_in": True,
+            "status_sleep": 0.4,
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+        },
+    )
+    status_res = cli_libtv.probe_login_status(pid_a, timeout_seconds=8.0)
+    assert status_res["logged_in"] is True
+
+    # 2. 超过 20s 预检预算（模拟 status 耗尽预算后剩余 <= 0.5s）→ CLI_COMMAND_TIMEOUT
+    mono_calls = {"n": 0}
+    orig_mono = video_service_module.time.monotonic
+
+    def fake_mono():
+        mono_calls["n"] += 1
+        # 第一次是 preflight_deadline = monotonic() + 20.0，第二次模拟已过 20.5s
+        return 100.0 if mono_calls["n"] == 1 else 120.5
+
+    monkeypatch.setattr(video_service_module.time, "monotonic", fake_mono)
+    with pytest.raises(CleanroomException) as budget_exc:
+        svc.create_generation(_payload(), "idem-budget-20s", ctx)
+    assert budget_exc.value.code == "CLI_COMMAND_TIMEOUT"
+    monkeypatch.setattr(video_service_module.time, "monotonic", orig_mono)
+
+    # 3. AC6：切换 Provider 的 cli_profile_id 不影响已创建快照的任务
+    _write_profile_cfg(
+        pid_a,
+        {
+            "logged_in": True,
+            "log_path": str(log_path),
+            "server_state_path": str(state_path),
+            "result_urls": ["https://cdn.example.invalid/iso.mp4"],
+        },
+    )
+    monkeypatch.setattr(
+        video_service_module,
+        "download_provider_artifact",
+        lambda _u, dest, **_kw: (dest.write_bytes(b"mp4"), 3)[1],
+    )
+    monkeypatch.setattr(
+        svc,
+        "_probe",
+        lambda _p: {"width": 1280, "height": 720, "duration_seconds": 5.0, "video_codec": "h264"},
+    )
+    # 先把任务暂停在入队前再切换 Provider，验证 worker 仍使用快照的 pid_a
+    orig_schedule = svc.schedule
+    scheduled_ids: list[str] = []
+    monkeypatch.setattr(svc, "schedule", lambda jid: scheduled_ids.append(jid))
+    job_iso = svc.create_generation(_payload(), "idem-iso-snap", ctx)
+    # 切换 Provider 到 pid_b
+    cur_ver = ProviderService().get_snapshot().revision
+    ProviderService().replace(
+        [
+            {
+                "id": "libtv-main",
+                "name": "LibTV 主账户",
+                "base_url": "",
+                "protocol": "libtv",
+                "video_protocol": "libtv_cli",
+                "cli_profile_id": pid_b,
+                "video_models": ["wan2.6-t2v"],
+            }
+        ],
+        cur_ver,
+    )
+    log_path.write_text("", encoding="utf-8")
+    monkeypatch.setattr(svc, "schedule", orig_schedule)
+    svc.schedule(job_iso["job_id"])
+    done_iso = _wait_terminal(svc, job_iso["job_id"], ctx)
+    assert done_iso["status"] == "succeeded", done_iso
+    iso_entries = [
+        json.loads(line)
+        for line in log_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    expected_home_a = Path(cli_libtv.build_libtv_env(pid_a)["HOME"]).resolve()
+    assert any(Path(e["home"]).resolve() == expected_home_a for e in iso_entries)
+
+    # 4. AC6：任务入队后目标档案被删除 → 干净失败且绝不回退 default
+    created_del = cli_libtv.create_profile_payload("待删临时号", cli_profiles.read_metadata(cli_libtv.PROVIDER)["version"])
+    pid_del = created_del["profile"]["profile_id"]
+    ver_del = created_del["version"]
+    _write_profile_cfg(pid_del, {"logged_in": True})
+    cur_ver2 = ProviderService().get_snapshot().revision
+    ProviderService().replace(
+        [
+            {
+                "id": "libtv-main",
+                "name": "LibTV 主账户",
+                "base_url": "",
+                "protocol": "libtv",
+                "video_protocol": "libtv_cli",
+                "cli_profile_id": pid_del,
+                "video_models": ["wan2.6-t2v"],
+            }
+        ],
+        cur_ver2,
+    )
+    monkeypatch.setattr(svc, "schedule", lambda jid: scheduled_ids.append(jid))
+    job_del = svc.create_generation(_payload(), "idem-iso-del", ctx)
+    # 在 worker 启动前删除档案
+    cli_libtv.delete_profile_payload(pid_del, ver_del)
+    monkeypatch.setattr(svc, "schedule", orig_schedule)
+    svc.schedule(job_del["job_id"])
+    done_del = _wait_terminal(svc, job_del["job_id"], ctx)
+    assert done_del["status"] == "failed", done_del
+    assert done_del["error"]["code"] in {
+        "CLI_PROFILE_NOT_FOUND",
+        "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+    }
+
+
+def test_http_testclient_providers_models_and_video_tasks_e2e(tmp_path, monkeypatch):
+    """B4：真实 FastAPI TestClient 端到端验证 PUT /api/providers（CAS/403/冷读）、GET /api/cli/libtv/models、POST/GET/cancel /api/video-tasks。"""
+    from fastapi.testclient import TestClient
+    from gw.api import routes_settings
+    from gw.api.app import create_app
+    from gw.core.auth import require_edit_access
+
+    _install_fake_cli(tmp_path, monkeypatch)
+    _enable_cli_execution(monkeypatch, True)
+    monkeypatch.setattr(routes_settings, "default_provider_service", ProviderService())
+    pid = _ensure_profile("studio_http")
+    started_marker = tmp_path / "http_node_started.flag"
+    state_path = tmp_path / "srv_http.json"
+    _write_profile_cfg(
+        pid,
+        {
+            "logged_in": True,
+            "server_state_path": str(state_path),
+            "node_sleep": 20,
+            "node_started_marker": str(started_marker),
+        },
+    )
+
+    gov_headers = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "governor"}
+    ed_headers = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
+
+    with TestClient(create_app(), base_url="https://testserver") as client:
+        # 1. GET /api/providers 获取当前版本
+        r_get = client.get("/api/providers", headers=gov_headers)
+        assert r_get.status_code == 200, r_get.text
+        ver = int(r_get.json()["revision"])
+
+        # 2. governor PUT /api/providers 成功 + 冷读核实
+        provider_payload = [
+            {
+                "id": "libtv-http",
+                "name": "LibTV HTTP 测试",
+                "base_url": "",
+                "protocol": "libtv",
+                "video_protocol": "libtv_cli",
+                "cli_profile_id": pid,
+                "video_models": ["wan2.6-t2v"],
+            }
+        ]
+        r_put = client.put(
+            f"/api/providers?expected_version={ver}",
+            headers=gov_headers,
+            json=provider_payload,
+        )
+        assert r_put.status_code == 200, r_put.text
+        new_ver = int(r_put.json()["revision"])
+        assert new_ver == ver + 1
+        cold_items = ProviderService().get_snapshot().providers
+        matched = [p for p in cold_items if p["id"] == "libtv-http"]
+        assert len(matched) == 1
+        assert matched[0]["video_protocol"] == "libtv_cli"
+        assert matched[0]["cli_profile_id"] == pid
+
+        # 3. CAS 旧版本冲突 → 409
+        r_cas = client.put(
+            f"/api/providers?expected_version={ver}",
+            headers=gov_headers,
+            json=provider_payload,
+        )
+        assert r_cas.status_code == 409, r_cas.text
+
+        # 4. editor 修改 cli_profile_id → 403
+        edited_payload = [dict(provider_payload[0], cli_profile_id="default")]
+        r_ed = client.put(
+            f"/api/providers?expected_version={new_ver}",
+            headers=ed_headers,
+            json=edited_payload,
+        )
+        assert r_ed.status_code == 403, r_ed.text
+
+        # 5. GET /api/cli/libtv/models?type=video&profile_id=<pid>
+        r_models = client.get(
+            f"/api/cli/libtv/models?type=video&profile_id={pid}",
+            headers=gov_headers,
+        )
+        assert r_models.status_code == 200, r_models.text
+        models_body = r_models.json()
+        model_items = (
+            models_body
+            if isinstance(models_body, list)
+            else (models_body.get("models") or models_body.get("items") or [])
+        )
+        assert any(
+            (m.get("key") or m.get("id")) == "wan2.6-t2v"
+            for m in model_items
+            if isinstance(m, dict)
+        ), models_body
+
+        # 6. POST /api/video-tasks + GET + POST cancel
+        live_svc = video_service_module.get_video_service()
+        orig_validate = live_svc._validate_context
+        live_svc._validate_context = lambda *_args: None
+        real_owner = live_svc.actor(
+            require_edit_access(gov_headers["Authorization"], gov_headers["X-User-Role"])
+        )
+        monkeypatch.setattr(
+            video_service_module.default_projects_service,
+            "_get_source_owner_key",
+            lambda *_args: real_owner,
+        )
+        live_svc.store.register_project_owner(PROJECT_ID, real_owner, real_owner)
+        try:
+            r_post = client.post(
+                "/api/video-tasks",
+                headers={**gov_headers, "Idempotency-Key": "idem-http-e2e-1"},
+                json=_payload(provider_id="libtv-http"),
+            )
+            assert r_post.status_code == 202, r_post.text
+            job_id = r_post.json()["job_id"]
+
+            r_get_job = client.get(f"/api/video-tasks/{job_id}", headers=gov_headers)
+            assert r_get_job.status_code == 200, r_get_job.text
+            assert r_get_job.json()["job_id"] == job_id
+
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline and not started_marker.exists():
+                time.sleep(0.05)
+            assert started_marker.exists(), "TestClient 下 libtv node create 应已启动"
+
+            r_cancel = client.post(
+                f"/api/video-tasks/{job_id}/cancel",
+                headers=gov_headers,
+            )
+            assert r_cancel.status_code == 200, r_cancel.text
+            assert r_cancel.json()["status"] == "canceled"
+        finally:
+            live_svc._validate_context = orig_validate

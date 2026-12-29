@@ -593,7 +593,7 @@ class VideoTaskService:
                 )
             preflight_deadline = time.monotonic() + 20.0
             profile_id = str(getattr(provider, "cli_profile_id", "default") or "default")
-            status = cli_libtv.probe_login_status(profile_id)
+            status = cli_libtv.probe_login_status(profile_id, timeout_seconds=8.0)
             if not isinstance(status, dict) or status.get("logged_in") is not True:
                 raise _err(
                     "VIDEO_PROVIDER_CREDENTIALS_MISSING",
@@ -1288,6 +1288,14 @@ class VideoTaskService:
                     cancel_event=active_entry.cancel_event,
                 )
             except cli_libtv._CancelledError:
+                current = self.store.get_by_id(job_id)
+                if current and current["status"] == "running" and cli_libtv.is_shutdown():
+                    self.store.mark_interrupted(
+                        job_id,
+                        "VIDEO_CREATE_RESULT_UNKNOWN",
+                        "服务关闭时 LibTV 画布准备中断；任务未提交生成",
+                        unknown=True,
+                    )
                 return
 
             current = self.store.get_by_id(job_id)
@@ -1333,6 +1341,16 @@ class VideoTaskService:
                 cancel_event=active_entry.cancel_event,
             )
             if result["status"] == "canceled":
+                current = self.store.get_by_id(job_id)
+                if current and current["status"] == "canceled":
+                    return
+                self.store.mark_interrupted(
+                    job_id,
+                    "VIDEO_CREATE_RESULT_UNKNOWN",
+                    result.get("error_message")
+                    or "服务关闭时 LibTV 生成状态未知；已保留远端节点引用且不自动重提",
+                    unknown=True,
+                )
                 return
             if result["status"] == "interrupted":
                 self.store.mark_interrupted(
@@ -1365,7 +1383,7 @@ class VideoTaskService:
                 self._require_project_binding(row["project_id"], row["actor_key"])
 
                 def _is_canceled() -> bool:
-                    if active_entry.cancel_event.is_set():
+                    if active_entry.cancel_event.is_set() or cli_libtv.is_shutdown():
                         return True
                     cur = self.store.get_by_id(job_id)
                     return not cur or cur["status"] != "running"
@@ -1379,6 +1397,14 @@ class VideoTaskService:
                     )
                 except CleanroomException as exc:
                     if exc.code in {"VIDEO_TASK_CANCELLED", "VIDEO_TASK_CANCELED"}:
+                        cur = self.store.get_by_id(job_id)
+                        if cur and cur["status"] == "running" and cli_libtv.is_shutdown():
+                            self.store.mark_interrupted(
+                                job_id,
+                                "VIDEO_CREATE_RESULT_UNKNOWN",
+                                "服务关闭时 LibTV 成品下载中断；已保留远端节点引用且不自动重提",
+                                unknown=True,
+                            )
                         return
                     raise
                 media = self._probe(temporary)

@@ -1168,13 +1168,21 @@ def _token_source_from_status(text: str) -> str | None:
 
 
 def _probe_login_status(
-    profile_id: str, *, executable: str | None = None
+    profile_id: str,
+    *,
+    executable: str | None = None,
+    timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
+    effective_timeout = (
+        TIMEOUT_STATUS_SECONDS
+        if timeout_seconds is None
+        else max(0.5, float(timeout_seconds))
+    )
     try:
         result = _run_profile_command(
             profile_id,
             ("status",),
-            timeout_seconds=TIMEOUT_STATUS_SECONDS,
+            timeout_seconds=effective_timeout,
             max_bytes=MAX_BYTES_STATUS,
             executable=executable,
         )
@@ -1223,7 +1231,11 @@ def _probe_login_status(
     }
 
 
-def probe_login_status(profile_id: str = cli_profiles.DEFAULT_PROFILE_ID) -> dict[str, Any]:
+def probe_login_status(
+    profile_id: str = cli_profiles.DEFAULT_PROFILE_ID,
+    *,
+    timeout_seconds: float | None = None,
+) -> dict[str, Any]:
     """只读执行固定 `libtv status`，仅返回 loggedIn 观察结果与脱敏账号。"""
     pid = cli_profiles.validate_profile_id(profile_id)
     executable = resolve_executable()
@@ -1235,7 +1247,9 @@ def probe_login_status(profile_id: str = cli_profiles.DEFAULT_PROFILE_ID) -> dic
             "error_code": "CLI_NOT_INSTALLED",
             "masked_account": None,
         }
-    observation = _probe_login_status(pid, executable=executable)
+    observation = _probe_login_status(
+        pid, executable=executable, timeout_seconds=timeout_seconds
+    )
     result: dict[str, Any] = {
         "provider": PROVIDER,
         "logged_in": observation["logged_in"],
@@ -1705,6 +1719,12 @@ class _ActiveVideoJob:
 
     def request_cancel(self) -> None:
         self.cancel_event.set()
+        with self._proc_lock:
+            proc = self._process
+        if proc is not None:
+            _terminate_owned(proc)
+
+    def request_shutdown(self) -> None:
         with self._proc_lock:
             proc = self._process
         if proc is not None:
@@ -3469,7 +3489,7 @@ def shutdown() -> None:
     with _video_jobs_lock:
         video_entries = list(_active_video_jobs.values())
     for ventry in video_entries:
-        ventry.request_cancel()
+        ventry.request_shutdown()
     video_deadline = time.monotonic() + 3.0
     for ventry in video_entries:
         ventry.done_event.wait(timeout=max(0.0, video_deadline - time.monotonic()))
@@ -3537,6 +3557,11 @@ def _ensure_profile_readable(profile_id: str) -> str:
             f"LibTV CLI 档案 {pid} 不存在或已删除，请在设置页重新选择档案",
         )
     return pid
+
+
+def is_shutdown() -> bool:
+    """返回服务是否已进入关停态。"""
+    return _shutdown_event.is_set()
 
 
 def register_active_video_job(job_id: str, profile_id: str) -> _ActiveVideoJob:
@@ -4024,12 +4049,27 @@ def ensure_project_canvas(
     on_proc = entry.attach if entry is not None else None
 
     lock_path, gate_path = cli_profiles.canvas_lock_paths(PROVIDER, pid, project_id)
-    lease = cli_profiles.acquire_lock(
-        lock_path,
-        gate_path,
-        op="canvas_bind",
-        hard_timeout_sec=120,
-    )
+    lock_deadline = time.monotonic() + 15.0
+    lease: cli_profiles.LockLease | None = None
+    while True:
+        if effective_cancel is not None and effective_cancel.is_set():
+            raise _CancelledError()
+        _ensure_not_shutdown()
+        try:
+            lease = cli_profiles.acquire_lock(
+                lock_path,
+                gate_path,
+                op="canvas_bind",
+                hard_timeout_sec=120,
+            )
+            break
+        except CleanroomException as exc:
+            if exc.code not in {"CLI_LOCK_HOLDER_ALIVE", "CLI_LOCK_BUSY"}:
+                raise
+            if time.monotonic() >= lock_deadline:
+                raise
+            time.sleep(0.05)
+    assert lease is not None
     _register_lease(lease)
     try:
         if effective_cancel is not None and effective_cancel.is_set():
@@ -4263,11 +4303,18 @@ def run_video_node_generation(
             entry.detach()
 
     reason = res["reason"]
-    if reason in {"cancelled", "shutdown"}:
+    if reason == "cancelled":
         return {
             "status": "canceled",
             "error_code": None,
             "error_message": "任务已取消；远端画布节点可能仍在运行，不自动重试",
+            "video_url": None,
+        }
+    if reason == "shutdown":
+        return {
+            "status": "interrupted",
+            "error_code": "VIDEO_CREATE_RESULT_UNKNOWN",
+            "error_message": f"服务关闭时 LibTV 生成状态未知；已保留远端节点引用 {canvas_uuid}:{node_key} 且不自动重提",
             "video_url": None,
         }
     if reason in {"timeout", "output_limit", "read_failed", "wait_failed"}:

@@ -2072,7 +2072,8 @@ async function loadLibtvProfileOptionsForProvider(item){
     const targetProviderId = item.id;
     const currentProfileId = String(item.cli_profile_id || 'default').trim() || 'default';
     const myGen = ++libtvProviderProfileGen;
-    renderCliProfileSelectOptions(currentProfileId, [], libtvProfileForbidden);
+    libtvProfileForbidden = false;
+    renderCliProfileSelectOptions(currentProfileId, [], false);
     try {
         const { data } = await requestJson('/api/cli/libtv/profiles', { method: 'GET' }, '读取 LibTV 账户列表失败');
         if(myGen !== libtvProviderProfileGen || selectedId !== targetProviderId) return;
@@ -2088,7 +2089,9 @@ async function loadLibtvProfileOptionsForProvider(item){
             updateProbeAvailability();
             return;
         }
+        libtvProfileForbidden = false;
         renderCliProfileSelectOptions(currentProfileId, [], false);
+        updateProbeAvailability();
     }
 }
 function normalizeLibtvModelsToProbePayload(rawModels){
