@@ -2885,12 +2885,20 @@ _CLI_CONTRACT_ERROR_HINTS = (
     "unknown option",
     "unknown flag",
     "unknown argument",
+    "未知选项",
+    "位置参数过多",
+    "必须作为位置参数",
     "未知参数",
     "未知命令",
-    "validationerror",
     "missing required argument",
     "unexpected argument",
     "invalid option",
+    "invalid argument",
+    "invalid value",
+    "invalid enum",
+    "invalid integer",
+    "invalid number",
+    "must be one of",
 )
 
 
@@ -3098,6 +3106,56 @@ def kling_query_task(
     if reason == "timeout":
         raise CleanroomException(503, "CLI_COMMAND_TIMEOUT", "可灵 CLI 查询任务超时")
     if rc != 0:
+        err_payload = _extract_json_payload(out)
+        if isinstance(err_payload, dict) and err_payload.get("ok") is False:
+            status_code = err_payload.get("status")
+            err_body = (
+                err_payload.get("body")
+                if isinstance(err_payload.get("body"), dict)
+                else {}
+            )
+            err_data = (
+                err_body.get("data")
+                if isinstance(err_body.get("data"), dict)
+                else {}
+            )
+            detail_raw = (
+                err_body.get("message")
+                or err_body.get("error")
+                or err_data.get("message")
+                or err_data.get("error")
+                or err_payload.get("message")
+                or err_payload.get("error")
+                or err_body.get("code")
+                or ""
+            )
+            detail_text = str(detail_raw or "")
+            if status_code in (401, 403) or _looks_not_logged_in(
+                detail_text or out, err
+            ):
+                raise CleanroomException(
+                    401,
+                    "VIDEO_PROVIDER_CREDENTIALS_MISSING",
+                    "可灵 CLI 登录态已失效，请重新登录",
+                )
+            if status_code == 429 or (
+                isinstance(status_code, int) and status_code >= 500
+            ):
+                raise CleanroomException(
+                    503,
+                    "KLING_QUERY_UNAVAILABLE",
+                    _sanitize_kling_error(detail_text or err or out)
+                    or "可灵 CLI 查询任务状态暂时不可用",
+                )
+            if (isinstance(status_code, int) and 400 <= status_code < 500) or (
+                _looks_cli_contract_error(detail_text or out, err)
+            ):
+                raise CleanroomException(
+                    502,
+                    "VIDEO_PROVIDER_FAILED",
+                    _sanitize_kling_error(detail_text or err or out)
+                    or "可灵 CLI 查询任务被上游拒绝",
+                )
         if _looks_not_logged_in(out, err):
             raise CleanroomException(
                 401,

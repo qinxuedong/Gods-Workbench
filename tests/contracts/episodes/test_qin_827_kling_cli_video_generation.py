@@ -132,6 +132,11 @@ def _write_fake_kling_cli(script_path: Path, state_path: Path) -> None:
             import time
             from pathlib import Path
 
+            if hasattr(sys.stdout, "reconfigure"):
+                sys.stdout.reconfigure(encoding="utf-8")
+            if hasattr(sys.stderr, "reconfigure"):
+                sys.stderr.reconfigure(encoding="utf-8")
+
             STATE = Path({str(state_path)!r})
             DECLARED_T2V_FLAGS = {{"model", "duration", "aspectRatio", "aspect_ratio", "prompt"}}
 
@@ -197,20 +202,20 @@ def _write_fake_kling_cli(script_path: Path, state_path: Path) -> None:
                 sys.exit(0)
 
             if cmd == "text_to_video":
-                # 严格执行官方 matchDeclaredArguments：拒绝 --aspect-ratio 与裸 -- 位置参数
+                # 严格执行官方 matchDeclaredArguments：拒绝 --aspect-ratio 与裸 -- 位置参数（官方 exit 1）
                 for tok in args[1:]:
                     if tok == "--":
-                        sys.stderr.write("ValidationError: unexpected argument --\\n")
-                        sys.exit(2)
+                        sys.stderr.write("位置参数过多：--；尚未执行操作。\\n")
+                        sys.exit(1)
                     if not tok.startswith("--") or "=" not in tok:
-                        sys.stderr.write(f"ValidationError: unexpected positional argument {{tok}}\\n")
-                        sys.exit(2)
+                        sys.stderr.write(f"位置参数过多：{{tok}}；尚未执行操作。\\n")
+                        sys.exit(1)
                     flag_name = tok[2:].split("=", 1)[0]
                     if flag_name not in DECLARED_T2V_FLAGS:
                         sys.stderr.write(
-                            f"ValidationError: 未知参数 --{{flag_name}}。模型 kling-v2-master 声明的生成参数: duration, aspectRatio\\n"
+                            f"未知选项 --{{flag_name}}；尚未执行操作。模型 kling-v2-master 声明的生成参数: duration, aspectRatio\\n"
                         )
-                        sys.exit(2)
+                        sys.exit(1)
 
                 sleep_sec = float(st.get("submit_sleep", 0))
                 if sleep_sec > 0:
@@ -251,11 +256,32 @@ def _write_fake_kling_cli(script_path: Path, state_path: Path) -> None:
 
             if cmd == "query_tasks":
                 if len(args) < 2 or args[1].startswith("-"):
-                    sys.stderr.write("ValidationError: unknown option or missing generationId\\n")
-                    sys.exit(2)
+                    bad_arg = args[1] if len(args) >= 2 else ""
+                    sys.stderr.write(
+                        f"未知选项 {{bad_arg}}；尚未执行操作。\\ngenerationId 必须作为位置参数：kling query_tasks <generationId> --poll 60\\n"
+                    )
+                    sys.exit(1)
                 if st.get("query_contract_error"):
-                    sys.stderr.write("ValidationError: unknown option --bad\\n")
-                    sys.exit(2)
+                    sys.stderr.write(
+                        "未知选项 --bad；尚未执行操作。\\ngenerationId 必须作为位置参数：kling query_tasks <generationId> --poll 60\\n"
+                    )
+                    sys.exit(1)
+                if st.get("query_business_reject"):
+                    print(json.dumps({{
+                        "ok": False,
+                        "status": 400,
+                        "body": {{
+                            "code": "TASK_NOT_FOUND",
+                            "message": "generation task not found",
+                        }},
+                    }}))
+                    sys.exit(1)
+                transient_left = int(st.get("query_transient_remaining", 0))
+                if transient_left > 0:
+                    st["query_transient_remaining"] = transient_left - 1
+                    save_state(st)
+                    sys.stderr.write("Error: ECONNRESET socket hang up\\n")
+                    sys.exit(1)
                 query_sleep = float(st.get("query_sleep", 0))
                 if query_sleep > 0:
                     time.sleep(query_sleep)
@@ -276,7 +302,7 @@ def _write_fake_kling_cli(script_path: Path, state_path: Path) -> None:
                 sys.exit(0)
 
             sys.stderr.write(f"Unknown command: {{cmd}}\\n")
-            sys.exit(2)
+            sys.exit(1)
             """
         ).strip()
         + "\n",
@@ -716,7 +742,7 @@ def test_kling_cli_insufficient_credits_and_query_contract_error_fail_fast(
         assert "secret-tok-999" not in final["error"]["message"]
         assert "13800138000" not in final["error"]["message"]
 
-        # 查询阶段遇到参数契约错误立即标 failed，不死等 30 分钟
+        # 查询阶段遇到官方中文参数契约错误（exit 1 + stderr 未知选项）立即标 failed，不死等 30 分钟
         state_path.write_text(
             json.dumps({"submit_mode": "ok", "query_contract_error": True}),
             encoding="utf-8",
@@ -737,8 +763,95 @@ def test_kling_cli_insufficient_credits_and_query_contract_error_fail_fast(
         final2 = _wait_job_http(client, resp2.json()["job_id"], timeout=8.0)
         assert final2["status"] == "failed"
         assert final2["error"]["code"] == "VIDEO_PROVIDER_FAILED"
+        assert "未知选项" in final2["error"]["message"]
+
+        # 查询阶段 stdout 返回 {"ok": false, "status": 400, "body": ...} 业务拒绝（stderr 空、exit 1）立即标 failed
+        state_path.write_text(
+            json.dumps({"submit_mode": "ok", "query_business_reject": True}),
+            encoding="utf-8",
+        )
+        resp3 = client.post(
+            "/api/video-tasks",
+            headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-qbiz400"},
+            json={
+                "prompt": "query business 400 fail fast",
+                "provider_id": "kling-prod",
+                "model": "kling-v2-master",
+                "duration": 5,
+                "aspect_ratio": "16:9",
+                "production_context": dict(CONTEXT),
+            },
+        )
+        assert resp3.status_code == 202
+        final3 = _wait_job_http(client, resp3.json()["job_id"], timeout=8.0)
+        assert final3["status"] == "failed"
+        assert final3["error"]["code"] == "VIDEO_PROVIDER_FAILED"
+        assert "generation task not found" in final3["error"]["message"]
     finally:
         service.shutdown()
+
+
+def test_kling_cli_poll_official_pending_queuing_succeed_and_transient_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """官方 query_tasks 进行中态 pending/queuing/queueing 持续轮询、临时网络错误退避重试、成功态 succeed 正常下载发布。"""
+    media_dir = tmp_path / "media"
+    media_dir.mkdir()
+    mp4_path = media_dir / "official_succeed.mp4"
+    _prepare_mp4_fixture(mp4_path, monkeypatch)
+
+    server, base_url = _start_file_server(media_dir)
+    try:
+        _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
+        artifact_url = f"{base_url}/official_succeed.mp4"
+        state_path.write_text(
+            json.dumps(
+                {
+                    "submit_mode": "ok",
+                    "generation_id": "kling-gen-succeed-01",
+                    "query_transient_remaining": 1,
+                    "query_sequence": [
+                        {"status": "pending"},
+                        {"status": "queuing"},
+                        {"status": "queueing"},
+                        {
+                            "status": "succeed",
+                            "works": [{"urlWithoutWatermark": artifact_url}],
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        service, client, _ = _make_service_and_client(
+            tmp_path, monkeypatch, allow_private=True
+        )
+        try:
+            resp = client.post(
+                "/api/video-tasks",
+                headers={**EDITOR_HEADERS, "Idempotency-Key": "idem-kling-succeed"},
+                json={
+                    "prompt": "official status enum check",
+                    "provider_id": "kling-prod",
+                    "model": "kling-v2-master",
+                    "duration": 5,
+                    "aspect_ratio": "16:9",
+                    "production_context": dict(CONTEXT),
+                },
+            )
+            assert resp.status_code == 202, resp.text
+            final = _wait_job_http(client, resp.json()["job_id"], timeout=25.0)
+            assert final["status"] == "succeeded", final
+            assert final["media"]["width"] == 64
+            assert final["media"]["height"] == 64
+            st = json.loads(state_path.read_text(encoding="utf-8"))
+            assert st["query_transient_remaining"] == 0
+            assert st["query_count"] >= 4
+        finally:
+            service.shutdown()
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_kling_cli_set_upstream_task_exception_marks_interrupted(

@@ -647,6 +647,8 @@ class VideoTaskService:
                     or row["status"] != "running"
                     or not row.get("upstream_task_id")
                 ):
+                    with self._lock:
+                        self._preflight_schemas.pop(job_id, None)
                     return
             self._require_project_binding(row["project_id"], row["actor_key"])
             request = json.loads(row["request_json"])
@@ -1097,7 +1099,15 @@ class VideoTaskService:
                 if not current or current["status"] != "running":
                     return
                 state_name = str(state.get("status") or "").lower()
-                if state_name in {"submitted", "processing", "running", "queued"}:
+                if state_name in {
+                    "submitted",
+                    "pending",
+                    "queuing",
+                    "queueing",
+                    "processing",
+                    "running",
+                    "queued",
+                }:
                     cancel_event.wait(2.0)
                     continue
                 if state_name == "failed":
@@ -1107,7 +1117,13 @@ class VideoTaskService:
                         state.get("error_message") or "可灵 CLI 视频生成失败",
                     )
                     return
-                if state_name != "succeeded":
+                if state_name not in {
+                    "succeed",
+                    "succeeded",
+                    "success",
+                    "completed",
+                    "partial_completed",
+                }:
                     self.store.mark_failed(
                         job_id,
                         "VIDEO_PROVIDER_STATE_INVALID",
