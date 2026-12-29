@@ -44,7 +44,7 @@ CI 另有二进制白名单扫描：**不得提交** 图片/字体/音视频/压
 1. 从**最新 `master`** 建分支；分支名 `jules/qin-<编号>-<slug>`，如 `jules/qin-212-asset-search-filter`。
 2. **禁止**直接 push 到 `master`；**禁止 rebase**（需要同步时 `git merge origin/master`）；**禁止 force-push**；**禁止合并任何 PR**。
 3. 只修改任务包中**授权的文件**。如需改动其他文件：停止，在 Issue/PR 上评论说明原因与文件清单，等待授权。
-4. **测试先行**：先写/改失败的测试，再写实现，最后保证定向 + 全量测试通过。
+4. **测试先行**：先写/改失败的测试，再写实现，最后保证本票定向窄测（含 `tests/hygiene`）与改动文件 `python -m ruff check` 通过（全量回归由 GitHub Actions CI 分片执行）。
 5. **不得泄露或硬编码任何密钥**。RunningHub key 只能通过环境变量 `GW_RUNNINGHUB_API_KEY` 读取；测试中用占位值或 mock，不调用真实供应商。
 6. **不部署、不碰生产**：不执行 `deploy/` 下脚本、docker compose、任何远程环境操作。
 7. 不读写 `.local/`（它不在仓库中）；所需上下文全部来自 Issue 任务包。
@@ -71,7 +71,7 @@ CI 另有二进制白名单扫描：**不得提交** 图片/字体/音视频/压
 - 正文必须包含：
   - 关联 GitHub Issue（`Refs #n`；仅在任务包明确要求时用 `Closes #n`）和 Linear 工单链接
   - 改动文件清单（应全部在授权范围内）
-  - 测试结果：执行过的定向与全量命令及通过/失败数
+  - 测试结果：实际执行的本票定向窄测命令（含 `tests/hygiene` 及前端改动对应登记清单的 node 契约测试）、改动文件 `python -m ruff check` 及通过/失败数（全量回归由 GitHub Actions CI 分片执行）
   - 范围外发现（out-of-scope findings）：只记录，不顺手修
   - 「待本地实机验收」的 AC 列表（如有）
   - `执行人: jules`
@@ -84,8 +84,9 @@ QIN-xxx | Issue: #n | Linear: <link>
 ## 改动文件
 - path/a.py
 ## 测试
-- `python -m pytest tests/... -v` → N passed
-- `python -m pytest -v --no-header -p no:cacheprovider` → N passed
+- `python -m pytest tests/... -v -p no:cacheprovider` → N passed
+- `python -m pytest tests/hygiene -v -p no:cacheprovider` → N passed
+- `python -m ruff check <changed files>` → All checks passed!
 ## 待本地实机验收
 - （无 / 列出）
 ## 范围外发现
@@ -105,5 +106,5 @@ QIN-xxx | Issue: #n | Linear: <link>
 ## 9. 完成前自检
 - [ ] 分支名符合 `jules/qin-<num>-<slug>`，基于最新 master
 - [ ] 只改了授权文件，无二进制、无密钥
-- [ ] 定向 + 全量 pytest 通过；前端改动跑过 node 契约测试
+- [ ] 本票定向窄测（含 `tests/hygiene`）与改动文件 `python -m ruff check` 通过；前端改动已按登记清单跑过对应 node 契约测试（全量回归交由 GitHub Actions CI 分片执行）
 - [ ] PR 标题 / 正文 / `执行人: jules` 齐全；状态评论已写

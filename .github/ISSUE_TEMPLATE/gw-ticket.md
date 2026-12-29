@@ -1,6 +1,6 @@
 ---
 name: GW 开发票
-about: 按 Cut 开出的开发、返工或结构债票。须引用 DoD 版本并勾选风险项。
+about: 按任务包开出的开发、返工或结构债票。须引用 DoD 版本并勾选风险项。
 title: "[QIN-xxx] "
 labels: []
 ---
