@@ -28,6 +28,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import io
 import base64
 import copy
@@ -3899,6 +3900,151 @@ def _project_asset_list_response(payload: Dict[str, Any], view: Optional[str]) -
     return {**payload, "assets": projected, "items": projected}
 
 
+def _resolve_visual_max_distance() -> float:
+    from gw.asset_registry.hybrid_search import (
+        DEFAULT_VISUAL_SEMANTIC_MAX_DISTANCE,
+        VISUAL_SEMANTIC_MAX_DISTANCE_ENV,
+    )
+
+    raw = os.environ.get(VISUAL_SEMANTIC_MAX_DISTANCE_ENV, "").strip()
+    if raw:
+        try:
+            value = float(raw)
+            if 0.0 < value <= 2.0:
+                return value
+        except ValueError:
+            pass
+    return DEFAULT_VISUAL_SEMANTIC_MAX_DISTANCE
+
+
+def _encode_visual_search_query(
+    query: str, *, expected_model_version: Optional[str]
+) -> Optional[Tuple[float, ...]]:
+    """委托 routes_asset_registry 的共享编码器单例与 _QUERY_EMBED_CACHE（按调用期动态导入防循环引用）。"""
+    from gw.api import routes_asset_registry
+
+    result = routes_asset_registry._encode_shot_query(
+        query, expected_model_version=expected_model_version
+    )
+    if result is None:
+        return None
+    return tuple(result)
+
+
+def _semantic_visual_recall_for_assets(
+    query: str,
+) -> Tuple[str, Optional[str], str, Dict[str, Dict[str, Any]]]:
+    """素材库顶部搜索框的视觉语义召回轨（覆盖 c18_vectors 图片 + mvp1_shot_vectors 视频镜头）。
+
+    任一前置条件未满足时诚实降级为 ``("lexical_only", reason, strategy, {})``。
+    三段独立异常捕获：
+    - Stage 1（打开索引/读元数据/计数）：``index_storage_error``（仅作用于 /assets）
+    - Stage 2（共享查询编码）：``query_vector_encode_error``
+    - Stage 3（向量查询）：``engine_vector_search_degraded``
+    """
+    from gw.asset_registry.embedder import DEFAULT_MODEL_ID
+    from gw.asset_registry.hybrid_search import (
+        ASSET_HYBRID_RRF_K,
+        ASSET_VISUAL_RRF_WEIGHT,
+        resolve_visual_retrieval_strategy,
+    )
+    from gw.core.sqlite_vec_engine import MAX_QUERY_LENGTH, MAX_SEARCH_LIMIT, SQLiteVecEngine
+
+    clean = (query or "").strip()
+    if not clean or len(clean) > MAX_QUERY_LENGTH:
+        return "lexical_only", "invalid_query", "exact_float32", {}
+    if not shot_vector_enabled():
+        return "lexical_only", "feature_disabled", "exact_float32", {}
+    model_status = shot_vector_model_status()
+    if not model_status.get("ready"):
+        return "lexical_only", "model_not_ready", "exact_float32", {}
+    db_path = storage.data_root() / ASSET_SEARCH_INDEX_FILENAME
+    if not db_path.is_file():
+        return "lexical_only", "index_missing", "exact_float32", {}
+
+    # Stage 1：打开索引、校验元数据与统计向量规模（存储/IO 故障归因 index_storage_error）
+    try:
+        engine = SQLiteVecEngine(db_path)
+    except (sqlite3.Error, OSError):
+        return "lexical_only", "index_storage_error", "exact_float32", {}
+
+    with engine:
+        try:
+            if not engine.vector_enabled:
+                return "lexical_only", "engine_vector_disabled", "exact_float32", {}
+            meta = engine.index_metadata()
+            if meta is None or not meta.model_id:
+                return "lexical_only", "index_metadata_missing", "exact_float32", {}
+            if meta.model_id != DEFAULT_MODEL_ID:
+                return "lexical_only", "index_model_mismatch", "exact_float32", {}
+            if meta.dimensions != engine.dimensions:
+                return "lexical_only", "index_dimension_mismatch", "exact_float32", {}
+
+            total_vectors = engine.image_vector_count() + engine.shot_vector_count()
+            strategy = resolve_visual_retrieval_strategy(total_vectors)
+            if total_vectors <= 0:
+                return "lexical_only", "no_visual_vectors", strategy, {}
+        except (sqlite3.Error, OSError):
+            return "lexical_only", "index_storage_error", "exact_float32", {}
+
+        # Stage 2：共享查询文本编码（复用 _QUERY_EMBED_CACHE 与 _SHOT_VECTOR_EMBEDDER）
+        try:
+            query_vector = _encode_visual_search_query(
+                clean, expected_model_version=meta.model_version
+            )
+        except Exception:
+            return "lexical_only", "query_vector_encode_error", strategy, {}
+        if query_vector is None:
+            return "lexical_only", "query_vector_unavailable", strategy, {}
+
+        # Stage 3：双索引向量召回（镜头轨扩窗至 MAX_SEARCH_LIMIT=1000 后按 asset_id 去重聚合）
+        max_dist = _resolve_visual_max_distance()
+        try:
+            img_matches = engine.search_vectors(query_vector, limit=200)
+            shot_matches = engine.search_shot_vectors(query_vector, limit=MAX_SEARCH_LIMIT)
+        except (sqlite3.Error, OSError):
+            return "lexical_only", "engine_vector_search_degraded", strategy, {}
+        if engine.last_vector_search_degraded and engine.last_shot_vector_search_degraded:
+            return "lexical_only", "engine_vector_search_degraded", strategy, {}
+
+        best_by_asset: Dict[str, Tuple[float, str]] = {}
+        for m in img_matches:
+            dist = float(m.distance)
+            if dist <= max_dist:
+                aid = str(m.asset_id)
+                prev = best_by_asset.get(aid)
+                if prev is None or dist < prev[0]:
+                    best_by_asset[aid] = (dist, "image")
+        for m in shot_matches:
+            dist = float(m.distance)
+            if dist <= max_dist:
+                aid = str(m.asset_id)
+                prev = best_by_asset.get(aid)
+                if prev is None or dist < prev[0]:
+                    best_by_asset[aid] = (dist, "shot")
+        if not best_by_asset:
+            return "hybrid", None, strategy, {}
+
+        ordered = sorted(best_by_asset.items(), key=lambda pair: (pair[1][0], pair[0]))
+        best_dist = ordered[0][1][0]
+        cutoff_dist = min(max_dist, best_dist + 0.16)
+        hits: Dict[str, Dict[str, Any]] = {}
+        rank = 0
+        for aid, (dist, source) in ordered:
+            if dist > cutoff_dist:
+                continue
+            rank += 1
+            similarity = max(-1.0, min(1.0, 1.0 - (dist * dist) / 2.0))
+            hits[aid] = {
+                "rank": rank,
+                "rrf": ASSET_VISUAL_RRF_WEIGHT / (ASSET_HYBRID_RRF_K + rank),
+                "distance": dist,
+                "similarity": similarity,
+                "source": source,
+            }
+        return "hybrid", None, strategy, hits
+
+
 def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[str],
                 archived: Optional[bool], *, cursor: Optional[str] = None, sort: Optional[str] = None,
                 view: Optional[str] = None, category: Optional[str] = None, tag: Optional[str] = None,
@@ -3966,8 +4112,9 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
         cutoff = (datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
                   - timedelta(days=recent_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     raw = readonly_registry_snapshot()
+    explicit_sort = sort
     ordering = sort or "asset_id"
-    if ordering not in {"asset_id", "newest", "oldest", "name", "size_desc"}:
+    if ordering not in {"asset_id", "newest", "oldest", "name", "size_desc", "relevance"}:
         raise CleanroomException(400, "UNSUPPORTED_OPTION", "不支持的资产排序")
     if view and view not in {"card", "grid", "list"}:
         raise CleanroomException(400, "UNSUPPORTED_OPTION", "不支持的资产显示方式")
@@ -4154,6 +4301,11 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
             items = [a for a in items if str(a.get("kind") or "") == kind]
     transcript_matches: dict[str, list[Dict[str, Any]]] = {}
     transcript_asset_ids: set[str] = set()
+    search_mode = "lexical_only"
+    semantic_reason: Optional[str] = None
+    retrieval_strategy = "exact_float32"
+    semantic_hits: Dict[str, Dict[str, Any]] = {}
+    lexical_hit_ids: set[str] = set()
     if query:
         try:
             from gw.asset_registry import asr_transcription
@@ -4169,32 +4321,62 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
             transcript_matches = {}
             transcript_asset_ids = set()
 
+        (
+            search_mode,
+            semantic_reason,
+            retrieval_strategy,
+            semantic_hits,
+        ) = _semantic_visual_recall_for_assets(query)
+
         needle = query.casefold()
         tags_map = raw.get("tags") if isinstance(raw.get("tags"), dict) else None
+        lexical_tiers: Dict[str, int] = {}
 
-        def _matches_query(a: Dict[str, Any]) -> bool:
+        def _classify_lexical_tier(a: Dict[str, Any]) -> Optional[int]:
+            name_cf = str(a.get("name", "")).casefold()
+            stem_cf = Path(str(a.get("name", ""))).stem.casefold() if a.get("name") else ""
+            aid_cf = str(a.get("asset_id", "")).casefold()
+            tag_names = [t.casefold() for t in _resolved_asset_tag_names(a, tags_map)]
+            content_labels = [c.casefold() for c in _asset_content_label_text(a)]
+            # Tier 0：精确文件名 / 去扩展名精确匹配 / 精确 ID / 精确标签 / 精确内容标签
+            if (
+                needle in (name_cf, aid_cf)
+                or (stem_cf and needle == stem_cf)
+                or needle in tag_names
+                or needle in content_labels
+            ):
+                return 0
+            # Tier 1：文件名 / ID / 标签 / 内容标签强子串命中
+            if (
+                needle in name_cf
+                or needle in aid_cf
+                or any(needle in t for t in tag_names)
+                or any(needle in c for c in content_labels)
+            ):
+                return 1
+            # Tier 2：镜头标签 / 摘要 / 台词（ASR）弱子串命中
             if str(a.get("asset_id") or "") in transcript_asset_ids:
-                return True
-            if needle in str(a.get("name", "")).casefold():
-                return True
-            if needle in str(a.get("asset_id", "")).casefold():
-                return True
-            for tag_text in _resolved_asset_tag_names(a, tags_map):
-                if needle in tag_text.casefold():
-                    return True
-            for content_label in _asset_content_label_text(a):
-                if needle in content_label.casefold():
-                    return True
+                return 2
             metadata = a.get("metadata") or {}
             for seg in metadata.get("video_segments") or []:
                 if isinstance(seg, dict):
                     for st in seg.get("tags") or []:
                         if needle in str(st).casefold():
-                            return True
+                            return 2
                     if needle in str(seg.get("summary") or "").casefold():
-                        return True
-            return False
-        items = [a for a in items if _matches_query(a)]
+                        return 2
+            return None
+
+        matched_items: List[Dict[str, Any]] = []
+        for a in items:
+            aid = str(a.get("asset_id") or "")
+            tier = _classify_lexical_tier(a)
+            if tier is not None:
+                lexical_hit_ids.add(aid)
+                lexical_tiers[aid] = tier
+            if tier is not None or aid in semantic_hits:
+                matched_items.append(a)
+        items = matched_items
     if cutoff:
         items = [a for a in items if str(a.get("created_at") or "") >= cutoff]
     if category:
@@ -4229,7 +4411,34 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
         items = _apply_cinematography_filters(items, active_cinematography)
     # 先以稳定ID排序，再稳定按所选字段排序，保证同值分页不重复/丢项。
     items.sort(key=lambda a: a["asset_id"])
-    if ordering in {"newest", "oldest"}:
+    if (
+        query
+        and search_mode == "hybrid"
+        and (explicit_sort is None or explicit_sort == "relevance")
+    ):
+        from gw.asset_registry.hybrid_search import compute_asset_hybrid_rrf_scores
+
+        visible_ids = {str(a.get("asset_id") or "") for a in items}
+        created_at_by_id = {
+            str(a.get("asset_id") or ""): str(a.get("created_at") or "")
+            for a in items
+        }
+        visible_lex_tiers = {
+            aid: tier for aid, tier in lexical_tiers.items() if aid in visible_ids
+        }
+        visible_sem_hits = {
+            aid: sem for aid, sem in semantic_hits.items() if aid in visible_ids
+        }
+        rrf_scores = compute_asset_hybrid_rrf_scores(
+            visible_lex_tiers, created_at_by_id, visible_sem_hits
+        )
+        # 稳定多轮破平：asset_id 升序（已排）→ created_at 降序 → RRF 总分降序
+        items.sort(key=lambda a: str(a.get("created_at") or ""), reverse=True)
+        items.sort(
+            key=lambda a: round(rrf_scores.get(str(a.get("asset_id") or ""), 0.0), 12),
+            reverse=True,
+        )
+    elif ordering in {"newest", "oldest"}:
         items.sort(key=lambda a: str(a.get("created_at") or ""), reverse=ordering == "newest")
     elif ordering == "name":
         items.sort(key=lambda a: str(a.get("name") or "").casefold())
@@ -4253,7 +4462,15 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
         for asset in page
     ]
     for asset in page:
-        matches = transcript_matches.get(str(asset.get("asset_id") or ""))
+        aid = str(asset.get("asset_id") or "")
+        sem = semantic_hits.get(aid)
+        if sem is not None:
+            asset["semantic_match"] = {
+                "source": sem["source"],
+                "distance": round(float(sem["distance"]), 4),
+                "similarity": round(float(sem["similarity"]), 4),
+            }
+        matches = transcript_matches.get(aid)
         if matches:
             metadata = copy.deepcopy(asset.get("metadata") if isinstance(asset.get("metadata"), dict) else {})
             segments = metadata.get("video_segments")
@@ -4295,6 +4512,9 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
         {"assets": page, "items": page, "total": total, "total_known": True,
          "limit": limit, "offset": offset, "has_more": has_more, "next_offset": next_offset,
          "next_cursor": next_cursor, "revision": raw["revision"],
+         "search_mode": search_mode,
+         "semantic_reason": semantic_reason,
+         "retrieval_strategy": retrieval_strategy,
          "data_status": DATA_STATUS_OK, "data_gaps": []},
         view,
     )

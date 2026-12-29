@@ -1266,6 +1266,11 @@ def _start_onnx_model_download(
                             closer()
                     _SHOT_VECTOR_EMBEDDER = None
                     _SHOT_VECTOR_EMBEDDER_KEY = None
+                    # 严格保持锁序：先 _SHOT_VECTOR_EMBEDDER_LOCK，后 _QUERY_EMBED_CACHE_LOCK；
+                    # 仅清空缓存条目并重置 model_version，保留累计 hits/misses 统计以兼容既有快照契约。
+                    with _QUERY_EMBED_CACHE_LOCK:
+                        _QUERY_EMBED_CACHE.clear()
+                        _QUERY_EMBED_CACHE_STATS["model_version"] = None
                 _finalize(
                     "completed",
                     downloaded_bytes=int(res.get("downloaded_bytes") or 0),

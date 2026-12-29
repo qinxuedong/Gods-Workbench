@@ -163,4 +163,15 @@ LibTV CLI 受控安装、登录/退出、模型目录与多账户档案底座落
 
 `KNOWN_UNIMPLEMENTED` 与 `KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL` 保持不变。
 
+## 2026-12-28 QIN-823 / GitHub #1192
+
+素材库来源根菜单与多选工具栏接入 QIN-726 已落地的 VLM 内容标签批处理任务端点，设置页接入 QIN-822 已合入的本地 FP16 ONNX 视觉模型下载端点。下列归一化路径加入 `KNOWN_IMPLEMENTED` 与 `KNOWN_BACKEND_PATHS`：
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | `/api/asset-registry/content-labels/jobs` | 按资源根或勾选素材提交 VLM 内容标签批处理任务（移出 `KNOWN_CONTRACT_WITHOUT_FRONTEND_PATH_LITERAL`） |
+| POST / DELETE | `/api/asset-registry/shot-vectors/download` | 异步下载或取消本地 FP16 ONNX 视觉模型权重（前端当前调用 `POST`） |
+
+`KNOWN_UNIMPLEMENTED` 保持不变。其余基线规则不放宽。
+
 验证命令为 `python -m pytest -q tests/contracts/projects/test_phase8_frontend_backend_api_gap.py`。
