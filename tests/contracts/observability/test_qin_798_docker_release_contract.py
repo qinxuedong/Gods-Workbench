@@ -19,6 +19,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -67,6 +69,142 @@ def _extract_embedded_python(step_run: str) -> str:
     match = re.search(r"python3\s+-\s+<<'PY'\n(.*?)\n\s*PY(?:\n|$)", step_run, re.DOTALL)
     assert match is not None, "未能在工作流步骤中定位内嵌 python3 heredoc 脚本"
     return textwrap.dedent(match.group(1))
+
+
+def _find_bash() -> str:
+    """定位跨平台可用 bash（Windows 优先 Git Bash，避免误调 WSL 桩）。"""
+    if os.name == "nt":
+        candidates: list[Path] = []
+        git_bin = shutil.which("git")
+        if git_bin:
+            git_root = Path(git_bin).resolve().parents[1]
+            candidates.extend([git_root / "bin" / "bash.exe", git_root / "usr" / "bin" / "bash.exe"])
+        candidates.extend(
+            [
+                Path(r"C:\Program Files\Git\bin\bash.exe"),
+                Path(r"C:\Program Files\Git\usr\bin\bash.exe"),
+            ]
+        )
+        for cand in candidates:
+            if cand.is_file():
+                return str(cand)
+    bash = shutil.which("bash")
+    assert bash is not None, "当前测试环境缺少 bash 可执行文件"
+    return bash
+
+
+def _get_smoke_step_run() -> str:
+    wf = _load_workflow()
+    steps = wf["jobs"]["release-docker"]["steps"]
+    smoke_step = next(step for step in steps if step.get("id") == "smoke")
+    return str(smoke_step["run"])
+
+
+def _extract_smoke_container_check(smoke_run: str) -> tuple[list[str], str]:
+    """提取冒烟第 2 步 `docker run ... python - <<'PY'` 命令行参数与内嵌 Python 脚本。"""
+    match = re.search(
+        r"(?m)^[ \t]*(docker[ \t]+run[ \t]+[^\n]+?)[ \t]+<<'PY'\n(.*?)\n[ \t]*PY(?:\n|$)",
+        smoke_run,
+        re.DOTALL,
+    )
+    assert match is not None, "冒烟步骤缺少真实的 `docker run ... <<'PY'` 容器内校验调用"
+    cmd_tokens = shlex.split(match.group(1))
+    return cmd_tokens, textwrap.dedent(match.group(2))
+
+
+def _extract_smoke_run_cycle_fn(smoke_run: str) -> str:
+    """提取冒烟第 3 步的 bash `run_cycle()` 函数定义用于行为级子进程验证。"""
+    match = re.search(r"(?m)^[ \t]*(run_cycle\(\)\s*\{.*?\n[ \t]*\})(?:\n|$)", smoke_run, re.DOTALL)
+    assert match is not None, "冒烟步骤缺少 `run_cycle()` 函数定义"
+    return textwrap.dedent(match.group(1))
+
+
+def _run_smoke_python_check(
+    tmp_path: Path,
+    *,
+    mode: str,
+) -> subprocess.CompletedProcess[str]:
+    """以真实 `python -` 子进程运行冒烟第 2 步提取出的内嵌校验脚本。"""
+    _, script = _extract_smoke_container_check(_get_smoke_step_run())
+
+    override_dir = tmp_path / f"site_{mode}"
+    override_dir.mkdir(parents=True, exist_ok=True)
+
+    fake_dist_dir = tmp_path / f"dists_{mode}"
+    fake_dist_dir.mkdir(parents=True, exist_ok=True)
+    if mode == "dev_pkg_leak":
+        for pkg, ver in (("fastapi", "0.115.0"), ("pytest", "9.0.0"), ("ruff", "0.17.6")):
+            dist = fake_dist_dir / f"{pkg}-{ver}.dist-info"
+            dist.mkdir(parents=True, exist_ok=True)
+            (dist / "METADATA").write_text(
+                f"Metadata-Version: 2.1\nName: {pkg}\nVersion: {ver}\n",
+                encoding="utf-8",
+            )
+    else:
+        for pkg, ver in (("fastapi", "0.115.0"), ("uvicorn", "0.34.0"), ("pydantic", "2.10.0")):
+            dist = fake_dist_dir / f"{pkg}-{ver}.dist-info"
+            dist.mkdir(parents=True, exist_ok=True)
+            (dist / "METADATA").write_text(
+                f"Metadata-Version: 2.1\nName: {pkg}\nVersion: {ver}\n",
+                encoding="utf-8",
+            )
+
+    if mode == "clean_ok":
+        ffmpeg_patch = textwrap.dedent(
+            """\
+            import gw.core.ffmpeg_resolver as _fr
+
+            _fr.resolve_ffmpeg_tool = lambda name: _fr.FfmpegResolution(
+                path=f"/usr/bin/{name}", source="path"
+            )
+            _fr.probe_tool_version = lambda path, timeout_seconds=5.0: (
+                f"{path.rsplit('/', 1)[-1]} version 7.1.6-test"
+            )
+            """
+        )
+    else:
+        ffmpeg_patch = ""
+
+    sitecustomize = textwrap.dedent(
+        f"""\
+        import importlib.metadata as _meta
+        from pathlib import Path as _Path
+
+        _FAKE_DIST_ROOT = _Path({str(fake_dist_dir)!r})
+
+        def _fake_distributions(*args, **kwargs):
+            return [
+                _meta.PathDistribution(p)
+                for p in sorted(_FAKE_DIST_ROOT.glob("*.dist-info"))
+            ]
+
+        _meta.distributions = _fake_distributions
+        """
+    ) + ffmpeg_patch
+    (override_dir / "sitecustomize.py").write_text(sitecustomize, encoding="utf-8")
+
+    env = os.environ.copy()
+    existing_pp = env.get("PYTHONPATH", "")
+    pp_parts = [str(override_dir), str(_REPO_ROOT)]
+    if existing_pp:
+        pp_parts.append(existing_pp)
+    env["PYTHONPATH"] = os.pathsep.join(pp_parts)
+    if mode == "ffmpeg_missing":
+        env["GW_FFMPEG"] = str(tmp_path / "nonexistent_ffmpeg_dir")
+    else:
+        env.pop("GW_FFMPEG", None)
+
+    return subprocess.run(
+        [sys.executable, "-"],
+        input=script,
+        cwd=_REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+        check=False,
+    )
 
 
 def _core_version() -> str:
@@ -249,14 +387,150 @@ def test_release_workflow_triggers_permissions_concurrency_and_order() -> None:
     assert steps[idx_push]["with"]["push"] is True
     assert steps[idx_push]["with"]["file"] == "deploy/docker/Dockerfile"
 
-    # 冒烟步骤须覆盖依赖瘦身、ffmpeg_resolver、只读非 root 冷启动与 SIGTERM 退出。
+    # 冒烟步骤须启用 fail-closed 选项并挂载引导目录 tmpfs；详细容器接线与退出码由下方行为测试验证。
     smoke_run = steps[idx_smoke]["run"]
     assert "set -euo pipefail" in smoke_run
-    assert "resolve_ffmpeg_tool" in smoke_run
-    assert "--read-only" in smoke_run
     assert "Gods Workbench:" in smoke_run
-    assert "--user 10001:10001" in smoke_run
-    assert "--signal=SIGTERM" in smoke_run
+
+
+def test_release_workflow_smoke_container_check_invocation_and_behavior(tmp_path: Path) -> None:
+    """R1 必改 1：精确校验 `docker run -i ... python -` 接线，并真实子进程执行内嵌校验脚本。"""
+    smoke_run = _get_smoke_step_run()
+    cmd_tokens, _ = _extract_smoke_container_check(smoke_run)
+
+    assert cmd_tokens[:2] == ["docker", "run"], f"冒烟第 2 步必须直接调用 docker run：{cmd_tokens}"
+    assert "${LOCAL_IMAGE}" in cmd_tokens, f"冒烟第 2 步缺少镜像变量参数：{cmd_tokens}"
+    img_idx = cmd_tokens.index("${LOCAL_IMAGE}")
+    flags = cmd_tokens[2:img_idx]
+    container_cmd = cmd_tokens[img_idx + 1 :]
+
+    assert "--rm" in flags
+    assert "-i" in flags or "--interactive" in flags, (
+        f"docker run 缺少 -i/--interactive，heredoc stdin 不会进入容器导致校验恒绿：{cmd_tokens}"
+    )
+    assert "--read-only" in flags
+    assert "--user" in flags and flags[flags.index("--user") + 1] == "10001:10001"
+    assert "--tmpfs" in flags and flags[flags.index("--tmpfs") + 1] == "/tmp"
+    assert container_cmd == ["python", "-"], (
+        f"容器内必须以 `python -` 从 stdin 读取 heredoc 脚本：{container_cmd}"
+    )
+
+    # 1. 正常干净运行环境 + ffmpeg/ffprobe 可解析 → 返回 0 且打印两行版本就绪日志。
+    proc_ok = _run_smoke_python_check(tmp_path, mode="clean_ok")
+    assert proc_ok.returncode == 0, f"正常环境冒烟校验意外失败：{proc_ok.stderr}"
+    assert "ffmpeg ok: /usr/bin/ffmpeg" in proc_ok.stdout
+    assert "ffprobe ok: /usr/bin/ffprobe" in proc_ok.stdout
+
+    # 2. 模拟生产镜像混入 pytest/ruff 测试包 → 必须 fail-closed 非零退出。
+    proc_leak = _run_smoke_python_check(tmp_path, mode="dev_pkg_leak")
+    assert proc_leak.returncode != 0, "混入测试包时冒烟校验未拦截"
+    assert "pytest" in proc_leak.stderr and "ruff" in proc_leak.stderr
+
+    # 3. 模拟 resolve_ffmpeg_tool 解析失败（GW_FFMPEG 指向不存在目录）→ 必须 fail-closed 非零退出。
+    proc_no_ffmpeg = _run_smoke_python_check(tmp_path, mode="ffmpeg_missing")
+    assert proc_no_ffmpeg.returncode != 0, "ffmpeg 解析失败时冒烟校验未拦截"
+    assert "ffmpeg" in proc_no_ffmpeg.stderr and "not_found" in proc_no_ffmpeg.stderr
+
+
+@pytest.mark.parametrize(
+    ("fake_exit_code", "simulate_timeout", "expect_ok"),
+    [
+        ("0", False, True),
+        ("1", False, False),
+        ("124", False, False),
+        ("137", False, False),
+        ("143", False, False),
+        ("0", True, False),
+    ],
+)
+def test_release_workflow_smoke_sigterm_exit_code_gate(
+    tmp_path: Path,
+    fake_exit_code: str,
+    simulate_timeout: bool,
+    expect_ok: bool,
+) -> None:
+    """R1 必改 2：真实 bash 执行冒烟 `run_cycle()`，仅退出码 0 通过，1/124/137/143 与超时均失败。"""
+    run_cycle_fn = _extract_smoke_run_cycle_fn(_get_smoke_step_run())
+    kill_log = tmp_path / "kill_args.txt"
+    smoke_root = tmp_path / "smoke_root"
+    smoke_root.mkdir(parents=True, exist_ok=True)
+
+    harness = textwrap.dedent(
+        """\
+        set -euo pipefail
+        LOCAL_IMAGE="gods-workbench:smoke-test"
+        SMOKE_HOST="127.0.0.1"
+        SMOKE_PORT="20771"
+        cid=""
+        docker() {
+          local sub="$1"
+          shift
+          case "${sub}" in
+            run)
+              echo "fake-cid-001"
+              ;;
+            kill)
+              printf '%s\\n' "$*" >> "${KILL_LOG}"
+              ;;
+            wait)
+              echo "${FAKE_EXIT_CODE}"
+              ;;
+            logs)
+              echo "INFO: fake container logs"
+              ;;
+            rm)
+              return 0
+              ;;
+            *)
+              echo "unexpected docker subcommand: ${sub}" >&2
+              return 99
+              ;;
+          esac
+        }
+        timeout() {
+          if [[ "${SIMULATE_TIMEOUT}" == "1" ]]; then
+            return 124
+          fi
+          shift
+          "$@"
+        }
+        curl() {
+          echo '{"status":"ok"}'
+        }
+        sleep() {
+          return 0
+        }
+        """
+    ) + "\n" + run_cycle_fn + '\nrun_cycle "cold-start"\n'
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "FAKE_EXIT_CODE": fake_exit_code,
+            "SIMULATE_TIMEOUT": "1" if simulate_timeout else "0",
+            "KILL_LOG": kill_log.as_posix(),
+            "smoke_root": smoke_root.as_posix(),
+        }
+    )
+    proc = subprocess.run(
+        [_find_bash(), "-s"],
+        input=harness,
+        cwd=_REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+        check=False,
+    )
+    if expect_ok:
+        assert proc.returncode == 0, f"退出码 0 预期通过却失败：{proc.stderr}"
+        assert "--signal=SIGTERM" in kill_log.read_text(encoding="utf-8")
+    else:
+        assert proc.returncode != 0, (
+            f"非法退出码/超时应被拦截（exit_code={fake_exit_code}, timeout={simulate_timeout}）："
+            f"stdout={proc.stdout!r}, stderr={proc.stderr!r}"
+        )
 
 
 def test_release_workflow_meta_script_stable_and_prerelease_policy(tmp_path: Path) -> None:

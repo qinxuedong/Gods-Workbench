@@ -167,7 +167,7 @@ jobs:
           echo "镜像体积实测：uncompressed_bytes=${uncompressed_bytes}, compressed_bytes=${compressed_bytes}"
 
           # 2. 验证镜像不含禁止测试/开发依赖且运行期核心依赖与 ffmpeg/ffprobe 可解析
-          docker run --rm --user 10001:10001 --read-only --tmpfs /tmp "${LOCAL_IMAGE}" python - <<'PY'
+          docker run --rm -i --user 10001:10001 --read-only --tmpfs /tmp "${LOCAL_IMAGE}" python - <<'PY'
           import importlib
           import importlib.metadata as meta
           import re
@@ -251,14 +251,14 @@ jobs:
               exit 1
             fi
 
-            # 发送 SIGTERM 验证主进程优雅退出（拒绝因超时被 SIGKILL 强杀）
+            # 发送 SIGTERM 验证主进程优雅退出（仅允许退出码 0，拒绝信号直杀 143 或超时强杀）
             docker kill --signal=SIGTERM "${cid}" >/dev/null
             local exit_code
             exit_code="$(timeout 15 docker wait "${cid}")"
             echo "容器 ${cycle_name} SIGTERM 退出码：${exit_code}"
-            if [[ "${exit_code}" != "0" && "${exit_code}" != "143" ]]; then
+            if [[ "${exit_code}" != "0" ]]; then
               docker logs "${cid}" || true
-              echo "容器 ${cycle_name} 未按预期优雅退出（exit_code=${exit_code}）" >&2
+              echo "容器 ${cycle_name} 未按预期优雅退出（exit_code=${exit_code}，预期仅允许 0）" >&2
               exit 1
             fi
 
