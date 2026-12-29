@@ -846,6 +846,14 @@ test('QIN-823 AC5/B10/B17: 真实 DOM 完整加载 settings.html 文档脚本（
     const origGetById = host.document.getElementById.bind(host.document);
     host.document.getElementById = (id) => host.document.querySelector(`[id="${String(id)}"]`) || origGetById(id);
 
+    const smartPanel = host.document.querySelector('[data-panel="smart-search"]');
+    assert.ok(smartPanel, '真实 settings.html DOM 必须包含 [data-panel="smart-search"]');
+    assert.equal(
+      smartPanel.classList.contains('active'),
+      false,
+      'settings.js 执行前 smart-search 面板不应静态自带 active 类',
+    );
+
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gw-qin823-settings-'));
     tempDirs.push(dir);
     const domScripts = host.document.body.querySelectorAll('script');
@@ -873,9 +881,18 @@ test('QIN-823 AC5/B10/B17: 真实 DOM 完整加载 settings.html 文档脚本（
     assert.equal(loadedSettingsController, true, '必须按页面 <script src> 顺序真实加载 web/js/controllers/settings.js');
     assert.ok(executedInlineScripts >= 4, '必须按页面 DOM 顺序执行 settings.html 全部内联脚本');
 
-    const smartPanel = host.document.querySelector('[data-panel="smart-search"]');
-    assert.ok(smartPanel, '真实 settings.html DOM 必须包含 [data-panel="smart-search"]');
-    assert.ok(!smartPanel.classList.contains('hidden'), '?section=smart-search 必须由真实 settings.js 激活智能检索面板');
+    assert.equal(
+      smartPanel.classList.contains('active'),
+      true,
+      '?section=smart-search 必须由真实 settings.js 激活 smart-search 面板（active 类）',
+    );
+    const activePanels = [...host.document.querySelectorAll('[data-panel].active')]
+      .map((el) => el.getAttribute('data-panel'));
+    assert.deepEqual(
+      activePanels,
+      ['smart-search'],
+      '深链 ?section=smart-search 只应激活 smart-search 面板，不得落在默认或其他面板',
+    );
 
     const countEl = host.document.getElementById('shotVectorCount');
     const mirrorEl = host.document.getElementById('shotVectorMirror');
