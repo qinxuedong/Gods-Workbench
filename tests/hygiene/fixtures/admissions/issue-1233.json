@@ -1,0 +1,24 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1233,
+  "authorization_basis": "GitHub Issue #1233 (QIN-846), consolidate _b4/_b6/_b7/_b8/_b9 batch routes, extract routes_fonts.py, tighten structure guardrails, 2026-12-30",
+  "files": [
+    "gw/api/app.py",
+    "gw/api/routes_asset_library.py",
+    "gw/api/routes_asset_registry.py",
+    "gw/api/routes_asset_review.py",
+    "gw/api/routes_episode_pipeline.py",
+    "gw/api/routes_fonts.py",
+    "gw/api/routes_prompt_library.py",
+    "gw/api/routes_public_shares.py",
+    "gw/asset_library/route_helpers.py",
+    "gw/episode_pipeline/animatic_helpers.py",
+    "tests/contracts/assets/test_phase12_share_closure.py",
+    "tests/contracts/c8/test_c8_t2_single_shot_generation.py",
+    "tests/hygiene/fixtures/admissions/issue-1233.json",
+    "tests/hygiene/fixtures/code_health_baseline.json",
+    "tests/hygiene/fixtures/comment_debt_baseline.json",
+    "tests/hygiene/test_structure_guardrails.py"
+  ],
+  "notes": "按 QIN-846 (#1233) 验收口径与 PM 2026-12-29 v2 设计表确认，合并 _b4/_b8 批次路由、重命名 _b6/_b7/_b9 路由、剥离独立 gw/api/routes_fonts.py、下沉薄辅助模块 gw/asset_library/route_helpers.py 与 gw/episode_pipeline/animatic_helpers.py（全部路由与辅助文件 <= 600 行、单函数 <= 80 行），清空 test_structure_guardrails.py 中 5 条 _bN 豁免与误植路径并放行受控域内子路由包，同步下调/摘牌规模与注释基线，不改基础账本与 ci.yml。"
+}

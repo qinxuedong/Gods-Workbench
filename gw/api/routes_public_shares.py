@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Phase 12 A3 公开分享访问 API（无认证语义 + 持久限流 + 哈希令牌）。
+"""公开分享访问 API（无认证语义 + 持久限流 + 哈希令牌）。
 
 安全边界：票据只经请求体（写入）或 X-Share-Ticket（媒体读取）传递；
 媒体仅从本机素材注册表读取，并且所有成功/失败响应均禁止缓存。
@@ -78,7 +78,7 @@ class _NoStorePublicShareRoute(APIRoute):
 
 router = APIRouter(
     prefix="/api/public/shares",
-    tags=["public-share-b9"],
+    tags=["public-share"],
     route_class=_NoStorePublicShareRoute,
 )
 

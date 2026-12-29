@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from gw.api import routes_episode_pipeline_b7 as episode_routes
+from gw.api import routes_episode_pipeline as episode_routes
 from gw.api.app import create_app
 from gw.core.errors import CleanroomException
 

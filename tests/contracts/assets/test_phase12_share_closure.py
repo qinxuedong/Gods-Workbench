@@ -302,7 +302,7 @@ def test_expiry_and_ticket_rotation_are_linearized_against_public_write(monkeypa
         asset_id = _asset(client)
         token, _ = _share(client, [asset_id])
         old_ticket = _ticket(client, token)
-        original_json = __import__("gw.api.routes_public_b9", fromlist=["_json"])._json
+        original_json = __import__("gw.api.routes_public_shares", fromlist=["_json"])._json
         barrier = threading.Barrier(2)
 
         async def synchronized_json(request):
@@ -310,7 +310,7 @@ def test_expiry_and_ticket_rotation_are_linearized_against_public_write(monkeypa
             barrier.wait(timeout=5)
             return payload
 
-        import gw.api.routes_public_b9 as public_routes
+        import gw.api.routes_public_shares as public_routes
         monkeypatch.setattr(public_routes, "_json", synchronized_json)
 
         def write_comment():
