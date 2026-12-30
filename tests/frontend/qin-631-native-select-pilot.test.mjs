@@ -114,14 +114,14 @@ export const FROZEN_BASELINE_SELECTS = [
     "pattern": "data-widget-control"
   },
   {
-    "file": "web/js/modules/api-settings.js",
-    "line": 2675,
+    "file": "web/js/modules/api-settings/api-settings-model-list.js",
+    "line": 12,
     "col": 13,
     "pattern": "model-protocol-select"
   },
   {
-    "file": "web/js/modules/api-settings.js",
-    "line": 2890,
+    "file": "web/js/modules/api-settings/api-settings-provider-actions.js",
+    "line": 31,
     "col": 21,
     "pattern": "onchange=\"updateMsLora(${index"
   },

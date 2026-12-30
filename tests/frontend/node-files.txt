@@ -1,5 +1,6 @@
 tests/frontend/agent-tasks.test.mjs
 tests/frontend/api-client.test.mjs
+tests/frontend/api-settings-modularization.test.mjs
 tests/frontend/asset-manager-thumbnail-root-prompt.mjs
 tests/frontend/asset-share-media.test.mjs
 tests/frontend/asset-stage-and-layout-fix.test.mjs

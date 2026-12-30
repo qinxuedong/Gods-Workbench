@@ -283,8 +283,13 @@ function createApiSettingsHarness({ fetchImpl } = {}) {
   sandbox.self = sandbox;
 
   const context = vm.createContext(sandbox);
-  const apiJs = readText('web/js/modules/api-settings.js');
-  vm.runInContext(apiJs, context, { filename: 'web/js/modules/api-settings.js' });
+  const apiHtml = readText('web/embeds/api-settings.html');
+  const apiScriptPaths = [
+    ...apiHtml.matchAll(/<script\s+src="\/static\/(js\/modules\/api-settings(?:\/[^"?]+)?\.js)(?:\?[^"]*)?"><\/script>/g),
+  ].map(m => `web/${m[1]}`);
+  for (const rel of apiScriptPaths) {
+    vm.runInContext(readText(rel), context, { filename: rel });
+  }
 
   return {
     context,

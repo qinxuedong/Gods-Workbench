@@ -10,7 +10,9 @@ const directoryModule = readFileSync(new URL('../../web/js/modules/asset-manager
 const directoryCss = read('web/css/pages/directory-settings.css');
 const apiHtml = read('web/embeds/api-settings.html');
 const apiCss = read('web/css/pages/api-settings.css');
-const apiModule = read('web/js/modules/api-settings.js');
+const apiScriptPaths = [...apiHtml.matchAll(/<script\s+src="\/static\/(js\/modules\/api-settings(?:\/[^"?]+)?\.js)(?:\?[^"]*)?"><\/script>/g)]
+  .map(m => `web/${m[1]}`);
+const apiModule = apiScriptPaths.map(read).join('\n');
 const apiI18n = read('web/js/modules/i18n/api-settings.js');
 const settingsController = read('web/js/controllers/settings.js');
 const sharedCss = read('web/css/pages/settings-workbench.css');
