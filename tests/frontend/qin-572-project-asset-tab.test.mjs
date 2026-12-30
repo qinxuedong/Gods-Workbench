@@ -1,12 +1,11 @@
 // QIN-572: 资产库项目标签清除中间空栏、重置筛选并支持项目下拉选择
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
 const cleanVaultCss = vaultCss.replace(/\/\*[\s\S]*?\*\//g, '');
-const managerJs = readAssetManagerAggregate();
+const managerJs = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 test('AC1: vault 嵌入态项目视图网格首列收为零宽，消除 240px 空白列', () => {
   // 必须存在针对 .asset-manager-root-page-projects 的零宽规则

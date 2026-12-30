@@ -11,7 +11,6 @@
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
-import {ASSET_MANAGER_FILES} from './asset-manager-aggregate.mjs';
 
 const FONTS = readFileSync(
     new URL('../../web/js/modules/asset-manager/fonts.js', import.meta.url),
@@ -212,7 +211,7 @@ test('样式与聚合选型 (b)：字体工作区三栏样式存在，fonts.js �
     assert.match(CSS, /\.asset-fonts-detail-layer \{[^}]*position:absolute/, '详情浮层须浮于右栏');
     assert.match(CSS, /@media \(max-width:724px\)/, '必须覆盖 724px 窄屏响应式');
 
-    assert.ok(!ASSET_MANAGER_FILES.includes('asset-manager/fonts.js'), 'fonts.js 不得进入 QIN-591 聚合序列');
+    assert.match(MAIN, /'fonts':\s*\(\)\s*=>\s*import\(['"]\.\/asset-manager\/fonts\.js['"]\)/, 'fonts.js 须作为独立延迟域模块按需加载');
 });
 
 test('卫生登记：node-files.txt 与 issue-941 分片覆盖本票全部新增/修改文件', () => {
@@ -236,7 +235,6 @@ test('卫生登记：node-files.txt 与 issue-941 分片覆盖本票全部新增
         'tests/frontend/qin-591-domain-gate.test.mjs',
         'tests/frontend/qin-599-remove-asset-boards.test.mjs',
         'tests/frontend/qin-631-native-select-pilot.test.mjs',
-        'tests/frontend/asset-manager-aggregate.mjs',
         'tests/frontend/qin-707-font-workspace.test.mjs',
         'tests/frontend/node-files.txt',
         'tests/contracts/assets/test_qin_707_font_workspace.py',

@@ -1,13 +1,12 @@
 /** QIN-559：全屏浏览、视频帧步进与 Backquote 编辑手势。 */
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import { createAssetViewHost, wait } from './qin-602-asset-view-harness.mjs';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import test from 'node:test';
 
-const MANAGER = readAssetManagerAggregate();
+const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/coverflow-bridge.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 // 【QIN-653 AC5】快捷键提示随底部冗余区一起移除，键盘行为仍由下面的事件绑定断言覆盖。
 const PREVIEW = readFileSync(new URL('../../web/js/modules/asset-manager/preview.js', import.meta.url), 'utf8');
 const COVERFLOW = readFileSync(new URL('../../web/js/modules/asset-manager/coverflow.js', import.meta.url), 'utf8');

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +9,7 @@ const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8')
 const directoryCss = read('web/css/pages/directory-settings.css');
 const apiCss = read('web/css/pages/api-settings.css');
 const apiModule = read('web/js/modules/api-settings.js');
-const assetManager = readAssetManagerAggregate();
+const assetManager = readFileSync(new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url), 'utf8');
 
 // 1. 目录设置保留两列独立堆叠；每列卡间固定 12px，窄屏折为一列；左列数据位置，右列项目工作区→缓存目录→工作区（QIN-649）。
 assert.match(directoryCss, /\.directory-cards-grid\s*\{[\s\S]*?display:\s*grid[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);

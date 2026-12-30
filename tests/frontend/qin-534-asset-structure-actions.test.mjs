@@ -8,12 +8,11 @@
  * - 底部批量栏与右键菜单同口径切换，且用独立属性避免重复触发。
  */
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 
-const MANAGER = readAssetManagerAggregate();
+const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function functionSource(name){
     // async 定义必须整体取走：只匹配 "function name(" 会丢掉 async 关键字，

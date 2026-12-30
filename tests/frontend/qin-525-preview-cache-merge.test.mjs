@@ -8,11 +8,10 @@
  * - AC2 文案声明覆盖全库素材，类型占位图由后端渲染（前端不按类型过滤）。
  */
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const MANAGER = readAssetManagerAggregate();
+const MANAGER = ['../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/preview.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function functionSource(name){
     const start = MANAGER.indexOf(`function ${name}(`);

@@ -1,6 +1,5 @@
 // QIN-547: 收集箱——合并托管资产与上传资源为默认收集文件夹
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 // QIN-602：主渲染分发已统一收口到 renderActiveAssetView()（PM 预授权），源码正则改为等价行为断言。
@@ -8,7 +7,7 @@ import test from 'node:test';
 // gwCall('inbox','openAssetInbox') 派发副作用，字面量与原文一致，因此无需任何范围追认。
 import {createAssetViewHost} from './qin-602-asset-view-harness.mjs';
 
-const source = readAssetManagerAggregate();
+const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/inbox.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
 function functionSource(name){

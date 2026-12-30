@@ -1,12 +1,11 @@
 // QIN-578: 资产库剧本标签隐藏工具栏标题并将项目/剧本/提示词移至其他后
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 // QIN-602：工具栏 hideHeading 契约由源码正则改为等价行为断言（真实执行渲染函数）。
 import {createAssetViewHost} from './qin-602-asset-view-harness.mjs';
 
-const managerJs = readAssetManagerAggregate();
+const managerJs = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
 
 test('AC1: 嵌入态下剧本标签隐藏 content-heading，实现 Coverflow 与工具栏控件靠左对齐', async () => {
   // 【QIN-602 改前 → 改后】原 4 条源码正则（scripts 显式 hideHeading / QIN-574 隐藏名单 /

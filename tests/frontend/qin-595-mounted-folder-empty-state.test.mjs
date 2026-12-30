@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 
 const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
-const managerJs = readAssetManagerAggregate();
+const managerJs = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 /**
  * 健壮辅助函数：利用大括号与小括号配对平衡算法从 JS 源码中提取完整函数定义，
