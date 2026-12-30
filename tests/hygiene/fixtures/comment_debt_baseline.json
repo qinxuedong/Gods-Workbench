@@ -43,7 +43,6 @@
     "gw/asset_registry/governance.py": 3,
     "gw/asset_registry/governance_rules.py": 1,
     "gw/asset_registry/hybrid_search.py": 4,
-    "gw/asset_registry/index_jobs.py": 168,
     "gw/asset_registry/lifecycle.py": 2,
     "gw/asset_registry/media_probe.py": 3,
     "gw/asset_registry/repository.py": 69,
