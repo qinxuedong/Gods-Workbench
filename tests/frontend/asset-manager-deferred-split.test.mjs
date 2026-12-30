@@ -456,7 +456,7 @@ test('真实 ESM 加载四大拆分域：完整导出面、全量 GW_DEFERRED �
   }
   assert.deepEqual(missingCalls, [], `主文件调用了未注册的延后域函数: ${missingCalls.join(', ')}`);
 
-  // 真实行为断言：四域核心入口（返回契约 + DOM 属性 / 状态变更）。
+  // 真实行为断言：四域核心入口（返回契约 + DOM 属性 / 状态变更 + 取消副作用清理）。
   const settingsNs = loadedNamespaces.get('settings');
   assert.equal(settingsNs.isAbsoluteDirectoryPath('D:/Media/Library'), true);
   assert.equal(settingsNs.isAbsoluteDirectoryPath('relative/path'), false);
@@ -465,6 +465,10 @@ test('真实 ESM 加载四大拆分域：完整导出面、全量 GW_DEFERRED �
     '盘符根目录不可添加为资源文件夹',
   );
   assert.equal(settingsNs.describeResourceFolderPathRejection('D:/Projects/Film'), '');
+  mainMod.storageSettingsState.dirs = {};
+  settingsNs.applyStorageSettingsData({ dirs: { cache: '/tmp/cache-r3-probe' }, revision: 77 });
+  assert.equal(mainMod.storageSettingsState.dirs.cache, '/tmp/cache-r3-probe', 'applyStorageSettingsData 应写入存储目录状态');
+  assert.equal(mainMod.storageSettingsState.revision, 77);
 
   const organizeNs = loadedNamespaces.get('organize');
   assert.equal(organizeNs.assetKindLabel({ media_kind: 'video', name: 'clip.mp4' }), '视频');
@@ -494,5 +498,16 @@ test('真实 ESM 加载四大拆分域：完整导出面、全量 GW_DEFERRED �
   assert.ok(markup.progressiveAttrs.includes('data-detail-media-original-src="/full.png"'));
   assert.ok(markup.progressiveBadge.includes('高清原图加载中'));
   assert.equal(markup.clipAspectStyle, ' style="aspect-ratio:320 / 180"');
-  assert.doesNotThrow(() => GW_DEFERRED['media-canvas'].cancelDetailMediaProgressiveUpgrades());
+  const mcStateMod = await import(pathToFileURL(path.join(amRoot, 'media-canvas-state.js')).href);
+  const { mediaCanvasState } = mcStateMod;
+  const fakeLoader = { onload: () => {}, onerror: () => {}, src: '/full.png' };
+  const fakeEntry = { aborted: false, loader: fakeLoader };
+  const prevGen = mediaCanvasState.detailProgressiveGeneration;
+  mediaCanvasState.detailProgressivePreloads.set('probe::1::/full.png', fakeEntry);
+  GW_DEFERRED['media-canvas'].cancelDetailMediaProgressiveUpgrades();
+  assert.equal(fakeEntry.aborted, true, 'cancelDetailMediaProgressiveUpgrades 应标记 aborted');
+  assert.equal(fakeLoader.src, '', 'cancelDetailMediaProgressiveUpgrades 应清空 loader.src');
+  assert.equal(fakeLoader.onload, null, 'cancelDetailMediaProgressiveUpgrades 应解绑 loader.onload');
+  assert.equal(mediaCanvasState.detailProgressivePreloads.size, 0, 'cancelDetailMediaProgressiveUpgrades 应清空预加载表');
+  assert.equal(mediaCanvasState.detailProgressiveCancelGen, prevGen + 1, 'cancelDetailMediaProgressiveUpgrades 应递增取消代际');
 });

@@ -23,6 +23,7 @@ import { ASSET_DETAIL_MEDIA_MINIMAP_VISIBLE_KEY, apiJsonResponse, detailMediaCan
 import assetManagerApi from './api.js';
 import { renderDetailViewer } from './preview-inspector-render.js';
 import { positionDetailMediaVideoDock, scheduleDetailMediaVideoDockPosition } from './preview-video.js';
+import './media-canvas-events.js';
 import { syncDetailMediaNodeLutScale } from './lut.js';
 
 function captureDetailMediaCanvasNaturalSize(event){

@@ -22,6 +22,7 @@ import { pushDetailMediaCanvasHistory, renderDetailMediaCanvasImageVersionHistor
 import { setDetailMediaCanvasRawObjectBox, setDetailMediaCanvasSelection } from './media-canvas-selection.js';
 import { ASSET_DETAIL_MEDIA_LIBRARY_COLLAPSED_KEY, ASSET_DETAIL_MEDIA_LIBRARY_WIDTH_KEY, activeRegistryVisibleAssets, activeTab, apiJsonResponse, assetBoardById, assetThumb, boardFolderSelection, boardGroupSelection, boardReferenceCanvasSelection, boardSourceSelection, canvasAssetsData, customBoardFolderTree, detailActiveImageItem, detailMediaCanvasItems, detailMediaCanvasLibraryCollapsed, detailMediaCanvasLibraryRootItemsCache, detailMediaCanvasLibraryThumbSize, detailMediaCanvasLibraryWidth, detailMediaCanvasPersistId, detailMediaLibraryDragId, detailViewerState, detailViewerType, detailViewerUrl, escapeAttr, escapeHtml, gwSetDetailMediaCanvasLibraryWidth, normalizeRegistryAsset, refreshIcons, registryAssetExtension, registryAssetFolderPath, registryAssetMatchesFolder, registryAssets, registryBoardCustomGroups, registryDetail, registryFacets, registryTotal, root, setDetailMediaCanvasLibraryCollapsed, setDetailMediaLibraryDragId, setStatus } from '../asset-manager.js';
 import { GW_DEFERRED } from './state.js';
+import './media-canvas-events.js';
 import assetManagerApi from './api.js';
 import { customAssetLibraryAllItems } from './organize-libraries.js';
 import { detailReferenceCanvasCoverflowAssets } from './coverflow-bridge.js';
