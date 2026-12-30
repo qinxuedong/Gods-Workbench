@@ -22,11 +22,22 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
-class ErrorDetail(BaseModel):
-    """通用错误详情载荷。"""
+class BaseErrorDetail(BaseModel):
+    """跨领域共享错误详情基类，统一 code 与 message 契约。"""
 
     code: str = Field(..., description="错误标识码")
     message: str = Field(..., description="错误可读提示")
+
+
+class BaseErrorEnvelope(BaseModel):
+    """跨领域共享外层错误信封基类。"""
+
+    detail: BaseErrorDetail
+
+
+class ErrorDetail(BaseErrorDetail):
+    """通用错误详情载荷。"""
+
     expected_version: int | None = Field(None, description="期望的 CAS 版本")
     current_version: int | None = Field(None, description="当前实际的 CAS 版本")
     asset_id: str | None = Field(None, description="冲突的资产标识")
@@ -62,7 +73,7 @@ class ErrorDetail(BaseModel):
     )
 
 
-class ErrorEnvelope(BaseModel):
+class ErrorEnvelope(BaseErrorEnvelope):
     """统一外层错误包装体。"""
 
     detail: ErrorDetail

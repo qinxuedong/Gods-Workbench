@@ -46,7 +46,7 @@ from typing import Any, Callable, Mapping, Protocol, runtime_checkable
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
-from gw.agent_episode.gates import (
+from gw.agent_runtime.gates import (
     GateKind,
     GateState,
     GateStore,

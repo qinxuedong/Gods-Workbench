@@ -19,6 +19,8 @@ from pydantic import (
 )
 from typing_extensions import TypeAliasType
 
+from gw.core.errors import BaseErrorDetail, BaseErrorEnvelope
+
 
 class Identifier(RootModel[StrictStr]):
     root: Annotated[
@@ -534,10 +536,8 @@ class RetryAfter(RootModel[StrictFloat]):
     root: Annotated[StrictFloat, Field(ge=0.0)]
 
 
-class ErrorDetail(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
+class ErrorDetail(BaseErrorDetail):
+    model_config = ConfigDict(extra="forbid")
     code: ErrorCode
     message: Annotated[StrictStr, Field(max_length=512, min_length=1)]
     retryable: StrictBool
@@ -546,10 +546,8 @@ class ErrorDetail(BaseModel):
     request_id: Identifier
 
 
-class ErrorEnvelope(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
+class ErrorEnvelope(BaseErrorEnvelope):
+    model_config = ConfigDict(extra="forbid")
     detail: ErrorDetail
 
 
