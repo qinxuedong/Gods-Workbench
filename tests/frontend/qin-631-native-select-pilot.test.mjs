@@ -518,12 +518,12 @@ export const FROZEN_BASELINE_SELECT_COLORS = [
     "selector": ".asset-detail-video-root select"
   },
   {
-    "file": "web/css/pages/asset-manager.css",
+    "file": "web/css/pages/asset-selection.css",
     "hex": "#f05a32",
     "selector": ".registry-canvas-target-row input:focus,.registry-canvas-tar"
   },
   {
-    "file": "web/css/pages/asset-manager.css",
+    "file": "web/css/pages/asset-selection.css",
     "hex": "#f05a32",
     "selector": ".registry-canvas-target-row input:focus,.registry-canvas-tar"
   },
@@ -533,47 +533,47 @@ export const FROZEN_BASELINE_SELECT_COLORS = [
     "selector": ".team-create-grid input:focus,.team-create-grid select:focus"
   },
   {
-    "file": "web/css/pages/asset-vault.css",
+    "file": "web/css/pages/asset-vault-layout.css",
     "hex": "#080a0e",
     "selector": "body.gw-signal.gw-page--asset-manager #assetManagerRoot:not("
   },
   {
-    "file": "web/css/pages/asset-vault.css",
+    "file": "web/css/pages/asset-vault-layout.css",
     "hex": "#d8dee9",
     "selector": "body.gw-signal.gw-page--asset-manager #assetManagerRoot:not("
   },
   {
-    "file": "web/css/pages/asset-vault.css",
+    "file": "web/css/pages/asset-vault-controls.css",
     "hex": "#fff",
     "selector": "html[data-theme=\"light\"] body.gw-signal.gw-page--asset-manag"
   },
   {
-    "file": "web/css/pages/asset-vault.css",
+    "file": "web/css/pages/asset-vault-controls.css",
     "hex": "#1d2633",
     "selector": "html[data-theme=\"light\"] body.gw-signal.gw-page--asset-manag"
   },
   {
-    "file": "web/css/pages/asset-vault.css",
+    "file": "web/css/pages/asset-vault-controls.css",
     "hex": "#080a0e",
     "selector": "body.gw-signal.gw-page--asset-manager #assetManagerRoot:not("
   },
   {
-    "file": "web/css/pages/asset-vault.css",
+    "file": "web/css/pages/asset-vault-controls.css",
     "hex": "#e2e8f0",
     "selector": "body.gw-signal.gw-page--asset-manager #assetManagerRoot:not("
   },
   {
-    "file": "web/css/pages/asset-vault.css",
+    "file": "web/css/pages/asset-vault-controls.css",
     "hex": "#778398",
     "selector": "body.gw-signal.gw-page--asset-manager #assetManagerRoot:not("
   },
   {
-    "file": "web/css/pages/asset-vault.css",
+    "file": "web/css/pages/asset-vault-detail.css",
     "hex": "#fff",
     "selector": "html[data-theme=\"light\"] body.gw-signal.gw-page--asset-manag"
   },
   {
-    "file": "web/css/pages/asset-vault.css",
+    "file": "web/css/pages/asset-vault-detail.css",
     "hex": "#1d2633",
     "selector": "html[data-theme=\"light\"] body.gw-signal.gw-page--asset-manag"
   },
@@ -588,17 +588,17 @@ export const FROZEN_BASELINE_SELECT_COLORS = [
     "selector": "/* \u7edf\u4e00\u8f93\u5165\u6846\u4e0e\u9009\u62e9\u6846\u9ad8\u5ea6\u4e0e\u98ce\u683c (\u6807\u51c6 32px) */ .directory-page :is(input, se"
   },
   {
-    "file": "web/css/pages/episode-pipeline.css",
+    "file": "web/css/pages/episode-pipeline-stages.css",
     "hex": "#08090d",
     "selector": "/* 3. \u62df\u7269\u5316\u8f93\u5165\u63a7\u4ef6\u91cd\u6784\uff1a\u51f9\u9677\u5d4c\u69fd (Bay-Inset) \u8d28\u611f */ html body.gw-signal.g"
   },
   {
-    "file": "web/css/pages/episode-pipeline.css",
+    "file": "web/css/pages/episode-pipeline-stages.css",
     "hex": "#08090d",
     "selector": "/* 3. \u62df\u7269\u5316\u8f93\u5165\u63a7\u4ef6\u91cd\u6784\uff1a\u51f9\u9677\u5d4c\u69fd (Bay-Inset) \u8d28\u611f */ html body.gw-signal.g"
   },
   {
-    "file": "web/css/pages/episode-pipeline.css",
+    "file": "web/css/pages/episode-pipeline-stages.css",
     "hex": "#f1f5f9",
     "selector": "/* 3. \u62df\u7269\u5316\u8f93\u5165\u63a7\u4ef6\u91cd\u6784\uff1a\u51f9\u9677\u5d4c\u69fd (Bay-Inset) \u8d28\u611f */ html body.gw-signal.g"
   },

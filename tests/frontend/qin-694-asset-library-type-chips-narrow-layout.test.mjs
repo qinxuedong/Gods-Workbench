@@ -26,9 +26,10 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(ROOT, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(ROOT, relativePath);
 
 const vaultCss = read('web/css/pages/asset-vault.css');
 const managerCss = read('web/css/pages/asset-manager.css');
@@ -263,9 +264,9 @@ test('统计条 CSS：13 卡单排、三种行宽模式、不换行、不做更�
     assert.doesNotMatch(statsRenderer, /更多/, '统计条不得做「更多」菜单');
     assert.doesNotMatch(vaultCss, /--registry-stat-gap-count:\s*3;/);
     assert.doesNotMatch(vaultCss, /grid-column:\s*span 2;/);
-    assert.match(vaultCss, /min-height: 44px !important;/);
+    assert.match(vaultCss, /min-height: 44px;/);
     assert.match(vaultCss, /padding: 5px 9px;/);
-    assert.match(vaultCss, /border-radius: 9px !important;/);
+    assert.match(vaultCss, /border-radius: 9px;/);
     assert.match(vaultCss, /\.registry-stat-icon \{[^}]*width: 16px; height: 16px;/);
     assert.match(vaultCss, /\.registry-stat-icon svg \{ width: 13px; height: 13px; \}/);
 });

@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 // QIN-563（GitHub #636）：统计条「其他」与「画布」同排等宽、单击「画布」直接筛选全部画布资产。
 // 静态契约：断言渲染模板与生效样式表的结构事实。
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(root, relativePath);
 
 const js = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/canvas-bridge.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const vaultCss = read('web/css/pages/asset-vault.css');

@@ -1,0 +1,697 @@
+/* 过渡期跨页浅色主题控件、表单、浮层与菜单覆盖（待 Tailwind 迁移后入层） */
+
+html[data-theme="light"] body .production-toast,
+html[data-theme="light"] body .ws-status {
+  background: var(--gw-surface-overlay);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+  box-shadow: 0 6px 20px rgb(45 42 34 / .16);
+}
+html[data-theme="light"] body .production-toast.error,
+html[data-theme="light"] body .ws-status.error {
+  background: var(--gw-error-bg);
+  color: var(--gw-error);
+  border-color: var(--gw-error-border);
+}
+html[data-theme="light"] body .observability-notice,
+html[data-theme="light"] body #observabilityNotice {
+  background: var(--gw-warning-bg);
+  color: var(--gw-warning);
+  border-color: var(--gw-warning-border);
+}
+html[data-theme="light"] body #accountModalDialog {
+  box-shadow: 0 16px 40px rgb(45 42 34 / .18);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body .hw-avatar-keycap-status {
+  border-color: var(--gw-surface-card);
+}
+html[data-theme="light"] body #sceneCatalogDeck,
+html[data-theme="light"] body .icon-box,
+html[data-theme="light"] body .sidebar-bottom-dock,
+html[data-theme="light"] body .canvas-toolbar,
+html[data-theme="light"] body .actuator-pane,
+html[data-theme="light"] body #capsuleRunway,
+html[data-theme="light"] body #workflowTreeList {
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body .icon-box {
+  background: var(--gw-control-bg);
+}
+html[data-theme="light"] body .actuator-pane,
+html[data-theme="light"] body #capsuleRunway,
+html[data-theme="light"] body #workflowTreeList {
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .12);
+}
+html[data-theme="light"] body #centerActuatorRack,
+html[data-theme="light"] body #envDiffDrawer,
+html[data-theme="light"] body .right-canvas-bay {
+  box-shadow: var(--gw-shadow-panel);
+  border-color: var(--gw-border);
+}
+
+/* 通用 ARIA 菜单与浮层在浅色下使用纸感浮层底与深字 */
+html[data-theme="light"] body [role="menu"]:not(.topbar-master-deck [role="menu"]),
+html[data-theme="light"] body .gw-dropdown-popover,
+html[data-theme="light"] body .gw-select-dropdown {
+  background: var(--gw-surface-overlay);
+  background-image: none;
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+  box-shadow: 0 8px 24px rgb(45 42 34 / .14);
+}
+
+/* 高对比古铜焦点环（普通逗号选择器） */
+html[data-theme="light"] body .hw-btn:focus-visible,
+html[data-theme="light"] body .hw-segmented-btn:focus-visible,
+html[data-theme="light"] body .btn-segmented-item:focus-visible,
+html[data-theme="light"] body .tree-node-card:focus-visible,
+html[data-theme="light"] body .pill-capsule-inactive:focus-visible,
+html[data-theme="light"] body .gw-side-bus-title:focus-visible {
+  outline: 2px solid var(--gw-focus-color);
+  outline-offset: 2px;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-now {
+  background: transparent;
+  box-shadow: none;
+  width: 0;
+  border-left: 1px solid var(--gw-error);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-now b {
+  color: var(--gw-error);
+  background: transparent;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-grid {
+  background-color: transparent;
+  background-image: repeating-linear-gradient(90deg, rgb(216, 214, 207) 0, rgb(216, 214, 207) 1px, transparent 1px, transparent 12.5%);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-axis {
+  color: var(--gold-primary);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-axis > div, .gw-calendar-axis span {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-loading, .gw-calendar-empty {
+  color: var(--gw-text-muted);
+  background: transparent;
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-empty strong {
+  color: var(--gw-gold-strong, #75551c);
+  color: var(--gold-primary);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-kicker {
+  color: var(--gold-primary);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog h2 {
+  color: var(--gw-text);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-head p {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-foot {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-shell, .gw-project-calendar-body {
+  background: var(--gw-surface-overlay);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-row {
+  background: transparent;
+  color: var(--gw-text);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-row > strong {
+  color: var(--gw-text);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-ivory {
+  background: linear-gradient(180deg, rgb(255, 255, 255) 0%, rgb(238, 237, 232) 100%);
+  color: var(--gw-text);
+  border-color: var(--line-2);
+  box-shadow: 0 2px 6px rgb(45 42 34 / .10);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-obsidian {
+  background: linear-gradient(180deg, rgb(243, 242, 238) 0%, rgb(229, 227, 220) 100%);
+  color: var(--gw-text);
+  border-color: var(--line-2);
+  box-shadow: 0 2px 6px rgb(45 42 34 / .10);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-emerald {
+  background: var(--gw-success-bg);
+  color: var(--gw-success);
+  border-color: var(--gw-success-border);
+  box-shadow: 0 2px 6px rgb(31 107 67 / .12);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-gold {
+  background: linear-gradient(180deg, var(--gw-keycap-flake, #f5d486) 0%, var(--gw-keycap-flare) 20%, var(--gw-keycap-gold) 100%);
+  color: var(--gw-engraved-text);
+  border-color: var(--gw-keycap-edge);
+  box-shadow: 0 2px 6px rgb(45 42 34 / .12);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled {
+  background: transparent;
+  border-color: var(--gw-border);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled h3 {
+  color: var(--gold-primary);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled button {
+  background: var(--gw-surface-card);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled button small {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body .proj-card-hardware,
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware,
+html[data-theme="light"] body .project-hardware-card,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card,
+html[data-theme="light"] body .project-card-item,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item,
+html[data-theme="light"] body .champagne-card,
+html[data-theme="light"] body .topbar-master-deck ~ * .champagne-card {
+  background: linear-gradient(180deg, rgb(252, 251, 248) 0%, rgb(246, 245, 241) 100%);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+  box-shadow: 0 2px 6px rgb(45 42 34 / .07);
+}
+html[data-theme="light"] body .proj-card-hardware.active,
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware.active,
+html[data-theme="light"] body .project-hardware-card.active,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card.active,
+html[data-theme="light"] body .project-hardware-card.selected,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card.selected,
+html[data-theme="light"] body .project-card-item.active,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item.active,
+html[data-theme="light"] body .tree-node-card.active,
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card.active {
+  background: linear-gradient(180deg, rgb(248, 243, 228) 0%, rgb(241, 232, 210) 100%);
+  color: var(--gw-text);
+  border-color: var(--gold-primary);
+  box-shadow: 0 3px 10px rgb(45 42 34 / .10), inset 3px 0 0 var(--gold-primary);
+}
+html[data-theme="light"] body .tree-node-card,
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card {
+  background: var(--gw-surface-panel);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body aside [data-section].active,
+html[data-theme="light"] body nav [data-section].active,
+html[data-theme="light"] body .settings-sidebar [data-section].active,
+html[data-theme="light"] body .gw-sidebar [data-section].active {
+  background: var(--gold-deep);
+  color: var(--gold-primary);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body [class*="bg-[\23 040508"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 040508"],
+html[data-theme="light"] body [class*="bg-[\23 050608"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 050608"],
+html[data-theme="light"] body [class*="bg-[\23 050609"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 050609"],
+html[data-theme="light"] body [class*="bg-[\23 060709"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 060709"],
+html[data-theme="light"] body [class*="bg-[\23 06070a"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 06070a"],
+html[data-theme="light"] body [class*="bg-[\23 06080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 06080c"],
+html[data-theme="light"] body [class*="bg-[\23 07080b"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 07080b"],
+html[data-theme="light"] body [class*="bg-[\23 07080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 07080c"],
+html[data-theme="light"] body [class*="bg-[\23 07090e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 07090e"],
+html[data-theme="light"] body [class*="bg-[\23 08090d"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 08090d"],
+html[data-theme="light"] body [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body [class*="bg-[\23 090b0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 090b0e"] {
+  background: var(--gw-inset-surface);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 040508"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 040508"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 050608"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 050608"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 050609"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 050609"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 060709"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 060709"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 06070a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 06070a"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 06080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 06080c"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 07080b"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 07080b"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 07080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 07080c"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 07090e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 07090e"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 08090d"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 08090d"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 090b0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 090b0e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 040508"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 040508"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 050608"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 050608"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 050609"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 050609"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 060709"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 060709"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 06070a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 06070a"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 06080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 06080c"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 07080b"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 07080b"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 07080c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 07080c"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 07090e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 07090e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 08090d"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 08090d"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 080a0e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 090a0d"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 090a0e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 090b0e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 090b0e"] {
+  background: var(--gw-inset-surface);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body [class*="bg-[\23 090b10"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 090b10"],
+html[data-theme="light"] body [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body [class*="bg-[\23 0e1118"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 0e1118"] {
+  background: var(--gw-inset-surface);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 090b10"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 090b10"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 0e1118"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 0e1118"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 090b0f"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 090b10"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 090b10"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0a0c10"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0a0d14"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0b0d11"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0b0d12"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0b0d13"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0c0d12"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0c0e14"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0d0f14"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0d1017"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0e1017"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0e1117"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 0e1118"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 0e1118"] {
+  background: var(--gw-inset-surface);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body [class*="bg-[\23 101217"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 101217"],
+html[data-theme="light"] body [class*="bg-[\23 101218"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 101218"],
+html[data-theme="light"] body [class*="bg-[\23 10131b"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 10131b"],
+html[data-theme="light"] body [class*="bg-[\23 11131a"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 11131a"],
+html[data-theme="light"] body [class*="bg-[\23 121419"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 121419"],
+html[data-theme="light"] body [class*="bg-[\23 12141a"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 12141a"],
+html[data-theme="light"] body [class*="bg-[\23 12141c"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 12141c"],
+html[data-theme="light"] body [class*="bg-[\23 12151e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 12151e"],
+html[data-theme="light"] body [class*="bg-[\23 121620"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 121620"],
+html[data-theme="light"] body [class*="bg-[\23 13161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 13161f"],
+html[data-theme="light"] body [class*="bg-[\23 14161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 14161f"],
+html[data-theme="light"] body [class*="bg-[\23 141720"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 141720"],
+html[data-theme="light"] body [class*="bg-[\23 141721"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 141721"],
+html[data-theme="light"] body [class*="bg-[\23 141822"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 141822"] {
+  background: var(--gw-inset-surface);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 101217"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 101217"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 101218"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 101218"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 10131b"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 10131b"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 11131a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 11131a"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 121419"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 121419"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 12141a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 12141a"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 12141c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 12141c"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 12151e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 12151e"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 121620"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 121620"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 13161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 13161f"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 14161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 14161f"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 141720"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 141720"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 141721"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 141721"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 141822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 141822"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 101217"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 101217"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 101218"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 101218"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 10131b"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 10131b"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 11131a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 11131a"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 121419"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 121419"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 12141a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 12141a"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 12141c"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 12141c"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 12151e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 12151e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 121620"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 121620"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 13161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 13161f"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 14161f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 14161f"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 141720"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 141720"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 141721"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 141721"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 141822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 141822"] {
+  background: var(--gw-inset-surface);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body [class*="bg-[\23 151822"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 151822"],
+html[data-theme="light"] body [class*="bg-[\23 161822"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 161822"],
+html[data-theme="light"] body [class*="bg-[\23 161923"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 161923"],
+html[data-theme="light"] body [class*="bg-[\23 161a24"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 161a24"],
+html[data-theme="light"] body [class*="bg-[\23 171a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 171a22"],
+html[data-theme="light"] body [class*="bg-[\23 171a23"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 171a23"],
+html[data-theme="light"] body [class*="bg-[\23 181a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 181a22"],
+html[data-theme="light"] body [class*="bg-[\23 181c26"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 181c26"],
+html[data-theme="light"] body [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body [class*="bg-[\23 20232f"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 20232f"],
+html[data-theme="light"] body [class*="bg-[\23 252933"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 252933"],
+html[data-theme="light"] body [class*="bg-[\23 625c50"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class*="bg-[\23 625c50"] {
+  background: var(--gw-inset-surface);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 151822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 151822"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 161822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 161822"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 161923"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 161923"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 161a24"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 161a24"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 171a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 171a22"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 171a23"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 171a23"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 181a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 181a22"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 181c26"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 181c26"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 20232f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 20232f"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 252933"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 252933"],
+html[data-theme="light"] body .project-card-item [class*="bg-[\23 625c50"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class*="bg-[\23 625c50"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 151822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 151822"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 161822"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 161822"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 161923"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 161923"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 161a24"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 161a24"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 171a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 171a22"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 171a23"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 171a23"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 181a22"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 181a22"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 181c26"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 181c26"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 1b1e2a"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 1e222e"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 1e2230"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 20232f"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 20232f"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 252933"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 252933"],
+html[data-theme="light"] body .proj-card-hardware [class*="bg-[\23 625c50"],
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware [class*="bg-[\23 625c50"] {
+  background: var(--gw-inset-surface);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body [class~="bg-black/75"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="bg-black/75"],
+html[data-theme="light"] body [class~="bg-black/85"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="bg-black/85"],
+html[data-theme="light"] body [class~="bg-black/95"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="bg-black/95"] {
+  background: rgba(252, 251, 248, .94);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body .hw-mini-knob-inner {
+  background: linear-gradient(180deg, rgb(252, 251, 248) 0%, rgb(222, 221, 216) 100%);
+  color: var(--gw-text);
+  border-color: var(--line-2);
+  box-shadow: 0 1px 2px rgb(45 42 34 / .18), inset 0 1px 0 rgb(255 255 255 / .8);
+}
+html[data-theme="light"] body .proj-card-thumb-placeholder,
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-thumb-placeholder,
+html[data-theme="light"] body .proj-card-thumb-empty,
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-thumb-empty {
+  background: var(--gw-inset-surface);
+  background-image: none;
+  color: var(--gold-primary);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body .project-card-item .gw-card-footer, .proj-card-hardware .gw-card-footer,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item .gw-card-footer, .proj-card-hardware .gw-card-footer {
+  background: transparent;
+  border-color: var(--gw-border);
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body .project-card-item .gw-card-footer span, .project-card-item .gw-card-footer a,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item .gw-card-footer span, .project-card-item .gw-card-footer a {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body .project-card-item [data-gw-degradation],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [data-gw-degradation],
+html[data-theme="light"] body [data-gw-degradation="not_integrated"] {
+  background: var(--gw-warning-bg);
+  color: var(--gw-warning);
+  border-color: var(--gw-warning-border);
+}
+html[data-theme="light"] body [class~="text-emerald-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-emerald-200"],
+html[data-theme="light"] body [class~="text-emerald-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-emerald-300"],
+html[data-theme="light"] body [class~="text-emerald-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-emerald-400"] {
+  color: var(--gw-success);
+}
+html[data-theme="light"] body [class~="text-cyan-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-cyan-200"],
+html[data-theme="light"] body [class~="text-cyan-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-cyan-300"],
+html[data-theme="light"] body [class~="text-cyan-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-cyan-400"],
+html[data-theme="light"] body [class~="text-sky-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-sky-300"] {
+  color: var(--gw-info);
+}
+html[data-theme="light"] body [class~="text-amber-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-amber-200"],
+html[data-theme="light"] body [class~="text-amber-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-amber-300"],
+html[data-theme="light"] body [class~="text-amber-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-amber-400"] {
+  color: var(--gw-warning);
+}
+html[data-theme="light"] body [class~="text-slate-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-slate-100"],
+html[data-theme="light"] body [class~="text-slate-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-slate-200"],
+html[data-theme="light"] body [class~="text-slate-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-slate-300"],
+html[data-theme="light"] body [class~="text-gray-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-gray-100"],
+html[data-theme="light"] body [class~="text-gray-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-gray-200"] {
+  color: var(--gw-text);
+}
+html[data-theme="light"] body [class~="text-slate-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-slate-400"],
+html[data-theme="light"] body [class~="text-slate-500"],
+html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-slate-500"] {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body .project-card-item [class~="text-emerald-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-emerald-200"],
+html[data-theme="light"] body .project-card-item [class~="text-emerald-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-emerald-300"],
+html[data-theme="light"] body .project-card-item [class~="text-emerald-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-emerald-400"] {
+  color: var(--gw-success);
+}
+html[data-theme="light"] body .project-card-item [class~="text-cyan-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-cyan-200"],
+html[data-theme="light"] body .project-card-item [class~="text-cyan-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-cyan-300"],
+html[data-theme="light"] body .project-card-item [class~="text-cyan-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-cyan-400"],
+html[data-theme="light"] body .project-card-item [class~="text-sky-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-sky-300"] {
+  color: var(--gw-info);
+}
+html[data-theme="light"] body .project-card-item [class~="text-amber-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-amber-200"],
+html[data-theme="light"] body .project-card-item [class~="text-amber-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-amber-300"],
+html[data-theme="light"] body .project-card-item [class~="text-amber-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-amber-400"] {
+  color: var(--gw-warning);
+}
+html[data-theme="light"] body .project-card-item [class~="text-slate-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-slate-100"],
+html[data-theme="light"] body .project-card-item [class~="text-slate-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-slate-200"],
+html[data-theme="light"] body .project-card-item [class~="text-slate-300"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-slate-300"],
+html[data-theme="light"] body .project-card-item [class~="text-gray-100"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-gray-100"],
+html[data-theme="light"] body .project-card-item [class~="text-gray-200"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-gray-200"] {
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .project-card-item [class~="text-slate-400"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-slate-400"],
+html[data-theme="light"] body .project-card-item [class~="text-slate-500"],
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [class~="text-slate-500"] {
+  color: var(--gw-text-muted);
+}

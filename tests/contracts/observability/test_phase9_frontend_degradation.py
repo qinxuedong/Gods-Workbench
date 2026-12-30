@@ -1219,7 +1219,12 @@ def test_episode_pipeline_degradation_host_is_outside_render_container():
 
 def test_episode_pipeline_degradation_banner_has_style():
     """降级横幅必须有可见样式，不得依赖 Tailwind 工具类（该页 Tailwind 为 CDN）。"""
-    css = _read(STATIC_JS.parent / "css" / "pages" / "episode-pipeline.css")
+    entry = STATIC_JS.parent / "css" / "pages" / "episode-pipeline.css"
+    raw = _read(entry)
+    parts = [raw]
+    for m in re.finditer(r'@import\s+url\(["\'](\./[^"\']+)["\']\)\s*;', raw):
+        parts.append(_read(entry.parent / m.group(1)))
+    css = "\n".join(parts)
     assert ".episode-degradation" in css
     assert 'data-gw-degradation="not_integrated"' in css
 

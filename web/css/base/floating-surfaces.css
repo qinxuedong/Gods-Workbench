@@ -1,0 +1,673 @@
+/* 响应式顶栏遥测胶囊、浮层、弹窗与提示条组件样式 */
+
+@layer gw-components {
+  .uv-hub-percent {
+        font-family: var(--gw-font-mono);
+        font-size:var(--gw-type-body-sm);
+        font-weight: 700;
+        color: var(--gw-keycap-flare);
+        letter-spacing: 0.5px;
+        text-shadow: 0 0 6px rgba(223, 195, 132, 0.9);
+      }
+
+  /* 拟物仪表指针 (自底部心部生出，顶端白亮) */
+  .uv-needle-pivot {
+        position: absolute;
+        bottom: 0;
+        left: 50%;
+        width: 1.5px;
+        height: 35px;
+        background: linear-gradient(180deg, #ffffff 0%, var(--gw-keycap-flare) 45%, #c9ad6e 100%);
+        box-shadow: 0 0 6px var(--gw-keycap-flare), 0 0 2px var(--gw-keycap-gold);
+        transform-origin: bottom center;
+        z-index: 8;
+        transition: transform 0.25s cubic-bezier(0.34, 1.4, 0.64, 1);
+      }
+
+  /* 5. 参考图 1/2/3 标志性主旋钮 (Rotary Knobs with Arc Light / Ring) */
+  .hw-master-dial-housing {
+        width: 58px;
+        height: 58px;
+        border-radius: 50%;
+        background: #06070a;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow:
+          inset 0 4px 10px rgba(0, 0, 0, 0.98),
+          0 2px 6px rgba(0, 0, 0, 0.7);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+      }
+
+  /* 围绕旋钮的温暖香槟金光环槽 (Light Trough Ring) */
+  .hw-dial-halo-trough {
+        position: absolute;
+        inset: 2.5px;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        border-top-color: var(--gw-keycap-gold);
+        border-left-color: var(--gw-keycap-gold);
+        filter: drop-shadow(0 0 5px rgba(223, 195, 132, 0.8));
+        transform: rotate(45deg);
+      }
+
+  /* 旋钮主体 (Raised 3D Knob Cylinder) */
+  .hw-knob-cylinder {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: radial-gradient(circle, #2d3240 0%, #171a22 65%, var(--gw-surface) 100%);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.35),
+          0 4px 10px rgba(0, 0, 0, 0.95);
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: transform 0.1s ease;
+      }
+
+  /* 旋钮指示刻线/光点 */
+  .hw-knob-indicator-dot {
+        position: absolute;
+        top: 4px;
+        width: 3.5px;
+        height: 3.5px;
+        border-radius: 50%;
+        background: #ffffff;
+        box-shadow: 0 0 6px var(--gw-keycap-flare), 0 0 2px var(--gw-keycap-gold);
+      }
+
+  /* 旋钮中央凹陷核心与Logo (Sunken Core) */
+  .hw-knob-center-inset {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: #0a0c10;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.95);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--gw-keycap-gold);
+        font-size:var(--gw-type-body-sm);
+        font-weight: 700;
+      }
+
+  /* 参考图1 底部微型带弧形灯旋钮 (Mini Knob with Arc Glow: CUT, LEVITATE) */
+  .hw-mini-knob-box {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+  .hw-mini-knob {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: #08090d;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 2px 4px rgba(0,0,0,0.9);
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+      }
+  .hw-mini-knob-arc {
+        position: absolute;
+        inset: 2px;
+        border-radius: 50%;
+        border: 2px solid transparent;
+        border-top-color: var(--gw-keycap-gold);
+        border-right-color: var(--gw-keycap-gold);
+        filter: drop-shadow(0 0 4px rgba(223, 195, 132, 0.8));
+        transform: rotate(30deg);
+      }
+  .hw-mini-knob-inner {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: linear-gradient(180deg, #242834 0%, #12141a 100%);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        box-shadow: 0 2px 4px rgba(0,0,0,0.8);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size:var(--gw-type-body-sm);
+        font-weight: 700;
+        color: var(--gw-keycap-gold);
+      }
+
+  /* 6. 卡片面板与通用拟物嵌槽 (Chassis Panels) */
+  .champagne-card {
+        background: linear-gradient(165deg, var(--card-start) 0%, var(--card-end) 100%);
+        border: 1px solid rgba(223, 195, 132, 0.2);
+        border-top: 1px solid rgba(223, 195, 132, 0.4);
+        border-left: 1px solid rgba(223, 195, 132, 0.28);
+        border-radius: 18px;
+        box-shadow:
+          0 10px 30px rgba(0, 0, 0, 0.85),
+          inset 0 1px 0 rgba(255, 255, 255, 0.09);
+        position: relative;
+        overflow: hidden; /* 保证圆角内洁净平滑 */
+      }
+
+  /* 需求3：面板顶部光效已彻底移除 */
+  /* 内部微凹嵌槽 (Sunken Inset Bay) */
+  .bay-inset {
+        background: #080a0e;
+        border: 1px solid rgba(223, 195, 132, 0.12);
+        box-shadow:
+          inset 0 2px 5px rgba(0, 0, 0, 0.95),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.03),
+          0 1px 0 rgba(255, 255, 255, 0.04);
+      }
+
+  /* 触感按键 */
+  .tactile-keycap {
+        font-weight: var(--gw-weight-medium);
+        line-height: var(--gw-leading-body-md);
+        min-height: 36px;
+        background: linear-gradient(180deg, #1d2029 0%, #12141a 100%);
+        border: 1px solid rgba(223, 195, 132, 0.18);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.14),
+          0 3px 6px rgba(0, 0, 0, 0.65);
+        transition: all 0.12s ease;
+      }
+  .tactile-keycap:hover {
+        background: linear-gradient(180deg, #252a36 0%, #161921 100%);
+        border-color: rgba(223, 195, 132, 0.45);
+        color: #fff;
+        box-shadow: 0 0 10px rgba(223, 195, 132, 0.25);
+      }
+  .tactile-keycap:active {
+        transform: translateY(1px);
+        box-shadow: inset 0 2px 4px rgba(0,0,0,0.85);
+      }
+
+  /* 上下文工作流总线树状分支与四级浮窗 (Tree Bus & L4+ Flyout) */
+  /* 需求2：发光触点降低亮度，颜色严格对齐项目香槟金 (--gold-primary: #dfc384) */
+  .card-connector-pin {
+        position: absolute;
+        left: -3px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--gw-keycap-gold);
+        border: 1px solid #c9ad6e;
+        box-shadow: 0 0 4px 1px rgba(223, 195, 132, 0.45);
+        z-index: 25;
+        pointer-events: none;
+      }
+
+  /* 需求2：卡片右边严格统一对齐 (width: 100%)，高度增加 15% (min-height: 35px, py-2) */
+  .tree-node-card {
+        width: 100%;
+        min-height: 35px;
+        background: linear-gradient(180deg, #131620 0%, #0d0f15 100%);
+        border: 1px solid rgba(223, 195, 132, 0.2);
+        border-radius: 6px;
+        transition: all 0.12s ease;
+        cursor: pointer;
+        position: relative;
+      }
+  .tree-node-card:hover {
+        border-color: rgba(223, 195, 132, 0.55);
+        background: linear-gradient(180deg, #191e2b 0%, #11131c 100%);
+        box-shadow: 0 2px 6px rgba(0,0,0,0.7), 0 0 8px rgba(223,195,132,0.18);
+      }
+  .tree-node-card.active {
+        border-color: rgba(223, 195, 132, 0.7);
+        background: linear-gradient(180deg, #1d2230 0%, #12151f 100%);
+        box-shadow: 0 0 10px rgba(223, 195, 132, 0.3), inset 0 1px 0 rgba(255,255,255,0.18);
+      }
+
+  /* 超过三级菜单向右弹出的专属悬浮面板 */
+  .tree-flyout-panel {
+        position: absolute;
+        left: calc(100% + 8px);
+        top: -16px;
+        width: 236px;
+        background: rgba(12, 14, 19, 0.97);
+        backdrop-filter: blur(16px);
+        border: 1px solid rgba(223, 195, 132, 0.45);
+        border-top-color: rgba(250, 226, 200, 0.8);
+        border-radius: 12px;
+        box-shadow:
+          0 16px 40px rgba(0, 0, 0, 0.95),
+          0 0 24px rgba(223, 195, 132, 0.25),
+          inset 0 1px 0 rgba(255, 255, 255, 0.2);
+        z-index: 60;
+        animation: flyoutFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+  @keyframes flyoutFadeIn {
+        from { opacity: 0; transform: translateX(-6px) scale(0.97); }
+        to { opacity: 1; transform: translateX(0) scale(1); }
+      }
+
+  /* 滚动条 */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: #08090d; }
+  ::-webkit-scrollbar-thumb { background: #1e222d; border-radius: 2px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--gw-keycap-gold); }
+
+  /* 发射按钮 AI 微球：旧锥面动画块已删除，统一由顶部 GW-ORB-01 真源定义（含 hover/active/内芯旋转）。 */
+  /* MODAL & DRAWER HARDWARE DIALOGS (拟物模态窗与侧边抽屉) */
+  .hw-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(5, 6, 9, 0.75);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        z-index: 90;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+  .hw-modal-backdrop.open {
+        opacity: 1;
+        pointer-events: auto;
+      }
+  .hw-modal-dialog {
+        background: linear-gradient(180deg, #171a23 0%, #0d0f14 100%);
+        border: 1px solid rgba(223, 195, 132, 0.35);
+        box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.85), 0 0 20px rgba(223, 195, 132, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+        border-radius: 18px;
+        transform: scale(0.95) translateY(10px);
+        transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+        overflow: hidden;
+      }
+  .hw-modal-backdrop.open .hw-modal-dialog {
+        transform: scale(1) translateY(0);
+      }
+
+  /* Side Drawer (右侧滑出抽屉) */
+  .hw-drawer-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(5, 6, 9, 0.65);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        z-index: 85;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.22s ease;
+      }
+  .hw-drawer-backdrop.open {
+        opacity: 1;
+        pointer-events: auto;
+      }
+  .hw-drawer-panel {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 440px;
+        max-width: 90vw;
+        background: linear-gradient(180deg, #13161f 0%, #0a0c10 100%);
+        border-left: 1px solid rgba(223, 195, 132, 0.3);
+        box-shadow: -15px 0 35px rgba(0, 0, 0, 0.85);
+        z-index: 86;
+        transform: translateX(100%);
+        transition: transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+        display: flex;
+        flex-direction: column;
+      }
+  .hw-drawer-panel.open {
+        transform: translateX(0);
+      }
+
+  /* 核心项目卡片 (Project Hardware Card) */
+  .project-hardware-card {
+        background: linear-gradient(180deg, #131620 0%, #0c0e14 100%);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 12px rgba(0, 0, 0, 0.6);
+        border-radius: 12px;
+        position: relative;
+        transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+        user-select: none;
+      }
+  .project-hardware-card:hover {
+        border-color: rgba(223, 195, 132, 0.35);
+        background: linear-gradient(180deg, #181c28 0%, #0f121a 100%);
+        transform: translateY(-1px);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.8), 0 0 12px rgba(223, 195, 132, 0.12);
+      }
+  .project-hardware-card.active, .project-hardware-card.selected {
+        border-color: rgba(223, 195, 132, 0.8);
+        background: linear-gradient(180deg, #1f2536 0%, #121520 100%);
+        box-shadow: 0 0 14px rgba(223, 195, 132, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.25), inset 0 0 0 1px rgba(223, 195, 132, 0.4);
+      }
+  .project-hardware-card.active::before, .project-hardware-card.selected::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 10px;
+        bottom: 10px;
+        width: 3px;
+        background: linear-gradient(180deg, var(--gw-keycap-flare) 0%, var(--gw-keycap-gold) 100%);
+        border-radius: 0 3px 3px 0;
+        box-shadow: 0 0 8px var(--gw-keycap-gold);
+      }
+
+  /* 拟物用户头像键帽 (Skeuomorphic User Avatar Keycap) */
+  .hw-avatar-keycap { position:relative; flex-shrink:0; }
+  .hw-avatar-keycap-inner { overflow:hidden; position:relative; }
+
+  /*
+  状态灯默认中性：data-gw-identity 缺省 / "unverified" 一律不显示绿色，
+   只有硬件遥测按真实 /api/asset-auth/status 判定为已认证时才点亮绿色。
+  */
+  .hw-avatar-keycap-status {
+        position: absolute;
+        bottom: -1px;
+        right: -1px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #f59e0b;
+        border: 1.5px solid #08090d;
+        box-shadow: 0 0 6px #f59e0b;
+        animation: hw-avatar-status-pulse 1.6s ease-in-out infinite;
+      }
+  [data-gw-identity="authenticated"] > .hw-avatar-keycap-status {
+        background: #10b981;
+        box-shadow: 0 0 6px #10b981;
+        animation: none;
+      }
+  [data-gw-identity="unavailable"] > .hw-avatar-keycap-status {
+        background: #f43f5e;
+        box-shadow: 0 0 6px #f43f5e;
+        animation: none;
+      }
+  @keyframes hw-avatar-status-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+
+  /*
+  GW-TOPBAR-T94 / : 响应式顶栏布局；必达控件保持在自身行内，不以固定宽度制造横向溢出。
+   三处约束配套才成立：
+   1) `.topbar-master-deck > .flex { min-width:max-content }` 会让上层机架无法收缩，右侧内容
+   被顶出顶栏（header 裁切，且不产生横向滚动条）；须以更高特异度放开。
+   2) 右端组若绝对定位贴右，中央状态位会滑到「播控 / 时钟 / 排期」下方形成同位置叠层；
+   故改为行内右对齐，既不压住中央状态位，也不再脱离文档流。
+   3) 中央状态位默认 `shrink-0` 且文案不换行，宽度不足时会把右端组挤出顶栏；
+   须允许收缩并省略，让「播控 / 时钟 / 排期」优先完整可见。
+  */
+  .topbar-master-deck > .master-deck-upper.flex {
+    min-width: 0;
+  }
+  .topbar-master-deck .master-deck-upper {
+    position: relative;
+    min-width: 0;
+  }
+  .topbar-master-deck .master-deck-upper-right {
+    position: static;
+    top: auto;
+    right: auto;
+    transform: none;
+    z-index: auto;
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  .topbar-master-deck .master-deck-upper-right #masterDeckDate {
+    position: static;
+    top: auto;
+    right: auto;
+    transform: none;
+    z-index: auto;
+  }
+
+  /* 中央状态位让位：可收缩、可省略；内层按键（翻页箭头）不被压缩。 */
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) {
+    min-width: 0;
+    flex: 0 1 auto;
+    overflow: hidden;
+  }
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) > div,
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) > div > div {
+    min-width: 0;
+  }
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) > div {
+    overflow: hidden;
+  }
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* 精准隔离状态视口与跑马灯 runner，避免上方 span ellipsis 规则抬升 inline-block 基线或截断跑马灯。 */
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) span[data-gw-topbar-status] {
+    display: inline-flex;
+    align-items: center;
+    height: 100%;
+    overflow: hidden;
+    text-overflow: clip;
+  }
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) span[data-gw-topbar-runner] {
+    display: inline-block;
+    overflow: visible;
+    text-overflow: clip;
+    vertical-align: middle;
+  }
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) button {
+    flex: 0 0 auto;
+  }
+  @media (max-width: 1600px) {
+    /* 1451–1600px 之间 RAM 表体积最大且非必需；先收起它，保留播控/时钟/排期完整可见。 */
+    .topbar-master-deck .master-deck-upper-right > div:nth-of-type(1) {
+      display: none;
+    }
+  }
+  .topbar-master-deck .recessed-deck-slot {
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .topbar-master-deck .recessed-deck-slot > #navPillsGroup,
+  .topbar-master-deck .recessed-deck-slot > div:first-child {
+    min-width: 0;
+    max-width: calc(100% - 430px);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .topbar-master-deck .recessed-deck-slot > #navPillsGroup::-webkit-scrollbar,
+  .topbar-master-deck .recessed-deck-slot > div:first-child::-webkit-scrollbar {
+    display: none;
+  }
+  .topbar-master-deck .recessed-deck-slot > .gw-shell-right,
+  .topbar-master-deck .recessed-deck-slot > div:last-child {
+    position: absolute;
+    top: 50%;
+    right: 10px;
+    transform: translateY(-50%);
+    z-index: 61;
+    display: flex;
+    align-items: center;
+    width: auto;
+    min-width: 0;
+    max-width: calc(100% - 920px);
+    height: 44px;
+    overflow: visible;
+    visibility: visible;
+    opacity: 1;
+  }
+  .topbar-master-deck .recessed-deck-slot > .gw-shell-right #topbarUnifiedTrashBtn,
+  .topbar-master-deck .recessed-deck-slot > div:last-child > #topbarUnifiedTrashBtn,
+  .topbar-master-deck .recessed-deck-slot > .gw-shell-right #topbarThemeToggleBtn,
+  .topbar-master-deck .recessed-deck-slot > div:last-child > #topbarThemeToggleBtn {
+    position: static;
+    display: flex;
+    width: auto;
+    height: auto;
+    min-width: 36px;
+    min-height: 36px;
+    transform: none;
+    z-index: auto;
+  }
+  @media (max-width: 1700px) {
+    /* 低宽度时仅收起非必要的 FLUX/VRAM 推子，保留导航、主题切换、回收站和身份键帽。 */
+    .topbar-master-deck .recessed-deck-slot > .gw-shell-right .gw-shell-fader,
+    .topbar-master-deck .recessed-deck-slot > div:last-child .gw-shell-fader {
+      display: none;
+    }
+    .topbar-master-deck .recessed-deck-slot > .gw-shell-right,
+    .topbar-master-deck .recessed-deck-slot > div:last-child {
+      max-width: calc(100% - 920px);
+    }
+  }
+  @media (max-width: 1450px) {
+    /* 无语义 class 的旧版页面把 RAM 表放在上层最右组；收起该装饰组，确保日期完整可见。 */
+    .topbar-master-deck > div:nth-child(4) > div:last-child > div:first-child {
+      display: none;
+    }
+  }
+  @media (max-width: 1450px) {
+    /* 上层 RAM/功率表属于非关键装饰区，窄屏让位给日期入口。 */
+    .topbar-master-deck .master-deck-upper-right > div:nth-of-type(1),
+    .topbar-master-deck .master-deck-upper-right > div:nth-of-type(2) {
+      display: none;
+    }
+  }
+
+  /* 固定顶栏中央系统提示胶囊 */
+  /* 顶栏工作流执行器硬件状态胶囊 */
+  .telemetry-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #08090d;
+    color: var(--gw-keycap-gold);
+    padding: 3px 9px;
+    border-radius: 4px;
+    border: 1px solid #1e2230;
+    font-family: var(--font-mono, monospace);
+    font-size:var(--gw-type-body-sm);
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    transition: all 0.2s ease;
+    user-select: none;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .telemetry-pill:hover {
+    border-color: rgba(223, 195, 132, 0.6);
+    background: #10121a;
+  }
+  .telemetry-pill b {
+    font-weight: 700;
+  }
+  .led-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .led-dot.led-emerald {
+    background: #10b981;
+    box-shadow: 0 0 6px #10b981;
+  }
+  .led-dot.led-amber {
+    background: #f59e0b;
+    box-shadow: 0 0 6px #f59e0b;
+  }
+  .led-dot.led-cyan {
+    background: #06b6d4;
+    box-shadow: 0 0 6px #06b6d4;
+  }
+  .led-dot.led-gray {
+    background: #64748b;
+    box-shadow: none;
+  }
+
+  /* 字号上调后的可达性：顶栏横向滚动，不把右端控件裁掉。 */
+  .topbar-master-deck { overflow-x:auto; overflow-y:hidden; }
+  .topbar-master-deck > .flex { min-width:max-content; }
+  .topbar-master-deck .recessed-deck-slot { min-width:max-content; }
+  @media(max-width:900px) {
+   body.gw-shell { padding-inline:8px; }
+   .topbar-master-deck { flex-shrink:0; }
+   .topbar-master-deck > .flex { gap:16px; }
+  }
+
+  /* 窄屏顶栏槽位约束在视口宽度内，确保主题切换、回收站、头像三枚按钮初始即可见无裁切，导航胶囊在左区独立横向滚动。 */
+  @media (max-width: 1200px) {
+    .topbar-master-deck .recessed-deck-slot {
+      min-width: 0;
+      width: 100%;
+      max-width: 100%;
+      overflow: hidden;
+    }
+    .topbar-master-deck .recessed-deck-slot > #navPillsGroup,
+    .topbar-master-deck .recessed-deck-slot > div:first-child,
+    html body.gw-settings-page .topbar-master-deck .recessed-deck-slot > #navPillsGroup {
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: calc(100% - 140px);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .topbar-master-deck .recessed-deck-slot > .gw-shell-right,
+    .topbar-master-deck .recessed-deck-slot > div:last-child,
+    html body.gw-settings-page .topbar-master-deck .recessed-deck-slot > .gw-shell-right {
+      flex: 0 0 auto;
+      max-width: 132px;
+      margin-left: auto;
+      gap: 6px;
+    }
+  }
+
+  /* 工作流画布工具栏保持单行紧凑与内部横向滚动，任务面板与 CF 开关成组防拆行，避免高度膨胀或越出工具栏可视盒。 */
+  .gw-workflow-task-cf-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  html body[data-gw-page="workflow"] .workflow-workbench .canvas-toolbar {
+    height: auto;
+    min-height: 42px;
+    padding: 4px 6px;
+    gap: 6px;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+  }
+  html body[data-gw-page="workflow"] .workflow-workbench .canvas-toolbar > div:first-child {
+    flex: 0 0 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+  html body[data-gw-page="workflow"] .workflow-workbench .canvas-toolbar .wire-legend {
+    gap: 6px;
+  }
+  html body[data-gw-page="workflow"] .workflow-workbench .canvas-toolbar > div:last-child {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    margin-left: auto;
+    gap: 4px;
+  }
+
+  /* 闭合浮窗不进入键盘序列；窗口内部长表单独立滚动。 */
+  .hw-modal-backdrop:not(.open), .hw-drawer-backdrop:not(.open), .hw-drawer-panel:not(.open) { visibility:hidden; }
+  .hw-modal-dialog { max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; }
+  .hw-drawer-panel { overflow:auto; }
+  :is(.gw-shell,.gw-signal) :is([role="alert"], .directory-error, .error-message) { min-width:0; overflow-wrap:anywhere; white-space:normal; }
+}

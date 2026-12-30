@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 // QIN-602：主渲染分发统一收口后，LUT 分派源码正则改为等价行为断言。
 import {createAssetViewHost} from './qin-602-asset-view-harness.mjs';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 import {
     composeLutPreview,
@@ -12,7 +13,7 @@ import {
     parseCubeLut,
 } from '../../web/js/modules/asset-manager/lut-preview.js';
 
-const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
+const read = relative => readCssAggregate(new URL(`../../${relative}`, import.meta.url));
 const cube = name => read(`web/vendor/luts/${name}`);
 const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/media-canvas.js', '../../web/js/modules/asset-manager/lut.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = read('web/css/pages/asset-manager.css');

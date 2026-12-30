@@ -9,13 +9,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn, spawnSync } from 'node:child_process';
+import {readCssAggregate} from './css-aggregate.mjs';
 import {
   readEpisodePipelineBundle,
   readProductionControllerBundle,
 } from './production-bundle-harness.mjs';
 
 const ROOT = process.cwd();
-const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const read = rel => readCssAggregate(ROOT, rel);
 
 function extractFunctionSource(source, fnName) {
   const sigRe = new RegExp(`(?:async\\s+)?function\\s+${fnName}\\s*\\(`);

@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -609,7 +610,7 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
       'web/embeds/episode-pipeline.html',
     ];
     for (const rel of pages) {
-      const html = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+      const html = readCssAggregate(REPO_ROOT, rel);
       assert.match(html, /gw-text-surface\.css/, `${rel} 必须引入 gw-text-surface.css`);
       assert.match(html, /gw-text-surface\.js/, `${rel} 必须引入 gw-text-surface.js`);
     }

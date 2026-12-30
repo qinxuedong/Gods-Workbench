@@ -6,9 +6,10 @@ import test from 'node:test';
 // 树节点点击那条断言未获改写授权，本轮按独立复审意见恢复为 master 原文；实现改用统一域网关
 // gwCall('inbox','openAssetInbox') 派发副作用，字面量与原文一致，因此无需任何范围追认。
 import {createAssetViewHost} from './qin-602-asset-view-harness.mjs';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/inbox.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const styles = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 function functionSource(name){
     const marker = `function ${name}(`;

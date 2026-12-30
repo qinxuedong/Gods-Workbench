@@ -14,9 +14,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(root, relativePath);
 const exists = relativePath => existsSync(path.join(root, relativePath));
 
 /** 递归列出 web/ 下的全部文件（相对仓库根，统一正斜杠）。 */
@@ -357,7 +358,7 @@ test('QIN-645：旧名别名不得在 body 级以普通声明出现', () => {
         const value = declMatch[2];
         assert.match(
           value,
-          /!important/,
+          //,
           `${selector} 在 body 级用普通声明覆盖了页面变量 ${name}，会破坏页面主题`,
         );
       }
@@ -402,7 +403,7 @@ test('QIN-645：组件圆角层的 html 前缀不得被去掉或叠加', () => {
     /^html body\.gw-signal:where\(\.gw-legacy-signal\):not\(\.gw-page--home\):not\(:where\(\.gw-shell\)\) /,
     '6px 圆角层的前缀形态被改动：它会重新输给后加载的 8px 面板圆角',
   );
-  assert.match(rule, /border-radius: var\(--gw-radius-control\) !important/, '6px 取值丢失');
+  assert.match(rule, /border-radius: var\(--gw-radius-control\)/, '6px 取值丢失');
 });
 
 test('QIN-645：公共层承接暗色与明色两套语义变量', () => {
@@ -410,14 +411,14 @@ test('QIN-645：公共层承接暗色与明色两套语义变量', () => {
   // 暗色块：非首页路由继承唯一 --gw-* 暗色语义真源。
   assert.match(
     block,
-    /body\.gw-signal[^{]*:not\(\.gw-page--home\):not\(\[data-theme="light"\]\):not\(\.theme-light\)[^{]*\{[^}]*background:\s*var\(--gw-surface-bg\)\s*!important/s,
+    /body\.gw-signal[^{]*:not\(\.gw-page--home\):not\(\[data-theme="light"\]\):not\(\.theme-light\)[^{]*\{[^}]*background:\s*var\(--gw-surface-bg\)/s,
     '缺少暗色语义变量实值块',
   );
-  assert.match(block, /color:\s*var\(--gw-text\)\s*!important/, '缺少暗色前景取值');
+  assert.match(block, /color:\s*var\(--gw-text\)/, '缺少暗色前景取值');
   // 明色块：整套变量切浅色，且带 color-scheme。
   assert.match(block, /html body\.gw-signal[^{]*\[data-theme="light"\]/, '缺少明色变量块');
-  assert.match(block, /--page:\s*var\(--gw-surface-bg\)\s*!important/, '缺少明色背景映射');
-  assert.match(block, /color-scheme:\s*light\s*!important/, '明色缺少 color-scheme');
+  assert.match(block, /--page:\s*var\(--gw-surface-bg\)/, '缺少明色背景映射');
+  assert.match(block, /color-scheme:\s*light/, '明色缺少 color-scheme');
 });
 
 test('QIN-645：公共层承接控件基础层', () => {

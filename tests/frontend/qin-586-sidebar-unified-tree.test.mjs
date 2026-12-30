@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const html = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
 const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const tokens = readFileSync(new URL('../../web/css/base/hardware-tokens.css', import.meta.url), 'utf8');
-const designSystem = readFileSync(new URL('../../web/css/base/hardware-design-system.css', import.meta.url), 'utf8');
+const designSystem = readCssAggregate(new URL('../../web/css/base/hardware-design-system.css', import.meta.url));
 
 test('AC1: 结构统一为一棵资源库树，去掉「资源入口」与「挂载文件夹」分段', () => {
   // 1. 顶部总览卡与新建资源库按钮

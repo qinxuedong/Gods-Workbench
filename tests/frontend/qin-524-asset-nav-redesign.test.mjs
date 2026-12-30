@@ -11,12 +11,10 @@
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/legacy-pages.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const CSS = readFileSync(
-    new URL('../../web/css/pages/asset-manager.css', import.meta.url),
-    'utf8'
-);
+const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 const NODE_FILES = readFileSync(
     new URL('./node-files.txt', import.meta.url),
     'utf8'

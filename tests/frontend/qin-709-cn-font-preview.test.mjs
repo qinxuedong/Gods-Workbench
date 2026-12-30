@@ -10,9 +10,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const FONTS = readFileSync(new URL('../../web/js/modules/asset-manager/fonts.js', import.meta.url), 'utf8');
-const CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 const CATALOG = readFileSync(new URL('../../gw/fonts/indexes/cn-fonts.json', import.meta.url), 'utf8');
 

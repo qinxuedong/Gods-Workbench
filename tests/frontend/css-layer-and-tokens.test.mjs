@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '../..');
 
-const readRepo = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+const readRepo = (rel) => readCssAggregate(REPO_ROOT, rel);
 
 function walkFiles(dirRel, exts, skipVendor = true) {
   const results = [];

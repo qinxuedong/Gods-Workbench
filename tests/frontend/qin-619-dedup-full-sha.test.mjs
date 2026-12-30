@@ -32,6 +32,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 import {
     createAssetViewHost,
@@ -681,8 +682,8 @@ test('QIN-619 必改5：running 态关闭抽屉后重开必须自动恢复轮询
 test('QIN-619 QA-AC15：治理分组与查重状态条必须绑定双主题令牌，严禁回落未定义的 --vault-raised 黑底', () => {
     const cssPath = path.join(ROOT, 'web/css/pages/asset-manager.css');
     const vaultPath = path.join(ROOT, 'web/css/pages/asset-vault.css');
-    const cssText = fs.readFileSync(cssPath, 'utf-8');
-    const vaultText = fs.readFileSync(vaultPath, 'utf-8');
+    const cssText = readCssAggregate(cssPath);
+    const vaultText = readCssAggregate(vaultPath);
 
     assert.match(vaultText, /--vault-surface:\s*var\(--gw-surface-panel\)/);
     assert.match(vaultText, /--vault-card:\s*var\(--gw-surface-card\)/);

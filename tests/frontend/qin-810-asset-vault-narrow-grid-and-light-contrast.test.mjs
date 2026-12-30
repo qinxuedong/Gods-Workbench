@@ -4,16 +4,17 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, spawn } from 'node:child_process';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+const readRepo = (rel) => readCssAggregate(ROOT, rel);
 const TEST_FILE_REL = 'tests/frontend/qin-810-asset-vault-narrow-grid-and-light-contrast.test.mjs';
 
 test('QIN-810 静态门禁: 窄屏单列规则覆盖三子页且优先级与源码顺序胜出，亮色元数据使用语义 Token', () => {
   const vaultCss = readRepo('web/css/pages/asset-vault.css');
 
   // 1) 保留宽屏三列规则（QIN-574 / QIN-580 零回归）
-  const widePattern = /html\.vault-shell-embedded body\.gw-signal\.gw-page--asset-manager #assetManagerRoot:is\(\.asset-manager-root-page-prompts,\.asset-manager-root-page-lut,\.asset-manager-root-page-canvas-assets,\.asset-manager-root-page-workflows\)\s*\{[^}]*grid-template-columns:\s*0\s+minmax\(0,1fr\)\s+minmax\(280px,320px\)\s*!important;/;
+  const widePattern = /html\.vault-shell-embedded body\.gw-signal\.gw-page--asset-manager #assetManagerRoot:is\(\.asset-manager-root-page-prompts,\.asset-manager-root-page-lut,\.asset-manager-root-page-canvas-assets,\.asset-manager-root-page-workflows\)\s*\{[^}]*grid-template-columns:\s*0\s+minmax\(0,1fr\)\s+minmax\(280px,320px\);/;
   const wideMatch = vaultCss.match(widePattern);
   assert.ok(wideMatch, '必须保留宽屏四子页零宽首列规则（QIN-574/QIN-580 零回归）');
 
@@ -25,17 +26,17 @@ test('QIN-810 静态门禁: 窄屏单列规则覆盖三子页且优先级与源�
   const mediaBlock = vaultCss.slice(mediaStart, mediaEnd);
   assert.match(
     mediaBlock,
-    /#assetManagerRoot:is\(\.asset-manager-root-page-canvas-assets,\.asset-manager-root-page-prompts,\.asset-manager-root-page-workflows\)\s*\{[^}]*grid-template-columns:\s*minmax\(0,1fr\)\s*!important;[^}]*grid-template-rows:\s*auto\s+auto\s+minmax\(360px,1fr\)\s+auto\s*!important;/,
+    /#assetManagerRoot:is\(\.asset-manager-root-page-canvas-assets,\.asset-manager-root-page-prompts,\.asset-manager-root-page-workflows\)\s*\{[^}]*grid-template-columns:\s*minmax\(0,1fr\);[^}]*grid-template-rows:\s*auto\s+auto\s+minmax\(360px,1fr\)\s+auto;/,
     '窄屏媒体查询必须为 canvas-assets/prompts/workflows 显式声明单列 minmax(0,1fr) 与 4 行轨道',
   );
   assert.match(
     mediaBlock,
-    /#assetManagerRoot:is\(\.asset-manager-root-page-canvas-assets,\.asset-manager-root-page-prompts,\.asset-manager-root-page-workflows\)\s*>\s*\.asset-panel\.asset-content\s*\{[^}]*grid-column:\s*1\s*!important;[^}]*grid-row:\s*3\s*!important;/,
+    /#assetManagerRoot:is\(\.asset-manager-root-page-canvas-assets,\.asset-manager-root-page-prompts,\.asset-manager-root-page-workflows\)\s*>\s*\.asset-panel\.asset-content\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*3;/,
     '三子页内容面板在窄屏下必须显式落入第 1 列第 3 行',
   );
   assert.match(
     mediaBlock,
-    /#assetManagerRoot:is\(\.asset-manager-root-page-canvas-assets,\.asset-manager-root-page-prompts,\.asset-manager-root-page-workflows\)\s*>\s*\.asset-panel\.asset-detail\s*\{[^}]*grid-column:\s*1\s*!important;[^}]*grid-row:\s*4\s*!important;/,
+    /#assetManagerRoot:is\(\.asset-manager-root-page-canvas-assets,\.asset-manager-root-page-prompts,\.asset-manager-root-page-workflows\)\s*>\s*\.asset-panel\.asset-detail\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*4;/,
     '三子页详情面板在窄屏下必须显式落入第 1 列第 4 行',
   );
 
@@ -59,12 +60,12 @@ test('QIN-810 静态门禁: 窄屏单列规则覆盖三子页且优先级与源�
   // 4) AC3 静态基线：library 既有宽屏/窄屏规则保持不变，与本票三子页选择器正交
   assert.match(
     vaultCss,
-    /#assetManagerRoot\.asset-manager-root-library\s*\{[^}]*grid-template-columns:\s*0\s+minmax\(0,1fr\)\s+var\(--registry-detail-width,340px\)\s*!important;/,
+    /#assetManagerRoot\.asset-manager-root-library\s*\{[^}]*grid-template-columns:\s*0\s+minmax\(0,1fr\)\s+var\(--registry-detail-width,340px\);/,
     'library 宽屏零宽首列三列基线规则必须保持不变',
   );
   assert.match(
     mediaBlock,
-    /#assetManagerRoot\.asset-manager-root-library\s*\{[^}]*grid-template-columns:\s*minmax\(0,1fr\)\s*!important;/,
+    /#assetManagerRoot\.asset-manager-root-library\s*\{[^}]*grid-template-columns:\s*minmax\(0,1fr\);/,
     'library 窄屏单列基线规则必须保持不变',
   );
 });

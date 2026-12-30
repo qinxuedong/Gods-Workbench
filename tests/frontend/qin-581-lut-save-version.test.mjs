@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
-const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
+const read = relative => readCssAggregate(new URL(`../../${relative}`, import.meta.url));
 const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/lut.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = read('web/css/pages/asset-manager.css');
 const routes = read('gw/api/routes_asset_registry.py');

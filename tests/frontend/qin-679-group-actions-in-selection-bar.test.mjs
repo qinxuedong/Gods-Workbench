@@ -11,12 +11,10 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const src = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const css = readFileSync(
-    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/css/pages/asset-manager.css'),
-    'utf8',
-);
+const css = readCssAggregate('web/css/pages/asset-manager.css');
 
 function sliceBetween(startMarker, endMarker) {
     const start = src.indexOf(startMarker);

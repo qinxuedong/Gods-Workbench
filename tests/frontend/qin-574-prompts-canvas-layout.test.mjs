@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
-const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
+const vaultCss = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
 const managerJs = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
 
 test('AC1: vault 嵌入态提示词与画布资产视图首列收为零宽，消除 240px 空白列', () => {
@@ -11,7 +12,7 @@ test('AC1: vault 嵌入态提示词与画布资产视图首列收为零宽，消
   // 【QIN-580】LUT 库同为首列无内容的子页面，一并纳入这份清单。
   assert.match(
     vaultCss,
-    /html\.vault-shell-embedded body\.gw-signal\.gw-page--asset-manager #assetManagerRoot:is\(\.asset-manager-root-page-prompts,\.asset-manager-root-page-lut,\.asset-manager-root-page-canvas-assets,\.asset-manager-root-page-workflows\)\s*\{\s*\/\* 【QIN-574】[^]*?\*\/\s*grid-template-columns:\s*0\s+minmax\(0,1fr\)\s+minmax\(280px,320px\)\s*!important;/
+    /html\.vault-shell-embedded body\.gw-signal\.gw-page--asset-manager #assetManagerRoot:is\(\.asset-manager-root-page-prompts,\.asset-manager-root-page-lut,\.asset-manager-root-page-canvas-assets,\.asset-manager-root-page-workflows\)\s*\{\s*\/\*[^]*?\*\/\s*grid-template-columns:\s*0\s+minmax\(0,1fr\)\s+minmax\(280px,320px\);/
   );
   // 三列兜底选择器必须排除 prompts、LUT、canvas-assets 与 workflows
   assert.match(
@@ -21,7 +22,7 @@ test('AC1: vault 嵌入态提示词与画布资产视图首列收为零宽，消
   // 详情抽屉收起时轨道同步收到 44px，不留 280px 空列
   assert.match(
     vaultCss,
-    /#assetManagerRoot\.asset-manager-root-page-lut\.registry-detail-collapsed\s*\{\s*\/\* 【QIN-580】[^]*?\*\/\s*grid-template-columns:\s*0\s+minmax\(0,1fr\)\s+44px\s*!important;/
+    /#assetManagerRoot\.asset-manager-root-page-lut\.registry-detail-collapsed\s*\{\s*\/\*[^]*?\*\/\s*grid-template-columns:\s*0\s+minmax\(0,1fr\)\s+44px;/
   );
 });
 

@@ -32,10 +32,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {createContext, runInContext} from 'node:vm';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
-const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
+const read = rel => readCssAggregate(ROOT, rel);
 
 const PAGES = ['assets', 'index', 'projects', 'production',
     'workflow', 'collab', 'agents', 'settings', 'storyboard'];
@@ -107,7 +108,7 @@ test('AC4 中条最短宽度常量=实测 257.578125px 向上取整，CSS 以该
     const css = read('web/css/base/hardware-design-system.css');
     assert.match(css, /--gw-topbar-min-width\s*,\s*258px/, 'CSS 必须使用 258px 下限');
     assert.match(css, /\.gw-topbar-msg-slot[\s\S]{0,200}?min-width:\s*0/, '中条外层须可收缩以免溢出');
-    assert.match(css, /@media \(max-width: 1320px\)[\s\S]{0,900}?\.gw-topbar-msg-bar\.is-narrow[\s\S]{0,240}?min-width:\s*0\s*!important/,
+    assert.match(css, /@media \(max-width: 1320px\)[\s\S]{0,900}?\.gw-topbar-msg-bar\.is-narrow[\s\S]{0,240}?min-width:\s*0/,
         '窄屏空隙不足最短宽时须退让到实测空隙内，不得溢出 header');
     assert.match(shell, /bar\.classList\.toggle\('is-narrow',\s*!wide\)/,
         '运行时须按实测空隙切换窄屏退让态');
@@ -124,7 +125,7 @@ test('AC5 状态节点保底可视宽：页名先收缩/收起，slot 不被 fle
     assert.match(shell, /bar\.classList\.add\('is-compact'\)/, '须切换到 compact 态保住文案视口');
     assert.match(shell, /slot\.style\.width\s*=\s*`\$\{available\}px`/,
         'slot 必须显式定宽，避免 flex 收缩后 bar 溢出到相邻簇');
-    assert.match(css, /\[data-gw-topbar-title\][\s\S]{0,200}?flex:\s*0 1 auto\s*!important/,
+    assert.match(css, /\[data-gw-topbar-title\][\s\S]{0,200}?flex:\s*0 1 auto/,
         '页名须允许收缩，禁止把状态文本挤成 0 宽');
     assert.match(css, /\.gw-topbar-msg-bar\.is-compact\s*\[data-gw-topbar-title\][\s\S]{0,160}?display:\s*none/,
         'compact 态须收起页名与分隔线');

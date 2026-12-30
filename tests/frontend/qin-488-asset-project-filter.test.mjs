@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createContext, runInContext} from 'node:vm';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const js = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const css = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const css = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 const extractFn = (name) => {
     let needle = 'async function ' + name;

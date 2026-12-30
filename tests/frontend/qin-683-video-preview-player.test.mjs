@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createAssetViewHost, wait } from './qin-602-asset-view-harness.mjs';
+import {readCssAggregate} from './css-aggregate.mjs';
 
-const ASSET_MANAGER_CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const ASSET_MANAGER_CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 function dispatchBubbling(document,target,event){
     event.target=target;
@@ -164,7 +165,7 @@ test('QIN-683：参考画布点击选中后播放器跟随，Space 不抢图库�
         assert.match(ASSET_MANAGER_CSS,/\.asset-detail-media-node\.is-video\s*\{[^}]*box-sizing:\s*border-box/s,'视频框 CSS 尺寸与 16:9 布局尺寸一致');
         assert.match(ASSET_MANAGER_CSS,/\.asset-detail-media-node\s+\.asset-detail-media-node-content\s*\{[^}]*object-fit:\s*contain/s,'视频通过 contain 适配外框');
         assert.match(ASSET_MANAGER_CSS,/\.asset-detail-media-node\.is-video\s+\.asset-detail-video-player-window\s*\{[^}]*pointer-events:\s*auto/s,'未选中视频画面也能接收点选与拖拽');
-        assert.match(ASSET_MANAGER_CSS,/\.asset-detail-media-node\.is-video-player-expanded\.is-selected\s+\.asset-detail-video-player-window[\s\S]*?border-color:\s*#dfc384/i,'选中播放器的画面框沿用金色高亮');
+        assert.match(ASSET_MANAGER_CSS,/\.asset-detail-media-node\.is-video-player-expanded\.is-selected\s+\.asset-detail-video-player-window[\s\S]*?border-color:\s*var\(--gw-keycap-gold\)/i,'选中播放器的画面框沿用金色高亮');
         assert.equal(doc.querySelector(`[data-detail-video-transcript-toggle="${first.id}"]`)?.hasAttribute('disabled'),true,'无转写时不开放空台词面板');
         assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-action="jump-in"]`),null,'移除独立入点跳转按钮');
         assert.equal(doc.querySelector(`[data-detail-media-canvas-node="${first.id}"] [data-detail-video-action="jump-out"]`),null,'移除独立出点跳转按钮');

@@ -6,8 +6,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
-const css = readFileSync(new URL('../../web/css/base/hardware-design-system.css', import.meta.url), 'utf8');
+const css = readCssAggregate(new URL('../../web/css/base/hardware-design-system.css', import.meta.url));
 const readPage = (name) => readFileSync(new URL(`../../web/pages/${name}`, import.meta.url), 'utf8');
 
 const LEGACY_PAGES = ['assets.html', 'workflow.html'];

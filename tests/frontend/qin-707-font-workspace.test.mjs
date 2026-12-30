@@ -11,6 +11,7 @@
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const FONTS = readFileSync(
     new URL('../../web/js/modules/asset-manager/fonts.js', import.meta.url),
@@ -20,10 +21,7 @@ const MAIN = readFileSync(
     new URL('../../web/js/modules/asset-manager.js', import.meta.url),
     'utf8'
 );
-const CSS = readFileSync(
-    new URL('../../web/css/pages/asset-manager.css', import.meta.url),
-    'utf8'
-);
+const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 const SHARD_URL = new URL('../hygiene/fixtures/admissions/issue-941.json', import.meta.url);
 

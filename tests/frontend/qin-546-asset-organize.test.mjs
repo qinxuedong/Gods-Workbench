@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const styles = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 const manifest = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 
 function functionSource(name){

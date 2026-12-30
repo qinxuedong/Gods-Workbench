@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const root = new URL('../../', import.meta.url);
-const read = path => readFileSync(new URL(path, root), 'utf8');
+const read = path => readCssAggregate(new URL(path, root));
 const wfNormalize = read('web/js/modules/workflow/workflow-normalize.js');
 const wfComfyBridge = read('web/js/modules/workflow/workflow-comfy-bridge.js');
 const wfRunner = read('web/js/modules/workflow/workflow-runner.js');

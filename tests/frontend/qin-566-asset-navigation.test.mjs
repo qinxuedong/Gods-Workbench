@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const html = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
 const manager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
-const managerCss = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const vaultCss = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
+const managerCss = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 test('AC1: 外壳恢复旧版左栏（资产总览标题卡 + 页头加号 + 黑金卡片树）', () => {
   assert.match(html, /id="assetVaultSidebar"/);

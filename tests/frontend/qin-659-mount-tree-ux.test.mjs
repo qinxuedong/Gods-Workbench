@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const readText = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const readText = rel => readCssAggregate(ROOT, rel);
 
 const workspaceCss = readText('web/css/base/workspace-pages.css');
 const managerCss = readText('web/css/pages/asset-manager.css');
@@ -248,7 +249,7 @@ test('AC1: 挂载目录树样式去除常态亮框并建立三层黑金视觉权
   assert.match(workspaceCss, /\.asset-shell-nav-count[\s\S]*?font-size:\s*var\(--gw-type-label-md\) !important;[\s\S]*?font-family:\s*var\(--gw-font-mono\) !important;[\s\S]*?color:\s*#64748b !important;/);
 
   // 独立页 asset-manager.css 同步对齐三层视觉
-  assert.match(managerCss, /\.asset-tree-icon\s*\{[^}]*width:14px;[^}]*color:#94a3b8;/);
+  assert.match(managerCss, /\.asset-tree-icon\s*\{[^}]*width:14px;[^}]*color:var\(--gw-text-muted\);/);
   assert.match(managerCss, /\.asset-tree-name\s*\{[^}]*font-size:var\(--gw-type-label-lg\);[^}]*font-weight:400;[^}]*color:#e2e8f0;/);
   assert.match(managerCss, /\.asset-tree-count\s*\{[^}]*color:#64748b;[^}]*font-size:var\(--gw-type-label-md\);/);
   assert.match(managerCss, /\.asset-tree-node\.is-selected\s*>\s*\.asset-tree-row\s*\{[^}]*background:rgba\(223,195,132,\.12\);[^}]*border-color:rgba\(223,195,132,\.45\);/);

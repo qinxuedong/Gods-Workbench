@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {readCssAggregate} from './css-aggregate.mjs';
 // UI 治理门禁：按钮契约、虹彩微球真源、左侧总线结构、表面 token。
 // 与排版门禁 (typography-governance.test.mjs) 并存，互不覆盖。
 const root=path.resolve(import.meta.dirname,'../..');
-const read=p=>readFileSync(path.join(root,p),'utf8');
+const read=p=>readCssAggregate(root, p);
 const walk=p=>readdirSync(p,{withFileTypes:true}).flatMap(x=>x.isDirectory()?(x.name==='vendor'?[]:walk(path.join(p,x.name))):[path.join(p,x.name)]);
 const pages=['index.html','projects.html','production.html','agents.html','storyboard.html','assets.html','collab.html','workflow.html','settings.html'].map(n=>'web/pages/'+n);
 const relativeLuminance=hex=>{
@@ -21,8 +22,8 @@ const contrastRatio=(foreground,background)=>{
 test('顶栏9导航钮采用新规LG40，保持链接与各页原业务入口',()=>{
   const sys=read('web/css/base/hardware-design-system.css');
   const block=sys.match(/\.topbar-master-deck \.nav-pill-btn \{([^}]+)\}/)?.[1]||'';
-  assert.match(block,/height:40px !important;\s*min-height:40px !important;/);
-  assert.match(block,/font-size:var\(--gw-type-button-md\) !important; font-weight:700/);
+  assert.match(block,/height:40px;\s*min-height:40px;/);
+  assert.match(block,/font-size:var\(--gw-type-button-md\); font-weight:700/);
   for(const p of pages){
     const links=[...read(p).matchAll(/<(?:a|button)\b[^>]*class="([^"]*\bnav-pill-btn\b[^"]*)"[^>]*>/g)];
     assert.equal(links.length,9,'全站移除独立工坊入口后每个主页面顶栏必须恰有9个导航按钮：'+p);
@@ -116,13 +117,13 @@ test('按钮标准尺寸、危险材质、禁用与动效门禁',()=>{
   assert.match(tokens,/--gw-type-button-md: 12px/);assert.match(tokens,/--gw-type-button-sm: 11px/);assert.match(tokens,/--gw-type-button-xs: 9\.5px/);assert.match(tokens,/--gw-danger-cap: #8c0000/);
   assert.match(css,/:is\(\.hw-btn-danger,\.btn-hw-danger,\.btn-abort-carmine\) \{[\s\S]*?linear-gradient\(180deg,#181113 0%,#0d0a0b 100%\)/);
   assert.match(css,/:is\(\.btn-override-carmine,\.btn-tactile-keycap\.btn-override-carmine\) \{/);
-  assert.match(css,/:is\(\.btn-hw-round,\.hw-round-btn\) \{[\s\S]*?border:1\.5px solid rgb\(223 195 132 \/ \.22\) !important/);
-  assert.match(css,/:is\(\.btn-hw-round,\.hw-round-btn\):is\(:hover,:active,\.active-power,\.power-engaged,\.active,\[aria-checked="true"\],\[aria-pressed="true"\]\) \{ border-color:rgb\(223 195 132 \/ \.22\) !important/);
+  assert.match(css,/:is\(\.btn-hw-round,\.hw-round-btn\) \{[\s\S]*?border:1\.5px solid rgb\(223 195 132 \/ \.22\)/);
+  assert.match(css,/:is\(\.btn-hw-round,\.hw-round-btn\):is\(:hover,:active,\.active-power,\.power-engaged,\.active,\[aria-checked="true"\],\[aria-pressed="true"\]\) \{ border-color:rgb\(223 195 132 \/ \.22\)/);
   assert.match(css,/:is\(\.btn-hw-round,\.hw-round-btn\):is\(\.active-power,\.power-engaged,\.active,\[aria-checked="true"\],\[aria-pressed="true"\]\)[\s\S]*?linear-gradient\(180deg,#fff3dc 0%,#fae2c8 30%,var\(--gw-keycap-gold\) 70%,#b89354 100%\)/);
   assert.match(css,/:focus-visible[^}]+outline:2px solid var\(--gw-focus-color\)/);
   assert.match(css,/--gw-focus-color:var\(--gold-primary\)/);
   assert.match(css,/@media \(forced-colors: active\)[\s\S]*--gw-focus-color:Highlight/);
-  assert.match(css,/prefers-reduced-motion: reduce/);assert.match(css,/\.orb-core > span,[\s\S]*?\.shockwave-ring \{ animation:none !important/);
+  assert.match(css,/prefers-reduced-motion: reduce/);assert.match(css,/\.orb-core > span,[\s\S]*?\.shockwave-ring \{ animation:none/);
   assert.match(css,/:is\(:disabled,\[aria-disabled="true"\]\)[^}]+box-shadow:none/);
   assert.match(css,/--gw-button-disabled-bg,#1a1d24/);assert.match(css,/--gw-button-disabled-text,#a3acb9/);
 });
@@ -163,8 +164,8 @@ test('金色主键hover与active显式保留金色材质，按压只产生内凹
 test('减少动效覆盖每个公开别名及其按压位移',()=>{
   const css=read('web/css/base/hardware-buttons.css');
   const reducedMotion=css.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/)?.[1]||'';
-  const transitionRule=reducedMotion.match(/:is\(([^)]*)\) \{ transition:none !important/ )?.[1]||'';
-  const transformRule=reducedMotion.match(/:is\(([^)]*)\):is\(:hover,:active,.is-firing\) \{ transform:none !important/)?.[1]||'';
+  const transitionRule=reducedMotion.match(/:is\(([^)]*)\) \{ transition:none/ )?.[1]||'';
+  const transformRule=reducedMotion.match(/:is\(([^)]*)\):is\(:hover,:active,.is-firing\) \{ transform:none/)?.[1]||'';
   for(const alias of ['primary-ignite','btn-tactile-compound','hw-btn-compound','btn-pill-disabled','btn-abort-carmine','btn-override-carmine']){
     assert.ok(transitionRule.includes('.'+alias),`transition alias missing ${alias}`);
     assert.ok(transformRule.includes('.'+alias),`transform alias missing ${alias}`);
@@ -182,11 +183,11 @@ test('八个按钮族系按原稿拆分，整理规范引用本地真源且Dial�
   assert.match(css,/:is\(\.btn-rocker-housing,\.hw-rocker-stepper\) \{/);
   assert.match(css,/:is\(\.btn-slide-toggle,\.hw-slide-toggle\) \{[\s\S]*?width:44px[\s\S]*?height:22px/);
   assert.match(css,/\.btn-pill-disabled \{[\s\S]*?background:#12141a[\s\S]*?opacity:\.6/);
-  assert.match(css,/\.btn-pill-disabled:is\(:disabled,\[aria-disabled="true"\]\) \{ border-color:rgb\(255 255 255 \/ \.04\) !important/);
+  assert.match(css,/\.btn-pill-disabled:is\(:disabled,\[aria-disabled="true"\]\) \{ border-color:rgb\(255 255 255 \/ \.04\)/);
   const roundOuter=css.match(/:is\(\.btn-hw-round,\.hw-round-btn\) \{([^}]+)\}/)?.[1]||'';
-  assert.match(roundOuter,/border:1\.5px solid rgb\(223 195 132 \/ \.22\) !important/);
-  assert.match(roundOuter,/box-shadow:[^;]+!important/);
-  assert.match(roundOuter,/transition:none !important/);
+  assert.match(roundOuter,/border:1\.5px solid rgb\(223 195 132 \/ \.22\)/);
+  assert.match(roundOuter,/box-shadow:[^;]+/);
+  assert.match(roundOuter,/transition:none/);
   for(const p of ['web/pages/assets.html','web/pages/agents.html','web/pages/collab.html','web/pages/projects.html']){
     const source=read(p);
     const label=p.endsWith('/projects.html')?'切换自动降载':'切换自动与手动模式';
@@ -251,7 +252,7 @@ test('首批复核修补覆盖顶栏微球、禁用材质、资产主题与审�
   assert.match(buttons,/:is\(\.hw-btn-danger,\.btn-hw-danger,\.btn-abort-carmine,\.btn-override-carmine\):is\(:disabled,\[aria-disabled="true"\]\) \{[^}]*--gw-button-disabled-danger-bg[^}]*--gw-button-disabled-danger-text/);
   // C1-V3：禁用态不再整体降透明度，文字/底色对比度须 ≥4.5:1（#a3acb9 on #1a1d24 ≈ 7.36:1）。
   assert.match(buttons,/opacity:1;\s*cursor:not-allowed/);
-  assert.match(buttons,/border-style:dashed !important/);
+  assert.match(buttons,/border-style:dashed/);
   assert.match(buttons,/background:var\(--gw-button-disabled-bg/);
   const disabledRule=buttons.match(/:is\(([^)]*btn-pill-disabled[^)]*)\):is\(:disabled,\[aria-disabled="true"\]\)\s*\{([^}]+)\}/);
   assert.ok(disabledRule,'所有按钮别名必须共用原生/ARIA禁用样式');
@@ -260,9 +261,9 @@ test('首批复核修补覆盖顶栏微球、禁用材质、资产主题与审�
   const disabledInner=buttons.match(/:is\(\.btn-hw-round,.hw-round-btn,.btn-slide-toggle,.hw-slide-toggle,.btn-launch-orb,.launch-orb-btn\):is\(:disabled,\[aria-disabled="true"\]\) :is\(([^)]*)\)\s*\{([^}]+)\}/);
   assert.ok(disabledInner,'复合控件的禁用子件规则必须存在');
   for(const name of ['.orb-core > svg','.rec-bead','.shockwave-ring'])assert.ok(disabledInner[1].includes(name),'禁用子件规则缺少 '+name);
-  assert.match(disabledInner[2],/box-shadow:none !important/);
-  assert.match(disabledInner[2],/transform:none !important/);
-  assert.match(disabledInner[2],/animation:none !important/);
+  assert.match(disabledInner[2],/box-shadow:none/);
+  assert.match(disabledInner[2],/transform:none/);
+  assert.match(disabledInner[2],/animation:none/);
   const roundInner=buttons.match(/:is\(\.btn-hw-round-inner,.hw-round-inner\)\s*\{([^}]+)\}/)?.[1]||'';
   assert.doesNotMatch(roundInner,/\b(?:width|height)\s*:/,'圆键内胆尺寸由页面调用方控制');
   assert.match(buttons,/> \.orb-core > span\s*\{[^}]*background:linear-gradient\(to top right,#67e8f9 0%,#e879f9 50%,#fcd34d 100%\)/);
@@ -320,7 +321,7 @@ test('SIGNAL-FLOW旧兼容不得覆盖已迁移硬件按钮的材质和字阶',(
   //      必须继续排除硬件按钮族，避免旧兼容再次压掉 hw-btn 的材质与字阶。
   assert.equal(existsSync(path.join(root,'web/css/base/signal-flow.css')),false,'signal-flow.css 不得回归');
   const css=read('web/css/base/hardware-design-system.css');
-  assert.doesNotMatch(css,/\.gw-signal\s+:where\(\*\)\s*\{[^}]*font-size[^}]*!important/);
+  assert.doesNotMatch(css,/\.gw-signal\s+:where\(\*\)\s*\{[^}]*font-size[^}]*/);
   let checked=0;
   for(const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)){
     if(/:is\(button, input, select, textarea\)/.test(rule[1]) && /min-height:\s*36px/.test(rule[2])){

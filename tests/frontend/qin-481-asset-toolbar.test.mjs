@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 // QIN-481（GitHub #456）：资产库筛选列与工具栏按钮按硬件按钮规范重做、搜索框去黑色遮挡。
 // 静态契约：工具栏复用 .hw-btn 族与 segmented deck，禁用/选中态来自 hardware-buttons.css
 // 既有规则；asset-manager.css 覆盖块压回 vault 旧主题的 40px/内凹黑影外观。
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(root, relativePath);
 
 const js = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
 const css = read('web/css/pages/asset-manager.css');
@@ -57,7 +58,7 @@ assert.doesNotMatch(toolbar, /data-registry-group-remove/);
 assert.doesNotMatch(toolbar, /data-registry-add-url/);
 assert.match(toolbar, /<span>建议<\/span><span class="governance-topbar-count"/);
 assert.match(toolbar, /workspaceContext\?\.active_workspace_id === 'ws_nas_01' \? '' : ' hidden'/);
-assert.match(css, /\.registry-toolbar \[data-transfer-open\]\[hidden\] \{\s*display:none !important/);
+assert.match(css, /\.registry-toolbar \[data-transfer-open\]\[hidden\] \{\s*display:none/);
 assert.match(css, /\.registry-toolbar \.asset-search-wrap \{\s*min-width:100px; flex:0 1 105px; width:105px;/);
 assert.match(css, /\.registry-toolbar :is\(\.governance-topbar-count,\[data-unassigned-count\]\) \{\s*color:var\(--faint\); font:700 var\(--gw-type-label-sm\)/);
 assert.doesNotMatch(css, /\.governance-topbar-count \{[^}]*border:/);
@@ -67,25 +68,25 @@ const searchWrapperStyle = css.match(
   /body\.gw-signal\.gw-page--asset-manager #assetManagerRoot \.registry-toolbar \.asset-search-wrap \{([^}]*)\}/s
 );
 assert.ok(searchWrapperStyle, '搜索框外层样式应由 asset-manager.css 明确控制');
-assert.match(searchWrapperStyle[1], /flex: 0 1 calc\(12\.5% - 22px\) !important/);
-assert.match(searchWrapperStyle[1], /min-width: 100px !important/);
-assert.match(searchWrapperStyle[1], /height: 32px !important/);
-assert.match(searchWrapperStyle[1], /border: 0 !important/);
-assert.match(searchWrapperStyle[1], /background: transparent !important/);
-assert.match(searchWrapperStyle[1], /box-shadow: none !important/);
+assert.match(searchWrapperStyle[1], /flex: 0 1 calc\(12\.5% - 22px\)/);
+assert.match(searchWrapperStyle[1], /min-width: 100px/);
+assert.match(searchWrapperStyle[1], /height: 32px/);
+assert.match(searchWrapperStyle[1], /border: 0/);
+assert.match(searchWrapperStyle[1], /background: transparent/);
+assert.match(searchWrapperStyle[1], /box-shadow: none/);
 assert.match(
   css,
-  /\.registry-toolbar \.asset-search-wrap \.asset-search \{[^}]*border: 1px solid rgb\(223 195 132 \/ \.2\) !important[^}]*border-radius: 8px !important/s,
+  /\.registry-toolbar \.asset-search-wrap \.asset-search \{[^}]*border: 1px solid rgb\(223 195 132 \/ \.2\)[^}]*border-radius: 8px/s,
   '搜索框应只保留输入框自身的圆角边框'
 );
 assert.match(
   css,
-  /body\.gw-signal\.gw-page--asset-manager #assetManagerRoot \.registry-toolbar \.registry-toolbar-select \{[^}]*height: 32px !important/s,
+  /body\.gw-signal\.gw-page--asset-manager #assetManagerRoot \.registry-toolbar \.registry-toolbar-select \{[^}]*height: 32px/s,
   '排序/分组标签应压回 32px 与按钮排对齐'
 );
 assert.match(
   css,
-  /body\.gw-signal\.gw-page--asset-manager #assetManagerRoot \.registry-toolbar \.registry-layout-switch \{[^}]*padding: 3px !important/s,
+  /body\.gw-signal\.gw-page--asset-manager #assetManagerRoot \.registry-toolbar \.registry-layout-switch \{[^}]*padding: 3px/s,
   '视图切换 deck 应恢复 recessed 内衬间距'
 );
 
