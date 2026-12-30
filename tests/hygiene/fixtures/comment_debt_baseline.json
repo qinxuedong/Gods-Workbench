@@ -48,7 +48,6 @@
     "gw/asset_registry/index_jobs.py": 168,
     "gw/asset_registry/lifecycle.py": 2,
     "gw/asset_registry/media_probe.py": 3,
-    "gw/asset_registry/repository.py": 69,
     "gw/asset_registry/service.py": 5,
     "gw/asset_registry/store.py": 16,
     "gw/asset_registry/video_descriptions.py": 2,
