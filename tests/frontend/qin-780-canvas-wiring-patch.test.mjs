@@ -1235,7 +1235,7 @@ test('AC10：卡片可向负坐标自由拖动、顺序拖动具备指针捕获�
   assert.match(storyboard, /html\[data-theme="light"\] \.gw-canvas-node-menu-section[\s\S]*?background: rgb\(246 245 241\) !important;/);
   assert.match(storyboard, /html\[data-theme="light"\] \.gw-canvas-node-menu-cat-group \{ background: rgb\(246 245 241\); border-color: rgb\(198 196 188\); color: rgb\(30 32 36\); \}/);
   const overviewCss = readFileSync(path.join(ROOT, 'web/css/pages/canvas-overview.css'), 'utf8');
-  assert.match(overviewCss, /QIN-780 画布总览卡片浅色补齐/);
+  assert.match(overviewCss, /\[data-theme="light"\] \.ws-card\.canvas-overview-card/);
   assert.match(overviewCss, /\[data-theme="light"\] \.ws-card\.canvas-overview-card \{\s*background: linear-gradient\(170deg, rgb\(255 255 255\)/);
   assert.match(overviewCss, /\[data-theme="light"\] \.ws-card\.canvas-overview-card \.ws-card-title \{ color: rgb\(30 32 36\) !important; \}/);
   const embeds = readFileSync(path.join(ROOT, 'web/embeds/canvas-list.html'), 'utf8');

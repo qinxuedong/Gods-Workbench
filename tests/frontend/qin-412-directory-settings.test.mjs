@@ -13,9 +13,9 @@ const assetManager = readAssetManagerAggregate();
 const assetManagerSettings = read("web/js/modules/asset-manager/settings.js");
 const directorySettings = read("web/css/pages/directory-settings.css");
 const templateLayout = () => {
-  const start = assetVault.indexOf("/* 项目目录模板管理浮窗");
+  const start = assetVault.indexOf("@keyframes vault-directory-template-spin");
   const end = assetVault.indexOf(
-    "/* Floating asset surfaces inherit the same hardware palette. */",
+    "body.gw-signal.gw-page--asset-manager :is(.storage-settings-modal,.project-directory-template-sheet,",
     start,
   );
 

@@ -28,11 +28,35 @@ const UTILITY_CEILINGS = {"web/asset-share.html": {"bg_07080b": 0, "bg_0a0c10": 
 const RAW5_TOTAL_CEILING = 414;
 const TOKEN_VAR = 'tests/frontend/qin-772-full-light-theme-coverage.test.mjs';
 
-function extractBlock(text, startMarker, endMarker) {
-  const s = text.indexOf(startMarker);
-  const e = text.indexOf(endMarker);
-  if (s < 0 || e < 0 || e <= s) return null;
-  return text.slice(s, e + endMarker.length);
+const LIGHT_SECTION_ANCHORS = {
+  'web/css/base/hardware-design-system.css': {
+    start: 'html[data-theme="light"],\nhtml[data-theme="light"] body,\nhtml[data-theme="light"] body.gw-shell,',
+    end: ':root:where(:has(> body.gw-signal:where(.gw-legacy-signal)))',
+  },
+  'web/css/pages/asset-vault.css': {
+    start: 'html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-search-wrap, .asset-search, .manage-select, .manage-select select, .canvas-sort-select)',
+    end: 'html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-content .registry-card.active,',
+  },
+};
+
+function extractLightThemeCss(rel, css) {
+  const anchor = LIGHT_SECTION_ANCHORS[rel];
+  const slice = anchor ? (() => {
+    const start = css.indexOf(anchor.start);
+    if (start < 0) return null;
+    if (!anchor.end) return css.slice(start);
+    const end = css.indexOf(anchor.end, start);
+    return end > start ? css.slice(start, end) : css.slice(start);
+  })() : css;
+  if (!slice) return null;
+  const clean = slice.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [];
+  for (const m of clean.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
+    if (/\[data-theme=["']?light["']?\]/.test(m[1])) {
+      rules.push(`${m[1].trim()} {${m[2]}}`);
+    }
+  }
+  return rules.length > 0 ? rules.join('\n') : null;
 }
 
 test('QIN-772 AC1/AC4 静态门禁: 11 个 HTML 均接入 theme.js 与亮色 Token 底座且数据属性初始化完备', () => {
@@ -45,30 +69,30 @@ test('QIN-772 AC1/AC4 静态门禁: 11 个 HTML 均接入 theme.js 与亮色 Tok
   }
 });
 
-test('QIN-772 AC1/AC2 静态门禁: 5 个共享/组件 CSS 与 13 个页面 CSS 均含亮色规则且 QIN-772 块零新增 6 位 hex', () => {
+test('QIN-772 AC1/AC2 静态门禁: 5 个共享/组件 CSS 与 13 个页面 CSS 均含亮色规则且亮色块零新增 6 位 hex', () => {
   for (const rel of CSS_FILES) {
     const css = readRepo(rel);
     assert.match(css, /\[data-theme=["']?light["']?\]/, `${rel} 缺少 html[data-theme="light"] 规则`);
-    const block = extractBlock(css, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */');
-    assert.ok(block, `${rel} 缺少 QIN-772 GW-UI-THM-01 区块标记`);
-    assert.ok(!/signal-flow/i.test(block), `${rel} 的 QIN-772 区块不得回流已废弃 signal-flow 选择器`);
+    const block = extractLightThemeCss(rel, css);
+    assert.ok(block, `${rel} 缺少亮色主题规则块`);
+    assert.ok(!/signal-flow/i.test(block), `${rel} 的亮色规则块不得回流已废弃 signal-flow 选择器`);
     const withoutVarFallback = block.replace(/var\([^)]*\)/g, '');
-    assert.equal((withoutVarFallback.match(/#[0-9a-fA-F]{6}\b/g) || []).length, 0, `${rel} 的 QIN-772 区块应使用 var()/rgb() 而非新增裸 6 位 hex`);
+    assert.equal((withoutVarFallback.match(/#[0-9a-fA-F]{6}\b/g) || []).length, 0, `${rel} 的亮色规则块应使用 var()/rgb() 而非新增裸 6 位 hex`);
   }
   const tokensCss = readRepo('web/css/base/hardware-tokens.css');
-  const tokBlock = extractBlock(tokensCss, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */') || '';
+  const tokBlock = extractLightThemeCss('web/css/base/hardware-tokens.css', tokensCss) || '';
   assert.equal((tokBlock.match(/#[0-9a-fA-F]{6}\b/g) || []).length, 0, 'hardware-tokens.css 亮色 Token 区块必须零 6 位 hex（统一 rgb/var）');
   for (const v of ['--gw-strong-ink', '--gw-bright-ink-soft']) {
     assert.ok(tokensCss.includes(v + ':'), `hardware-tokens.css 必须定义内联白字收敛变量 ${v}`);
   }
   const buttonsCss = readRepo('web/css/base/hardware-buttons.css');
-  const btnBlock = extractBlock(buttonsCss, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */') || '';
+  const btnBlock = extractLightThemeCss('web/css/base/hardware-buttons.css', buttonsCss) || '';
   assert.match(btnBlock, /html\[data-theme=["']light["']\] body \.hw-btn-gold[\s\S]*?transition-property:\s*box-shadow,\s*transform\s*!important/, '亮色金键必须关闭 color/background 过渡插值，杜绝禁用↔启用切换低对比过渡帧');
   const dsCss = readRepo('web/css/base/hardware-design-system.css');
-  const dsBlock = extractBlock(dsCss, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */') || '';
+  const dsBlock = extractLightThemeCss('web/css/base/hardware-design-system.css', dsCss) || '';
   assert.match(dsBlock, /html\[data-theme=["']light["']\] body \[role=["']dialog["']\]:not\(\.gw-coverflow-overlay\):not\(\.gw-coverflow--fullscreen\)/, '亮色弹窗刷白规则必须同时排除外层 .gw-coverflow-overlay 与内层 .gw-coverflow--fullscreen，禁止破坏全屏暗房豁免');
   const cfCss = readRepo('web/css/pages/asset-manager-coverflow.css');
-  const cfBlock = extractBlock(cfCss, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */') || '';
+  const cfBlock = extractLightThemeCss('web/css/pages/asset-manager-coverflow.css', cfCss) || '';
   assert.match(cfBlock, /\.gw-coverflow:not\(\.gw-coverflow--fullscreen\)\s*:is\([^)]*\.gw-coverflow-current-name[^)]*\)\s*\{\s*color:\s*var\(--gw-text\)\s*!important/, '亮色非全屏 Coverflow 深字选择器必须覆盖 .gw-coverflow-current-name 并设置 var(--gw-text) !important');
 });
 
@@ -86,20 +110,21 @@ test('QIN-772 AC2 防退化棘轮: 11 个 HTML 硬编码暗底亮字工具类计
     raw5Sum += counts.bg_07080b + counts.bg_0a0c10 + counts.bg_black + counts.text_white + counts.text_slate_100_300 + counts.border_white_10;
   }
   assert.ok(raw5Sum <= RAW5_TOTAL_CEILING, `硬编码暗色工具类六类合计 ${raw5Sum} 超过棘轮 ${RAW5_TOTAL_CEILING}`);
-  // 存量类在亮色下的覆写路径：8 个页面用 QIN-772 INLINE LIGHT 块、asset-share 用 QIN-772-INLINE-THEME 同步样式块、workflow 用内联变量收敛 + 页面 CSS
-  const INLINE_EXPECTED = {
-    'web/asset-share.html': 'QIN-772-INLINE-THEME',
-    'web/pages/index.html': 'QIN-772 INLINE LIGHT START',
-    'web/pages/projects.html': 'QIN-772 INLINE LIGHT START',
-    'web/pages/agents.html': 'QIN-772 INLINE LIGHT START',
-    'web/pages/storyboard.html': 'QIN-772 INLINE LIGHT START',
-    'web/pages/canvas.html': 'QIN-772 INLINE LIGHT START',
-    'web/pages/assets.html': 'QIN-772 INLINE LIGHT START',
-    'web/pages/collab.html': 'QIN-772 INLINE LIGHT START',
-    'web/pages/settings.html': 'QIN-772 INLINE LIGHT START',
-  };
-  for (const [rel, marker] of Object.entries(INLINE_EXPECTED)) {
-    assert.ok(readRepo(rel).includes(marker), `${rel} 缺少亮色覆写标记 ${marker}`);
+  // 存量类在亮色下的覆写路径：8 个页面通过 <style id="gwQin772InlineLight"> 覆写、asset-share 通过首屏同步脚本初始化 data-theme、workflow 用内联变量收敛 + 页面 CSS
+  const shareHtml = readRepo('web/asset-share.html');
+  assert.ok(shareHtml.includes("localStorage.getItem('studio_theme')") && shareHtml.includes('data-theme'), 'web/asset-share.html 缺少首屏同步亮色主题脚本');
+  for (const rel of [
+    'web/pages/index.html',
+    'web/pages/projects.html',
+    'web/pages/agents.html',
+    'web/pages/storyboard.html',
+    'web/pages/canvas.html',
+    'web/pages/assets.html',
+    'web/pages/collab.html',
+    'web/pages/settings.html',
+  ]) {
+    const html = readRepo(rel);
+    assert.ok(html.includes('<style id="gwQin772InlineLight">') && html.includes('html[data-theme="light"]'), `${rel} 缺少内联亮色覆写样式块`);
   }
   const wfHtml = readRepo('web/pages/workflow.html');
   assert.ok(wfHtml.includes('var(--gw-strong-ink') && wfHtml.includes('workflow-workbench.css'), 'workflow.html 必须采用变量收敛并通过 workflow-workbench.css 覆写');
@@ -107,8 +132,8 @@ test('QIN-772 AC2 防退化棘轮: 11 个 HTML 硬编码暗底亮字工具类计
 
 test('QIN-772 AC1 Token 计算: hardware-tokens.css 亮色四阶表面、文字/古铜/禁用 Token 满足 WCAG AA 对比度', () => {
   const tokensCss = readRepo('web/css/base/hardware-tokens.css');
-  const lightBlock = extractBlock(tokensCss, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */');
-  assert.ok(lightBlock, 'hardware-tokens.css 缺少 QIN-772 亮色 Token 区块');
+  const lightBlock = extractLightThemeCss('web/css/base/hardware-tokens.css', tokensCss);
+  assert.ok(lightBlock, 'hardware-tokens.css 缺少亮色 Token 区块');
   const vars = {};
   for (const m of lightBlock.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
     vars[m[1]] = m[2].replace(/\s*!important\s*$/, '').trim();
@@ -139,7 +164,7 @@ test('QIN-772 AC1 Token 计算: hardware-tokens.css 亮色四阶表面、文字/
 
 test('QIN-772 AC1 协同边界: GWNativeSelect 桥接规则、.workflow-workbench 变量归一与 workspace-pages.css 约束', () => {
   const hds = readRepo('web/css/base/hardware-design-system.css');
-  const bridge = extractBlock(hds, '/* QIN-772 GW-UI-THM-01 start */', '/* QIN-772 GW-UI-THM-01 end */') || '';
+  const bridge = extractLightThemeCss('web/css/base/hardware-design-system.css', hds) || '';
   assert.ok(bridge.includes('.gw-select-trigger'), 'hardware-design-system.css 缺少 GWNativeSelect 亮色触发器桥接');
   assert.ok(bridge.includes('.gw-select-menu'), 'hardware-design-system.css 缺少 GWNativeSelect 弹层桥接');
   assert.ok(bridge.includes('--text-muted: var(--gw-text-muted)'), 'hardware-design-system.css 缺少 .workflow-workbench 局部变量归一');

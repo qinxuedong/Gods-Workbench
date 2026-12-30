@@ -50,7 +50,7 @@ test('控制器所有页面查询均从工作台根开始', () => {
 const { runInNewContext } = await import('node:vm');
 function pollingHarness(response, { deferred = false } = {}) {
   const start = controller.indexOf('function startTaskPolling(taskId, target) {');
-  const end = controller.indexOf('/* ==================== 7. 事件绑定', start);
+  const end = controller.indexOf('function setEnvDrawerOpen(isOpen) {', start);
   const body = { innerHTML: '' };
   const timers = new Map();
   const state = { pollTimer: null };
@@ -443,7 +443,7 @@ test('任务面板对结果未知任务显示徽标并记为已知悉', async ()
   const harness = pollingHarness({ status: 'outcome_unknown', outputs: [], error_code: 'E1' });
   harness.markUnknownTaskSeen = task => seen.push(task);
   const start = controller.indexOf('function startTaskPolling(taskId, target) {');
-  const end = controller.indexOf('/* ==================== 7. 事件绑定', start);
+  const end = controller.indexOf('function setEnvDrawerOpen(isOpen) {', start);
   runInNewContext(controller.slice(start, end), harness);
   harness.startTaskPolling('job-u', 'rh_cloud');
   await harness.flush();
@@ -625,7 +625,7 @@ function transitionHarness(responses, { storage = new Map(), modalOpen = false }
   const helpersStart = controller.indexOf('const UNKNOWN_TASK_SEEN_PREFIX');
   const helpersEnd = controller.indexOf('function workflowTaskId(task)', helpersStart);
   const start = controller.indexOf('function startTaskPolling(taskId, target) {');
-  const end = controller.indexOf('/* ==================== 7. 事件绑定', start);
+  const end = controller.indexOf('function setEnvDrawerOpen(isOpen) {', start);
   let abandonClick = null;
   const body = { innerHTML: '', querySelector: sel => sel === '[data-task-abandon]' && body.innerHTML.includes('data-task-abandon') ? { addEventListener: (_, fn) => { abandonClick = fn; } } : null };
   const modal = { opened: 0, isOpen: modalOpen, classList: { contains: () => modal.isOpen, add() { modal.opened++; modal.isOpen = true; } } };

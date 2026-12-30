@@ -22,7 +22,7 @@ test('AC3：normalizeRegistryAsset 对 stored_name 条目构造 /media 回读地
     const body = functionBody('normalizeRegistryAsset');
     assert.match(body, /!item\.is_remote && assetId && \(item\.storage_root_id \|\| item\.stored_name\)/);
     assert.match(body, /`\/api\/asset-registry\/assets\/\$\{encodeURIComponent\(assetId\)\}\/media`/);
-    assert.match(body, /QIN-550/);
+    assert.match(body, /url:\s*item\.latest_image_version_url\s*\|\|\s*item\.public_url\s*\|\|\s*item\.url\s*\|\|\s*localMediaUrl/);
 });
 
 test('AC3：assetPreviewUrl 真实行为——本地资产（含仅 stored_name 或仅 id）走 asset_id 模式，远端资产回退 url 模式', async () => {

@@ -950,7 +950,7 @@ async def main():
                         window.__qin821Clicked = false;
                         const bus = window.GWTopbarStatus;
                         bus.clear();
-                        const gen = bus.announce('QIN-821 实测告警：动作已阻塞', {
+                        const gen = bus.announce('顶栏统一实测告警：动作已阻塞', {
                             phase: 'done',
                             tone: 'danger',
                             durationMs: 8000,
@@ -1077,7 +1077,7 @@ test('AC6/B2 真实无头 Chromium 四宽（724/900/1440/1920）× 双主题 × 
 
   for (const row of rows) {
     const tag = `${row.page}/${row.theme}/${row.width}`;
-    assert.match(row.text, /QIN-821 实测告警/, `${tag}: 顶栏必须渲染通知文案`);
+    assert.match(row.text, /顶栏统一实测告警/, `${tag}: 顶栏必须渲染通知文案`);
     assert.equal(row.tone, 'danger', `${tag}: data-gw-topbar-tone 必须为 danger`);
     assert.equal(row.lowProtected, true, `${tag}: priority:low 不得覆盖活跃 danger`);
     assert.equal(row.legacyCount, 0, `${tag}: 旧漂浮 Toast 容器数必须为 0`);

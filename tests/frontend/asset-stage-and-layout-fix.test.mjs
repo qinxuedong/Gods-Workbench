@@ -693,10 +693,9 @@ test('【静态契约】舞台无 #171a18、嵌入态字体库轨道、工具栏
     assert.match(managerCss, /\.content-toolbar\s+\.asset-tools\s*>\s*\.gw-select-shell\s*\{[^}]*min-width:\s*112px/, '画布资产工具栏排序下拉外壳须紧凑约束');
     assert.match(managerCss, /\.content-toolbar\s+\.asset-tools\s*>\s*\.gw-select-shell\s*>\s*\.gw-select-trigger\s*\{[^}]*height:\s*32px/, '排序下拉触发器高度须锁定 32px');
 
-    const qin783Start = vaultCss.indexOf('/* QIN-783 GW-UI-THM-01 start */');
-    const qin783End = vaultCss.indexOf('/* QIN-783 GW-UI-THM-01 end */');
-    assert.ok(qin783Start >= 0 && qin783End > qin783Start, 'asset-vault.css 缺少 QIN-783 亮色主题块');
-    const qin783Block = vaultCss.slice(qin783Start, qin783End);
-    assert.ok(qin783Block.includes('html[data-theme="light"] .asset-detail-lut-error'), 'QIN-783 亮色主题块必须覆盖 .asset-detail-lut-error');
-    assert.equal((qin783Block.match(/(?<![0-9a-fA-F])#[0-9a-fA-F]{6}\b/g) || []).length, 0, 'QIN-783 亮色块禁止引入裸 6 位 hex');
+    const lightDetailStart = vaultCss.indexOf('html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-content .registry-card.active');
+    assert.ok(lightDetailStart >= 0, 'asset-vault.css 缺少详情/卡片亮色主题规则段');
+    const lightDetailBlock = vaultCss.slice(lightDetailStart).replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.ok(lightDetailBlock.includes('html[data-theme="light"] .asset-detail-lut-error'), '亮色主题规则段必须覆盖 .asset-detail-lut-error');
+    assert.equal((lightDetailBlock.match(/(?<![0-9a-fA-F])#[0-9a-fA-F]{6}\b/g) || []).length, 0, '亮色主题规则段禁止引入裸 6 位 hex');
 });

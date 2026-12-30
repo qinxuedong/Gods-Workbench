@@ -99,7 +99,7 @@ test('degraded index state is surfaced instead of silently hiding duplicates', (
 test('governance drawer exposes no asset deletion endpoint', () => {
     // 关闭抽屉会移除界面节点；此处约束只针对资产删除 API。
     // QIN-591：治理抽屉渲染迁入 governance.js 延后域，视图段 = 主文件入口段 + governance.js 函数段。
-    const viewStart = source.indexOf('MVP1-T5 / QIN-549 治理建议：顶栏入口与分组抽屉');
+    const viewStart = source.indexOf('let governanceSuggestionsData = null;');
     assert.ok(viewStart > 0, '缺少治理视图代码段');
     const viewEnd = source.indexOf('function render(){', viewStart);
     const governanceStart = source.indexOf('function loadGovernanceSuggestions(');

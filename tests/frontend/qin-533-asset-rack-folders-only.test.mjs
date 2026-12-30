@@ -151,7 +151,7 @@ test('AC4: 筛选数据通道与清空筛选行为不变', () => {
 
     // 纯前端结构与样式：不得引入外部依赖或新网络请求
     assert.doesNotMatch(MANAGER, /<script[^>]+src="https?:/, '禁止外部脚本');
-    const rackCss = CSS.slice(CSS.indexOf('QIN-524 · 统一资产库中栏'));
+    const rackCss = CSS.slice(CSS.indexOf('.asset-rack {'));
     assert.ok(rackCss.includes('.asset-rack-title'), '目录层级标题必须有自己的样式');
     assert.doesNotMatch(rackCss, /asset-rack-seg|asset-rack-capsule|asset-rack-kind|asset-rack-pill|asset-rack-preset|asset-rack-cloud/, '智能筛选专属样式必须清理');
 });

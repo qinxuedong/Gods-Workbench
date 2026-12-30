@@ -688,7 +688,7 @@ test('QIN-619 QA-AC15：治理分组与查重状态条必须绑定双主题令�
     assert.match(vaultText, /--vault-card:\s*var\(--gw-surface-card\)/);
 
     const govStart = cssText.indexOf('.governance-topbar-entry');
-    const govEnd = cssText.indexOf('/* 【QIN-547】');
+    const govEnd = cssText.indexOf('.asset-tree-badge {', govStart);
     assert.ok(govStart > 0 && govEnd > govStart, '必须定位到治理样式区段');
     const govSection = cssText.slice(govStart, govEnd);
 

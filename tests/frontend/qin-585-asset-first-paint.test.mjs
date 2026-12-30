@@ -468,8 +468,8 @@ test('AC1: 静态快照覆盖外壳页与外壳脚本实际使用的全部工具
 test('AC1: 补齐段不得重复声明快照里已有的规则', () => {
     // 运行时删除后手工补类时最容易犯的错：往快照尾部再追加一条已存在的规则。
     // 重复声明不报错，只是让同一个类在快照里出现两遍；这里按「补齐段 vs 既有段」比对。
-    const index = UTILITIES.indexOf('/* QIN-585');
-    assert.ok(index > 0, '缺少 QIN-585 补齐段标记');
+    const index = UTILITIES.indexOf('.bg-white\\/15{background-color:rgb(255 255 255 / 0.15)}');
+    assert.ok(index > 0, '缺少静态工具类补齐段首条规则');
     const base = selectorCounts(UTILITIES.slice(0, index));
     const appended = selectorCounts(UTILITIES.slice(index));
     assert.ok(appended.size > 0, '补齐段没有解析出任何规则');

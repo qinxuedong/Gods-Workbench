@@ -65,7 +65,7 @@ function loadSettingsClickHandler({roots, calls=[], onCall=async () => {}}={}) {
 
 function loadDirectorySettingsBoot({loadSettings, facets={roots:[{id:'local_extra_abc_123',aliases:['root_0123456789abcdef01234567'],path:'D:/Media/Film'}]}}={}) {
   const bootStart = manager.indexOf("document.addEventListener('DOMContentLoaded', () => {");
-  const bootEnd = manager.indexOf('    // 【QIN-573 AC2】', bootStart);
+  const bootEnd = manager.indexOf('tryApplyRegistrySnapshot();', bootStart);
   assert.ok(bootStart >= 0 && bootEnd > bootStart, 'directory settings boot branch exists');
   const bootBody = manager.slice(manager.indexOf('=> {', bootStart) + 4, bootEnd);
   const loaderSource = sliceBetween(manager, 'async function loadGlobalDirectorySettings()', 'let pendingPurgeRoot = null;');

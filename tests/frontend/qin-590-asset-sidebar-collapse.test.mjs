@@ -27,9 +27,9 @@ function extractControllerLogic(source = controller) {
     const idx = source.indexOf(key);
     assert.ok(idx >= 0, `缺少代码段: ${key}`);
   }
-  const start = source.indexOf('// 【QIN-590】资产库左侧栏展开/收起与 Coverflow 自动收起铺满');
-  const end = source.indexOf('// 【QIN-566 / QIN-590】内嵌页每次树状态与 Coverflow 变化调用宿主回调');
-  assert.ok(start >= 0 && end > start, '缺少 QIN-590 核心状态机实现块');
+  const start = source.indexOf("const SIDEBAR_COLLAPSED_KEY = 'gw:asset-sidebar-collapsed';");
+  const end = source.indexOf("if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {", start);
+  assert.ok(start >= 0 && end > start, '缺少侧栏折叠核心状态机实现块');
   return source.slice(start, end);
 }
 
