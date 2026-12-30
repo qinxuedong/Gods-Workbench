@@ -139,7 +139,7 @@ _URL_SCHEME_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s'\"`)]*")
 def git_visible_paths(repo_root: Path) -> list[str]:
     """返回 Git 已跟踪及非忽略未跟踪的现存文件相对路径（正斜杠）。"""
     proc = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=str(repo_root),
         check=False,
         capture_output=True,

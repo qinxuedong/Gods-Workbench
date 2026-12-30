@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 from gw.asset_registry.lut_cube import LutCubeError, parse_lut_cube_bytes
 from gw.core import storage
@@ -42,7 +42,7 @@ BUILTIN_LUT_NOTES = (
 )
 
 # (slug, 展示名, 文件名, 通道公式)——与 web/vendor/luts/ 同名一一对应。
-BUILTIN_LUT_SPECS: List[Dict[str, str]] = [
+BUILTIN_LUT_SPECS: list[dict[str, str]] = [
     {"slug": "neutral", "name": "中性基准", "file": "builtin_lut_neutral.cube",
      "formula": "identity"},
     {"slug": "warm", "name": "暖调", "file": "builtin_lut_warm.cube",
@@ -91,7 +91,7 @@ def is_managed_lut_display_path(display: Any) -> bool:
     return is_builtin_lut_display_path(display) or is_user_lut_display_path(display)
 
 
-def _materialize(spec: Dict[str, str]) -> Dict[str, Any]:
+def _materialize(spec: dict[str, str]) -> dict[str, Any]:
     """把仓库源文件复制到数据根受管目录并解析 Cube 头部；返回可入库字段。
 
     失败关闭：源缺失或非法 Cube 一律 503，不写半成品；已存在且字节一致的
@@ -140,7 +140,7 @@ def _materialize(spec: Dict[str, str]) -> Dict[str, Any]:
     }
 
 
-def _validate_existing(existing: Dict[str, Any], item: Dict[str, Any]) -> None:
+def _validate_existing(existing: dict[str, Any], item: dict[str, Any]) -> None:
     """已登记条目的身份一致性守卫：被篡改或 id 冲突时失败关闭，不静默覆盖。"""
     asset_id = item["asset_id"]
     metadata = existing.get("metadata")
@@ -153,7 +153,7 @@ def _validate_existing(existing: Dict[str, Any], item: Dict[str, Any]) -> None:
                                  f"内置 LUT 资产路径或类型漂移：{asset_id}")
 
 
-def ensure_builtin_luts(reveal: bool = False) -> Dict[str, Any]:
+def ensure_builtin_luts(reveal: bool = False) -> dict[str, Any]:
     """幂等登记内置 LUT：补缺失条目，迁移旧 hidden 态，不自动补回已删除条目。
 
     - 已通过回收站删除（记录于 ``deleted_builtin_luts`` 或仍在 ``recycle_bin`` 中）
@@ -175,18 +175,18 @@ def ensure_builtin_luts(reveal: bool = False) -> Dict[str, Any]:
     suppressed_ids = deleted_ids | recycled_ids
     existing_assets = snapshot.get("assets") or {}
 
-    prepared: List[Dict[str, Any]] = []
+    prepared: list[dict[str, Any]] = []
     for spec in BUILTIN_LUT_SPECS:
         asset_id = BUILTIN_LUT_ASSET_ID_PREFIX + spec["slug"]
         if asset_id not in existing_assets and asset_id in suppressed_ids:
             continue
         prepared.append(_materialize(spec))
 
-    created: List[str] = []
-    migrated_visible: List[str] = []
-    skipped_deleted: List[str] = []
+    created: list[str] = []
+    migrated_visible: list[str] = []
+    skipped_deleted: list[str] = []
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         assets = raw.setdefault("assets", {})
         cur_deleted = set(str(x) for x in (raw.get("deleted_builtin_luts") or []) if str(x))
         cur_recycled = {

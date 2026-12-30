@@ -60,9 +60,11 @@ def test_startup_summary_logged(caplog):
     """AC4：lifespan 发出「FFmpeg 自检」一行摘要，含双工具三态与来源。"""
     import logging
 
-    with caplog.at_level(logging.INFO, logger="gw.api.app"):
-        with TestClient(create_app()):
-            pass
+    with (
+        caplog.at_level(logging.INFO, logger="gw.api.app"),
+        TestClient(create_app()),
+    ):
+        pass
     records = [r for r in caplog.records if "FFmpeg 自检" in r.getMessage()]
     assert records, "启动日志缺少 FFmpeg 自检摘要行"
     message = records[0].getMessage()

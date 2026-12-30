@@ -103,7 +103,7 @@ def test_c15_local_master_render_plays_in_chrome(monkeypatch, tmp_path):
     monkeypatch.setenv("GW_CLI_EXECUTION", "0")
 
     source = tmp_path / "synthetic-source.mp4"
-    subprocess.run(
+    subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffmpeg,
             "-hide_banner",
@@ -223,7 +223,7 @@ def test_c15_local_master_render_plays_in_chrome(monkeypatch, tmp_path):
             master = tmp_path / "master.mp4"
             master.write_bytes(downloaded.body())
             assert _sha256(master) == exported["sha256"]
-            probe = subprocess.run(
+            probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                 [ffprobe, "-v", "error", "-show_format", "-show_streams", "-of", "json", str(master)],
                 check=True,
                 capture_output=True,

@@ -1816,7 +1816,7 @@ def test_agent_job_poll_requires_cookie_and_hides_unknown_and_foreign_jobs(
     unauthenticated.close()
 
     salt = b"agent-job-acl-salt"
-    password = "OtherAgent2026"
+    password = "OtherAgent2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     with local_accounts.database() as db:
         db.execute(
             "INSERT INTO local_users(user_id,username,salt,password_hash,role) VALUES(?,?,?,?,?)",

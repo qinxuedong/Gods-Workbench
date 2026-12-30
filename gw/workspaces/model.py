@@ -21,7 +21,7 @@
 from __future__ import annotations
 
 import hashlib
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -49,7 +49,7 @@ COMPATIBILITY_INCOMPATIBLE = "incompatible"
 LEASE_SECONDS = 300
 
 
-class WorkspaceMode(str, Enum):
+class WorkspaceMode(StrEnum):
     """工作区模式：独立本机或连接 NAS。"""
 
     local = MODE_LOCAL

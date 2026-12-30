@@ -11,20 +11,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
+from gw.api import (
+    routes_asset_registry,
+    routes_god_canvas,
+    routes_projects,
+    routes_settings,
+)
 from gw.api.app import create_app
-from gw.api import routes_asset_registry, routes_god_canvas, routes_projects, routes_settings
 from gw.core import audit as audit_log
 from gw.core.auth import require_edit_access
-from gw.core.auth_management import _Approval, store as auth_store
+from gw.core.auth_management import _Approval
+from gw.core.auth_management import store as auth_store
 from gw.god_canvas.service import GodCanvasService
-from gw.projects_hub.models import ProjectCreateRequest
 from gw.projects_hub import service as projects_service_module
+from gw.projects_hub.models import ProjectCreateRequest
 from gw.projects_hub.service import ProjectsService, owner_key_for_context
 from gw.settings.service import AssetStructureService
 from gw.video_tasks import service as video_service_module
 from gw.video_tasks.service import VideoTaskService, get_video_service
 from gw.video_tasks.store import VideoTaskStore
-
 
 EDITOR = {"Authorization": "Bearer phase12-success-fixture", "X-User-Role": "editor"}
 GOVERNOR = {**EDITOR, "X-User-Role": "governor"}
@@ -450,7 +455,7 @@ def _make_small_video(path):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         pytest.skip("本机未安装 ffmpeg，不能生成隔离的视频授权素材")
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
          "color=c=blue:s=64x64:r=10:d=0.3", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-movflags", "+faststart", str(path)],

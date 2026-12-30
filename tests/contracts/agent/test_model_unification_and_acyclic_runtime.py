@@ -23,9 +23,13 @@ from gw.cinematography import schema as cinema_schema
 from gw.core.errors import (
     BaseErrorDetail,
     BaseErrorEnvelope,
-    ErrorDetail as CoreErrorDetail,
-    ErrorEnvelope as CoreErrorEnvelope,
     VersionConflictException,
+)
+from gw.core.errors import (
+    ErrorDetail as CoreErrorDetail,
+)
+from gw.core.errors import (
+    ErrorEnvelope as CoreErrorEnvelope,
 )
 
 

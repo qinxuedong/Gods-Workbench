@@ -33,10 +33,10 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from gw.agent_runtime.persona_router import PersonaRouteResult, PersonaRouter
+from gw.agent_runtime.persona_router import PersonaRouter, PersonaRouteResult
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
 from gw.core.errors import CleanroomException, VersionConflictException
 
@@ -51,18 +51,18 @@ _CREDENTIAL_RE = re.compile(
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).isoformat()
+    return dt.astimezone(UTC).isoformat()
 
 
 def _parse_iso(value: str) -> datetime:
     dt = datetime.fromisoformat(value)
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def sanitize_text(value: str) -> str:
@@ -1351,13 +1351,12 @@ def _enrich_write_plan_arguments(
                 out["operation"] = "move_to_project"
             else:
                 out["operation"] = "archive"
-        if str(out.get("operation") or out.get("action") or "").strip().lower() == "move_to_project":
-            if not out.get("target_project_id"):
-                m_proj = re.search(r"\b(proj[_-][A-Za-z0-9_-]+)\b", msg)
-                if not m_proj:
-                    m_proj = re.search(r"(?:项目|project)[：:\s「“\"]*([A-Za-z0-9][A-Za-z0-9_-]{2,63})", msg, flags=re.IGNORECASE)
-                if m_proj:
-                    out["target_project_id"] = m_proj.group(1).strip()
+        if str(out.get("operation") or out.get("action") or "").strip().lower() == "move_to_project" and not out.get("target_project_id"):
+            m_proj = re.search(r"\b(proj[_-][A-Za-z0-9_-]+)\b", msg)
+            if not m_proj:
+                m_proj = re.search(r"(?:项目|project)[：:\s「“\"]*([A-Za-z0-9][A-Za-z0-9_-]{2,63})", msg, flags=re.IGNORECASE)
+            if m_proj:
+                out["target_project_id"] = m_proj.group(1).strip()
 
     elif tool_name == "episode_patch_dialogue_plan":
         if out.get("dialogue") is None and out.get("content") is None and out.get("patch") is None and msg:
@@ -1593,19 +1592,18 @@ def _resolve_plan_baseline_state(
                     prod_ctx["entity_id"] = entity_id
                     extra["production_context"] = prod_ctx
 
-        elif tool_name == "settings_update_plan":
-            if resolved_ver is None:
-                from gw.settings.service import (
-                    AgentExecutionSettingsService,
-                    ChatGenerationSettingsService,
-                )
+        elif tool_name == "settings_update_plan" and resolved_ver is None:
+            from gw.settings.service import (
+                AgentExecutionSettingsService,
+                ChatGenerationSettingsService,
+            )
 
-                if "max_output_tokens" in args:
-                    snap = ChatGenerationSettingsService().get_snapshot()
-                else:
-                    snap = AgentExecutionSettingsService().get_snapshot()
-                if isinstance(snap, Mapping) and snap.get("revision") is not None:
-                    resolved_ver = int(snap["revision"])
+            if "max_output_tokens" in args:
+                snap = ChatGenerationSettingsService().get_snapshot()
+            else:
+                snap = AgentExecutionSettingsService().get_snapshot()
+            if isinstance(snap, Mapping) and snap.get("revision") is not None:
+                resolved_ver = int(snap["revision"])
     except Exception as exc:
         # 独立单测（未初始化后端数据目录）保持优雅回退，真实执行时仍会 fail-closed
         logging.getLogger(__name__).debug("计划基线状态回退默认: %s", exc)
@@ -1682,8 +1680,8 @@ def register_default_global_tool_handlers(
     integration: Any,
 ) -> None:
     """为全局智能体注册全部真实只读查询与确认写入/付费执行器（零占位回执）。"""
-    from gw.agent_runtime.gates import GateKind, GateState, require_gate_for_tool
     from gw.agent_runtime.adapters.pipeline_tools import sanitize_tool_result
+    from gw.agent_runtime.gates import GateKind, GateState, require_gate_for_tool
     from gw.agent_runtime.models import ToolCostState
     from gw.asset_registry import repository as asset_repo
     from gw.core import asset_visibility

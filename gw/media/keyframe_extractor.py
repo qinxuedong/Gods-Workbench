@@ -51,7 +51,7 @@ def _tool(name: str) -> str:
 
 def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(
+        return subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             args,
             capture_output=True,
             text=True,
@@ -346,7 +346,7 @@ def extract_keyframes(
 def _decode_frame_once(args: list[str]) -> subprocess.CompletedProcess[bytes]:
     """执行一次单帧解码；超时/启动失败统一按媒体进程失败收口。"""
     try:
-        return subprocess.run(
+        return subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             args,
             capture_output=True,
             timeout=_PROCESS_TIMEOUT_SECONDS,

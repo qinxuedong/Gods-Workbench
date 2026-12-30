@@ -97,13 +97,13 @@ def fetch_sponsors_page(
         "ts": timestamp,
         "sign": build_signature(user_id, token, params_json, timestamp),
     }
-    req = urllib.request.Request(
+    req = urllib.request.Request(  # noqa: S310  # 仅请求固定 HTTPS 赞助商 API 端点
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # 仅请求固定 HTTPS 赞助商 API 端点
         data = json.loads(resp.read().decode("utf-8"))
     if not isinstance(data, dict) or data.get("ec") != 200:
         msg = data.get("em") if isinstance(data, dict) else "invalid response"

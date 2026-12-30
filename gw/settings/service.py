@@ -42,7 +42,7 @@ import shutil
 import stat
 import threading
 from collections.abc import Iterable, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -50,8 +50,7 @@ from pydantic import ValidationError
 
 from gw.core import storage
 from gw.core.errors import CleanroomException
-from gw.settings import credentials
-from gw.settings import execution_config
+from gw.settings import credentials, execution_config
 from gw.settings.models import (
     DATA_STATUS_NOT_CONFIGURED,
     DATA_STATUS_OK,
@@ -107,7 +106,7 @@ _CREDENTIAL_EXACT_KEYS = frozenset(
 
 def _now_iso() -> str:
     """生成标准 ISO 8601 UTC 时间戳字符串。"""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _is_credential_key(key: str) -> bool:
@@ -904,10 +903,8 @@ class StorageSettingsService:
         exact_path_keys: set[str] = set()
         for raw_p in (primary_path, alias_path):
             if raw_p:
-                try:
+                with contextlib.suppress(CleanroomException):
                     exact_path_keys.add(storage.directory_path_key(raw_p))
-                except CleanroomException:
-                    pass
 
         def _entry_exact_match(entry: dict[str, Any]) -> bool:
             eid = str(entry.get("id") or "").strip()

@@ -1528,6 +1528,7 @@ def test_native_open_never_overwrites_user_named_files(client, monkeypatch, tmp_
         "/api/god_workflow/open-in-comfy/" + workflow_id, headers=HEADERS
     ).json()
     assert "COMFY_WORKFLOW_WRITE_FAILED" in repeated["data_gaps"]
+    assert repeated["saved_path"] == ""
     assert target.read_text(encoding="utf-8") == "manually changed bridge file"
 
 
@@ -1606,7 +1607,7 @@ print(json.dumps({'job_id':task['job_id'], 'remote_task_id':task['remote_task_id
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
     }
-    restarted = subprocess.run(
+    restarted = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", code],
         env=environment,
         cwd=Path(__file__).resolve().parents[2],

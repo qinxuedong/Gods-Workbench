@@ -44,11 +44,12 @@ import subprocess
 import threading
 import time
 import traceback
-from contextlib import contextmanager
+from collections.abc import Iterable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from datetime import datetime, timezone
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable, Literal
+from typing import Any, Literal
 from urllib.parse import unquote, urlparse, urlsplit
 from uuid import uuid4
 
@@ -174,14 +175,14 @@ def _tool(name: str) -> str:
     path = resolve_ffmpeg_tool(name).path
     if not path:
         _unavailable(
-            "/api/media", "FFMPEG_NOT_AVAILABLE", "未找到 %s，媒体处理能力不可用" % name
+            "/api/media", "FFMPEG_NOT_AVAILABLE", f"未找到 {name}，媒体处理能力不可用"
         )
     return path
 
 
 def _run(args: list[str], timeout: int = FFMPEG_TIMEOUT) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(args, capture_output=True, timeout=timeout, check=False)
+        return subprocess.run(args, capture_output=True, timeout=timeout, check=False)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
     except (OSError, subprocess.TimeoutExpired):
         _unavailable("/api/media", "MEDIA_PROCESS_FAILED", "媒体处理进程执行失败")
 
@@ -500,7 +501,7 @@ def _resolve_cache_directory_locked(
     mode = str((settings or {}).get("mode") or "source")
     if mode == "custom":
         return _custom_cache_directory(settings, folder)
-    relative = "%s/%s" % (cache_root_relative(), storage.root_identity_id(source.parent))
+    relative = f"{cache_root_relative()}/{storage.root_identity_id(source.parent)}"
     directory = storage.resolve_output_directory(relative, must_exist=False)
     directory.mkdir(parents=True, exist_ok=True)
     return relative, storage.resolve_output_directory(relative)
@@ -734,7 +735,7 @@ def _decode_jxl_source(path: Path) -> bytes:
     ffmpeg = resolve_ffmpeg_tool("ffmpeg").path
     if ffmpeg:
         try:
-            result = subprocess.run(
+            result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 [
                     ffmpeg,
                     "-hide_banner",
@@ -762,15 +763,16 @@ def _decode_jxl_source(path: Path) -> bytes:
             pass
 
     # 若安装环境无 ffmpeg 或其未编入 libjxl，复用官方 libjxl 工具链 djxl 解码。
-    from gw.core import jxl_tool
     import tempfile
+
+    from gw.core import jxl_tool
 
     djxl, _ = jxl_tool._find_tool("djxl")
     if djxl:
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 out_png = Path(tmp) / "decoded.png"
-                result = subprocess.run(
+                result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                     [djxl, str(path), str(out_png)],
                     capture_output=True,
                     timeout=FFMPEG_TIMEOUT,
@@ -784,6 +786,7 @@ def _decode_jxl_source(path: Path) -> bytes:
             pass
 
     _unavailable("/api/media", "JXL_DECODE_FAILED", "JXL 素材解码失败")
+    raise RuntimeError("unreachable")
 
 
 def _encode_jxl_thumbnail(png_bytes: bytes) -> bytes:
@@ -791,7 +794,7 @@ def _encode_jxl_thumbnail(png_bytes: bytes) -> bytes:
     result_bytes = b""
     for distance in (2.0, 3.0, 4.0, 5.0, 7.0, 10.0, 13.0, 15.0):
         try:
-            result = subprocess.run(
+            result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 [
                     ffmpeg,
                     "-hide_banner",
@@ -1379,7 +1382,7 @@ def generate_thumbnail(payload: dict[str, Any]) -> dict[str, Any]:
 
 def _preview_source_identity_from_stat(stat: os.stat_result, path: Path | None = None) -> str:
     """从已取的 stat 结果算源身份摘要，保证 ETag 键与缓存键看到同一份源状态。"""
-    raw = "%d:%d" % (stat.st_size, stat.st_mtime_ns)
+    raw = f"{stat.st_size}:{stat.st_mtime_ns}"
     if path is not None and path.suffix.lower() in _FONT_SUFFIXES:
         raw += ":font-sample-v2"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
@@ -1413,13 +1416,13 @@ def _preview_cache_name(
     """
     stem = _preview_cache_stem(key, width)
     if video:
-        return "%s-%s.frame.jpg" % (stem, identity)
+        return f"{stem}-{identity}.frame.jpg"
     extension = {"png": ".jpg.png", "jxl": ".jxl", "webp": ".webp"}.get(
         image_format
     )
     if extension is None:
         raise CleanroomException(400, "INVALID_REQUEST", "缩略图格式不受支持")
-    return "%s-%s%s" % (stem, identity, extension)
+    return f"{stem}-{identity}{extension}"
 
 
 def _cached_preview_bytes(target: Path) -> bytes | None:
@@ -1673,7 +1676,7 @@ def _asset_version_timestamp(asset: dict[str, Any]) -> int | None:
         try:
             value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
             if value.tzinfo is None:
-                value = value.replace(tzinfo=timezone.utc)
+                value = value.replace(tzinfo=UTC)
             milliseconds = int(value.timestamp() * 1000)
         except (TypeError, ValueError, OverflowError, OSError):
             continue
@@ -2066,7 +2069,7 @@ def _preview_fast_etag(
             digest,
         )
     )
-    return '"%s"' % hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32]
+    return '"{}"'.format(hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32])
 
 
 def _cache_target_is_safe(root: Path, bucket: Path, target: Path) -> bool:
@@ -2540,7 +2543,7 @@ def preview_etag(payload: dict[str, Any]) -> dict[str, Any] | None:
             )
         )
         return {
-            "etag": '"%s"' % hashlib.sha256(key.encode("utf-8")).hexdigest()[:32],
+            "etag": '"{}"'.format(hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]),
             "path": path,
             "settings": settings,
             "cache_dir": cache_dir,
@@ -2655,10 +2658,8 @@ def preview_bytes(payload: dict[str, Any]) -> dict[str, Any]:
                 res["fallback"] = fallback_reason
             return res
         # 坏缓存（截断 / 非图片）：清掉后按未命中重算。
-        try:
+        with contextlib.suppress(OSError):
             target.unlink()
-        except OSError:
-            pass
 
     if not video and path.suffix.lower() not in _FONT_SUFFIXES:
         try:
@@ -2749,7 +2750,7 @@ def _video_frame_bytes(path: Path, width: int) -> bytes:
                 "-frames:v",
                 "1",
                 "-vf",
-                "scale=%d:-1" % width,
+                f"scale={width}:-1",
                 str(target),
             ]
         )
@@ -2915,7 +2916,7 @@ def resolve_project_media_target(
         episode_code=episode_code,
         create=create,
     )
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     short_token = uuid4().hex[:8]
     safe_prefix = storage.sanitize_ascii_media_filename(
         prefix,
@@ -2995,10 +2996,8 @@ def persist_project_media_output(
         )
     except Exception:
         if not existed:
-            try:
+            with contextlib.suppress(OSError):
                 target_path.unlink(missing_ok=True)
-            except OSError:
-                pass
         raise
     return {
         "asset_id": asset["asset_id"],
@@ -3075,7 +3074,7 @@ def _transcode_output_name(path: Path) -> str:
         (storage.relative_display(path), str(stat.st_size), str(stat.st_mtime_ns))
     )
     digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
-    return "%s.mp4" % digest
+    return f"{digest}.mp4"
 
 
 def _transcode_video_file(path: Path, target: Path, *, ffmpeg: str | None = None) -> int:
@@ -3105,10 +3104,8 @@ def _transcode_video_file(path: Path, target: Path, *, ffmpeg: str | None = None
             _unavailable("/api/media", "MEDIA_PROCESS_FAILED", "媒体转码失败")
         os.replace(partial, target)
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             partial.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
     return int(target.stat().st_size)
 
@@ -3122,7 +3119,7 @@ def _transcode_thumbnail_video(
     cache_label, directory = resolve_cache_directory(settings, path)
     name = _transcode_output_name(path)
     target = directory / name
-    output = "%s/%s" % (cache_label.rstrip("/\\"), name)
+    output = "{}/{}".format(cache_label.rstrip("/\\"), name)
     if not replace_existing and _transcode_cache_is_fresh(target, path):
         return {"status": "cached", "output": output, "bytes": int(target.stat().st_size)}
     size = _transcode_video_file(path, target)
@@ -3299,30 +3296,32 @@ def download_remote_image_bytes(
             503, "HTTPX_NOT_AVAILABLE", "未安装 httpx，无法抓取远端图片"
         ) from None
     try:
-        with httpx.Client(
-            timeout=httpx.Timeout(float(timeout), connect=10.0),
-            follow_redirects=False,
-            trust_env=False,
-        ) as client:
-            with client.stream(
+        with (
+            httpx.Client(
+                timeout=httpx.Timeout(float(timeout), connect=10.0),
+                follow_redirects=False,
+                trust_env=False,
+            ) as client,
+            client.stream(
                 "GET", clean_url, headers={"User-Agent": "Gods-Workbench/cleanroom"}
-            ) as response:
-                if 300 <= response.status_code < 400:
+            ) as response,
+        ):
+            if 300 <= response.status_code < 400:
+                raise CleanroomException(
+                    502, "UPSTREAM_INVALID_IMAGE", "远端图片返回未授权重定向，已拒绝抓取"
+                )
+            if not 200 <= response.status_code < 300:
+                raise CleanroomException(
+                    502, "UPSTREAM_INVALID_IMAGE", "远端图片下载失败"
+                )
+            content_type = response.headers.get("content-type") or ""
+            content = bytearray()
+            for chunk in response.iter_bytes(chunk_size=65536):
+                if len(content) + len(chunk) > MAX_REMOTE_BYTES:
                     raise CleanroomException(
-                        502, "UPSTREAM_INVALID_IMAGE", "远端图片返回未授权重定向，已拒绝抓取"
+                        413, "PAYLOAD_TOO_LARGE", "远端图片超过16MB上限"
                     )
-                if not 200 <= response.status_code < 300:
-                    raise CleanroomException(
-                        502, "UPSTREAM_INVALID_IMAGE", "远端图片下载失败"
-                    )
-                content_type = response.headers.get("content-type") or ""
-                content = bytearray()
-                for chunk in response.iter_bytes(chunk_size=65536):
-                    if len(content) + len(chunk) > MAX_REMOTE_BYTES:
-                        raise CleanroomException(
-                            413, "PAYLOAD_TOO_LARGE", "远端图片超过16MB上限"
-                        )
-                    content.extend(chunk)
+                content.extend(chunk)
     except CleanroomException:
         raise
     except httpx.TimeoutException:
@@ -3353,24 +3352,23 @@ def fetch_remote_image(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         with httpx.Client(
             timeout=20.0, follow_redirects=False, trust_env=False
-        ) as client:
-            with client.stream(
-                "GET", url, headers={"User-Agent": "Gods-Workbench/cleanroom"}
-            ) as response:
-                if not 200 <= response.status_code < 300:
-                    _unavailable(
-                        "/api/online-image",
-                        "REMOTE_FETCH_FAILED",
-                        "远端图片未返回成功状态",
+        ) as client, client.stream(
+            "GET", url, headers={"User-Agent": "Gods-Workbench/cleanroom"}
+        ) as response:
+            if not 200 <= response.status_code < 300:
+                _unavailable(
+                    "/api/online-image",
+                    "REMOTE_FETCH_FAILED",
+                    "远端图片未返回成功状态",
+                )
+            content_type = response.headers.get("content-type") or ""
+            content = bytearray()
+            for chunk in response.iter_bytes(chunk_size=65536):
+                if len(content) + len(chunk) > MAX_REMOTE_BYTES:
+                    raise CleanroomException(
+                        413, "PAYLOAD_TOO_LARGE", "远端图片超过16MB上限"
                     )
-                content_type = response.headers.get("content-type") or ""
-                content = bytearray()
-                for chunk in response.iter_bytes(chunk_size=65536):
-                    if len(content) + len(chunk) > MAX_REMOTE_BYTES:
-                        raise CleanroomException(
-                            413, "PAYLOAD_TOO_LARGE", "远端图片超过16MB上限"
-                        )
-                    content.extend(chunk)
+                content.extend(chunk)
     except CleanroomException:
         raise
     except Exception:
@@ -3408,7 +3406,7 @@ def fetch_remote_image(payload: dict[str, Any]) -> dict[str, Any]:
 
     out_dir = _output_dir("online")
     # 确定性文件名：用 URL 的 SHA-256 摘要前缀，避免跨进程非确定（不依赖 hash()）。
-    name = "online-%s.img" % hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    name = "online-{}.img".format(hashlib.sha256(url.encode("utf-8")).hexdigest()[:16])
     target = out_dir / name
     target.write_bytes(content)
     return {
@@ -3445,7 +3443,7 @@ def run_background_thumbnail(payload: dict[str, Any]) -> tuple[str, str]:
 
     def mutate(raw: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         raw["sequence"] = int(raw.get("sequence", 0)) + 1
-        job_id = "tjob_%04d" % raw["sequence"]
+        job_id = f"tjob_{raw['sequence']:04d}"
         record = {
             "job_id": job_id,
             "status": "succeeded",
@@ -3463,7 +3461,7 @@ def run_background_thumbnail(payload: dict[str, Any]) -> tuple[str, str]:
         return job_id, dict(record)
 
     job_id, _ = _job_state().mutate(mutate)
-    return job_id, "/api/asset-thumbnails/jobs/%s" % job_id
+    return job_id, f"/api/asset-thumbnails/jobs/{job_id}"
 
 
 # ---------------------------------------------------------------------------
@@ -3644,7 +3642,7 @@ def _preview_all_workers(payload: dict[str, Any] | None) -> int:
             raise CleanroomException(
                 400,
                 "INVALID_PREVIEW_WORKERS",
-                "workers 必须是 1 到 %d 的整数" % PREVIEW_ALL_MAX_WORKERS,
+                f"workers 必须是 1 到 {PREVIEW_ALL_MAX_WORKERS} 的整数",
             ) from None
         return max(1, min(PREVIEW_ALL_MAX_WORKERS, requested))
     cpu = os.cpu_count() or 4
@@ -3988,7 +3986,7 @@ def _start_preview_all_job(payload: dict[str, Any]) -> tuple[str, str, int]:
         if _preview_all_live(existing_id):
             return (
                 existing_id,
-                "/api/asset-thumbnails/jobs/%s" % existing_id,
+                f"/api/asset-thumbnails/jobs/{existing_id}",
                 int((record.get("progress") or {}).get("total") or 0),
             )
         # 进程重启、崩溃或线程异常退出都会留下永远 ``running`` 的记录；不复原就
@@ -4027,7 +4025,7 @@ def _start_preview_all_job(payload: dict[str, Any]) -> tuple[str, str, int]:
 
     def mutate(raw: dict[str, Any]) -> str:
         raw["sequence"] = int(raw.get("sequence", 0)) + 1
-        job_id = "pjob_%04d" % raw["sequence"]
+        job_id = f"pjob_{raw['sequence']:04d}"
         raw.setdefault("jobs", {})[job_id] = {
             "job_id": job_id,
             "status": "running",
@@ -4069,7 +4067,7 @@ def _start_preview_all_job(payload: dict[str, Any]) -> tuple[str, str, int]:
                     "resolved_paths": resolved_paths,
                     "manual_work_started": True,
                 },
-                name="preview-all-%s" % job_id,
+                name=f"preview-all-{job_id}",
                 daemon=True,
             ).start()
         except (OSError, RuntimeError):
@@ -4099,7 +4097,7 @@ def _start_preview_all_job(payload: dict[str, Any]) -> tuple[str, str, int]:
             },
             finished_at=storage.now_iso(),
         )
-    return job_id, "/api/asset-thumbnails/jobs/%s" % job_id, len(asset_ids)
+    return job_id, f"/api/asset-thumbnails/jobs/{job_id}", len(asset_ids)
 
 
 PREVIEW_ALL_CONTROL_ACTIONS = ("pause", "resume", "cancel")
@@ -4271,11 +4269,9 @@ def generate_storyboards(payload: dict[str, Any]) -> dict[str, Any]:
         # 真有分镜产物才把能力开关置真：前端据此显示九宫格入口。
         from gw.asset_registry import repository as registry
 
-        try:
+        # 能力开关写失败不影响已落盘产物，但不得虚报开关已生效。
+        with contextlib.suppress(CleanroomException):
             registry.update_feature("video_storyboard", True)
-        except CleanroomException:
-            # 能力开关写失败不影响已落盘产物，但不得虚报开关已生效。
-            pass
     return {
         "asset_id": head.get("asset_id", ""),
         "output": head.get("output", ""),
@@ -4300,7 +4296,7 @@ def run_background_storyboards(payload: dict[str, Any]) -> tuple[str, str]:
 
     def mutate(raw: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         raw["sequence"] = int(raw.get("sequence", 0)) + 1
-        job_id = "sjob_%04d" % raw["sequence"]
+        job_id = f"sjob_{raw['sequence']:04d}"
         record = {
             "job_id": job_id,
             "kind": "storyboards",
@@ -4319,7 +4315,7 @@ def run_background_storyboards(payload: dict[str, Any]) -> tuple[str, str]:
         return job_id, dict(record)
 
     job_id, _ = _job_state().mutate(mutate)
-    return job_id, "/api/asset-thumbnails/jobs/%s" % job_id
+    return job_id, f"/api/asset-thumbnails/jobs/{job_id}"
 
 
 def get_job(job_id: str) -> dict[str, Any]:
@@ -4373,13 +4369,13 @@ def _thumbnail_filename(
         or not all(ch.isalnum() or ch in "_-" for ch in asset_id)
     ):
         raise CleanroomException(400, "INVALID_ASSET_ID", "素材标识不是安全单段")
-    suffix = "-w%04d" % width if width else ""
+    suffix = f"-w{width:04d}" if width else ""
     extension = {"png": ".jpg.png", "jxl": ".jxl", "webp": ".webp"}.get(
         image_format
     )
     if extension is None:
         raise CleanroomException(400, "INVALID_REQUEST", "缩略图格式不受支持")
-    return "%s%s%s" % (asset_id, suffix, extension)
+    return f"{asset_id}{suffix}{extension}"
 
 
 def _atomic_write_bytes(target: Path, data: bytes, *, durable: bool = True) -> None:
@@ -4668,7 +4664,5 @@ def _sync_storyboard_feature() -> None:
         # 帧文件（.png）与九宫格合成单图（.jpg）任一类还在，就说明产物未清空。
         if normalized.endswith(".png") or normalized.endswith(".jpg"):
             return
-    try:
+    with contextlib.suppress(CleanroomException):
         registry.update_feature("video_storyboard", False)
-    except CleanroomException:
-        pass

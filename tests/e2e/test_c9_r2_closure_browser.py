@@ -24,8 +24,8 @@ from playwright_support import open_playwright
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE_ROOT = REPO_ROOT / ".local" / "qa" / "C9-evidence"
-PASSWORD_OWNER = "Owner2026"
-PASSWORD_REVIEWER = "Reviewer2026"
+PASSWORD_OWNER = "Owner2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+PASSWORD_REVIEWER = "Reviewer2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 def _real_run_enabled(environ: dict[str, str] | None = None) -> bool:
@@ -181,7 +181,7 @@ class _OwnedServer:
         log = self.log_path.open("ab")
         try:
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            self.process = subprocess.Popen(
+            self.process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                 [sys.executable, str(self.root / "run.py"), "--test"],
                 cwd=self.root,
                 env=self.env,

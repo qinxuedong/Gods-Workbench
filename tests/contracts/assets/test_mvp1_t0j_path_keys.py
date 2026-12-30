@@ -6,7 +6,8 @@ import unicodedata
 
 import pytest
 
-from gw.asset_registry import index_jobs, repository as repo
+from gw.asset_registry import index_jobs
+from gw.asset_registry import repository as repo
 from gw.core import storage
 from gw.core.errors import CleanroomException
 from gw.settings.service import default_storage_settings_service

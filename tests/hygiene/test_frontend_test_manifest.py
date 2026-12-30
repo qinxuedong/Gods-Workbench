@@ -49,7 +49,7 @@ def test_frontend_node_files_manifest_matches_git_tracked_mjs() -> None:
 
     # 从 git 查询已跟踪的 tests/frontend/*.mjs
     proc = subprocess.run(
-        ["git", "ls-files", "tests/frontend/*.mjs"],
+        ["git", "ls-files", "tests/frontend/*.mjs"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=repo_root,
         capture_output=True,
         text=True,

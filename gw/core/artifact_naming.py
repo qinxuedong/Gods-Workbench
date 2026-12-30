@@ -343,10 +343,7 @@ def sanitize_storage_filename(filename: str, fallback_id: str | None = None) -> 
 
     # 检查是否为 Windows 保留字或空
     if not cleaned_stem or cleaned_stem.upper() in _WINDOWS_RESERVED_NAMES:
-        if fallback_id:
-            cleaned_stem = str(fallback_id).strip()
-        else:
-            cleaned_stem = "artifact"
+        cleaned_stem = str(fallback_id).strip() if fallback_id else "artifact"
 
     final_ext = f".{ext}" if ext and _RE_SAFE_SEGMENT.match(ext) else ""
     return f"{cleaned_stem}{final_ext}"

@@ -40,19 +40,15 @@ import inspect
 import json
 import re
 from collections import OrderedDict
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
-from gw.agent_runtime.gates import (
-    GateKind,
-    GateState,
-    GateStore,
-    require_gate_for_tool,
-)
 from gw.agent_runtime.errors import DomainError
+from gw.agent_runtime.gates import GateKind, GateState, GateStore, require_gate_for_tool
 from gw.agent_runtime.models import ErrorCode, Identifier, ToolCostState, ToolRiskLevel
 from gw.agent_runtime.policy import CapabilityRegistry, ToolRegistration
 from gw.core.errors import CleanroomException, VersionConflictException

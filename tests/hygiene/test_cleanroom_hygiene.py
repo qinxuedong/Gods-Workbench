@@ -9,6 +9,20 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+# 准入登记的加载、合并与校验同为单一来源：`tests/hygiene/cleanroom_admission.py`。
+# QIN-465 起登记按票拆分为 `fixtures/admissions/issue-<票号>.json`，本文件读的是
+# 「基础账本 ∪ 全部分片」的并集视图，历史断言与算法保持不变。
+from cleanroom_admission import (  # noqa: E402
+    BASE_METADATA_PATH as ADMISSION_BASE_METADATA_PATH,
+)
+from cleanroom_admission import (
+    AdmissionMetadataError,
+    canonical_sha256,
+)
+from cleanroom_admission import (
+    load_admission_metadata as load_admission_union,
+)
+
 # 禁用扩展名 / 白名单的**唯一事实来源**：`tests/hygiene/cleanroom_extensions.py`。
 # 历史教训：同一份清单曾在三个位置各写一遍，并已实际漂移（39 / 39 / 27 项）。
 # 因此此处**禁止再写字面量**，一律从单一来源导入；CI 侧由下述契约用例反查比对。
@@ -18,21 +32,11 @@ from cleanroom_extensions import (  # noqa: E402
     REQUIRED_BANNED_EXTENSIONS,
 )
 
-# 准入登记的加载、合并与校验同为单一来源：`tests/hygiene/cleanroom_admission.py`。
-# QIN-465 起登记按票拆分为 `fixtures/admissions/issue-<票号>.json`，本文件读的是
-# 「基础账本 ∪ 全部分片」的并集视图，历史断言与算法保持不变。
-from cleanroom_admission import (  # noqa: E402
-    BASE_METADATA_PATH as ADMISSION_BASE_METADATA_PATH,
-    AdmissionMetadataError,
-    canonical_sha256,
-    load_admission_metadata as load_admission_union,
-)
-
 
 def _pytest_cleanroom_allowlist_is_consistent() -> None:
     """唯一来源自检：必需集合不得超出实际清单（防止来源文件自身被削）。"""
     assert REQUIRED_BANNED_EXTENSIONS <= BANNED_EXTENSIONS
-    assert ALLOWED_BINARY_ALLOWLIST == {
+    assert {
         "start.bat",
         "web/vendor/fonts/SourceHanSansCN-Bold.otf",
         "web/vendor/fonts/SourceHanSansCN-Medium.otf",
@@ -42,7 +46,7 @@ def _pytest_cleanroom_allowlist_is_consistent() -> None:
         "docs/assets/brand/gods-workbench-logo-inverted.svg",
         "docs/assets/brand/gods-workbench-github-banner.svg",
         "docs/assets/brand/gods-workbench-icon.svg",
-    }
+    } == ALLOWED_BINARY_ALLOWLIST
 
 
 _pytest_cleanroom_allowlist_is_consistent()
@@ -61,7 +65,7 @@ def _canonical_sha256(path: Path) -> str:
 def _git_visible_paths(repo_root: Path) -> list[str]:
     """列出 Git 已跟踪及非忽略未跟踪路径，包括被忽略但已跟踪的文件。"""
     result = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=repo_root,
         check=False,
         capture_output=True,
@@ -97,7 +101,7 @@ def test_no_banned_binary_assets(repo_root: Path):
 
 def _init_binary_scan_repo(root: Path) -> None:
     subprocess.run(
-        ["git", "init", "--quiet"], cwd=root, check=True, capture_output=True
+        ["git", "init", "--quiet"], cwd=root, check=True, capture_output=True  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
     )
 
 
@@ -134,7 +138,7 @@ def test_ignored_local_runtime_video_passes_until_force_tracked(tmp_path: Path) 
 
     assert _banned_binary_paths(tmp_path) == []
     subprocess.run(
-        ["git", "add", "--force", "--", ".local/runtime-dev/sample.mp4"],
+        ["git", "add", "--force", "--", ".local/runtime-dev/sample.mp4"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=tmp_path,
         check=True,
         capture_output=True,

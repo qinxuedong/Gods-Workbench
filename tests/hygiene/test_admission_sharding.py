@@ -16,7 +16,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from cleanroom_admission import (
     BASE_METADATA_PATH,
     SHARD_DIR_PATH,
@@ -69,8 +68,8 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
         "GIT_COMMITTER_NAME": "hygiene-test",
         "GIT_COMMITTER_EMAIL": "hygiene-test@example.invalid",
     }
-    return subprocess.run(
-        ["git", *args], cwd=root, check=False, capture_output=True, text=True, env=env
+    return subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        ["git", *args], cwd=root, check=False, capture_output=True, text=True, env=env  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
     )
 
 

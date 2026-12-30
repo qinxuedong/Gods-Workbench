@@ -9,9 +9,9 @@ import time
 from math import ceil
 from pathlib import Path
 
+import psutil
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-import psutil
 
 import gw.api.routes_decision as decision_routes
 from gw.decision.router import DecisionRouter, KevDecisionBackend, LocalDecisionBackend

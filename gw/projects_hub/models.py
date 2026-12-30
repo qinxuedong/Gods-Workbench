@@ -17,7 +17,7 @@
 严格对齐 docs/contracts/PROJECTS-HUB-INTERFACE-CATALOG.yaml 及相关黄金夹具。
 """
 
-from enum import Enum
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -48,7 +48,7 @@ class ProjectMediaCleanupSummary(BaseModel):
     partial_failure: bool = Field(False, description="是否存在部分清理失败")
 
 
-class ProjectType(str, Enum):
+class ProjectType(StrEnum):
     """项目类型枚举。"""
 
     FILM = "film"

@@ -9,9 +9,9 @@ back to S1).
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -144,7 +144,7 @@ vm.runInContext(read('web/js/controllers/production-controller.js'), ctx);
   }));
 })();
 """
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [node_bin, "-e", script, str(REPO_ROOT)],
         capture_output=True,
         text=True,

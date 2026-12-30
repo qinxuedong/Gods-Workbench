@@ -265,7 +265,7 @@ def test_qin604_registry_read_latency_report(tmp_path: Path, monkeypatch: pytest
     for name, scale in report["scales"].items():
         assert scale["folder_click"]["request_count"] == 32, name
         assert scale["folder_click"]["asset_registry_parse_count"] <= 1, (
-            "%s 档解析次数应 ≤1，实际 %s" % (name, scale["folder_click"]["asset_registry_parse_count"])
+            "{} 档解析次数应 ≤1，实际 {}".format(name, scale["folder_click"]["asset_registry_parse_count"])
         )
         assert scale["assets_endpoint"]["n"] == CONCURRENCY * ROUNDS
         assert scale["media_preview_endpoint"]["n"] == CONCURRENCY * ROUNDS

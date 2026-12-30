@@ -27,7 +27,7 @@ api.getRegistryProject('prj-0001');
 api.updateRegistryProject('prj-0001', {expected_version: 1, name: '更新'});
 process.stdout.write(JSON.stringify(calls));
 """
-    result = subprocess.run([node, "-e", script, str(source_path)], capture_output=True, text=True,
+    result = subprocess.run([node, "-e", script, str(source_path)], capture_output=True, text=True,  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                             encoding="utf-8", timeout=15, check=True)
     calls = json.loads(result.stdout)
     assert calls[0]["url"] == "/api/projects/prj-0001"
@@ -63,7 +63,7 @@ vm.createContext(context);vm.runInContext(source.slice(a,b),context);
 context.setProjectDirectoryTemplateDefault('dtpl_1').then(()=>console.log(JSON.stringify(requests)));
 """
     # QIN-591：setProjectDirectoryTemplateDefault 已随设置域拆到 settings.js。
-    result = subprocess.run([node, "-e", script, str(ROOT / "web/js/modules/asset-manager/settings.js")],
+    result = subprocess.run([node, "-e", script, str(ROOT / "web/js/modules/asset-manager/settings.js")],  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                             capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == [{"id": "dtpl_1", "body": {"expected_version": 4}}]
@@ -100,7 +100,7 @@ vm.createContext(context);vm.runInContext('const VERSION_CONFLICT_MESSAGE = Stri
  console.log(JSON.stringify({reloads,applied,cursor:context.registryNextCursor,offset:context.registryNextOffset}));
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """
-    result = subprocess.run([node, "-e", script, str(ROOT / "web/js/modules/asset-manager.js")],
+    result = subprocess.run([node, "-e", script, str(ROOT / "web/js/modules/asset-manager.js")],  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                             capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {"reloads": 1, "applied": 0, "cursor": "", "offset": 0}

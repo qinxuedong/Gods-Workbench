@@ -9,8 +9,9 @@ import hashlib
 import http.server
 import json
 import threading
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Dict, Iterable, List
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,7 +28,7 @@ TEMPLATE_LICENSE = b"OFL 1.1 template fixture"
 
 
 class _TemplateHandler(http.server.BaseHTTPRequestHandler):
-    paths: List[str] = []
+    paths: list[str] = []
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 约定
         path = self.path.split("?", 1)[0]
@@ -73,7 +74,7 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _face(name: str, weight: int = 400) -> Dict[str, Any]:
+def _face(name: str, weight: int = 400) -> dict[str, Any]:
     path = f"ofl/{name.replace(' ', '')}/{name.replace(' ', '')}-{weight}.ttf"
     return {
         "path": path,
@@ -87,7 +88,7 @@ def _face(name: str, weight: int = 400) -> Dict[str, Any]:
     }
 
 
-def _family(name: str, category: str, language_ids: Iterable[int], scripts: Iterable[str]) -> Dict[str, Any]:
+def _family(name: str, category: str, language_ids: Iterable[int], scripts: Iterable[str]) -> dict[str, Any]:
     return {
         "family": name,
         "category": category,
@@ -107,7 +108,7 @@ def _family(name: str, category: str, language_ids: Iterable[int], scripts: Iter
     }
 
 
-def _write_index(directory: Path, sources: Dict[str, List[Dict[str, Any]]]) -> Path:
+def _write_index(directory: Path, sources: dict[str, list[dict[str, Any]]]) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     upstream = {"google-fonts": ("google/fonts", "google-fonts.json"), "noto": ("notofonts", "noto.json")}
     entries = []
@@ -216,7 +217,7 @@ def _write_template_index(directory: Path, base: str) -> None:
     )
 
 
-def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, index_dir: Path | None = None) -> Dict[str, Path]:
+def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, index_dir: Path | None = None) -> dict[str, Path]:
     data = tmp_path / "data"
     data.mkdir()
     roots = tmp_path / "roots"

@@ -17,20 +17,20 @@
 严格对齐 docs/contracts/CANVAS-INTERFACE-CATALOG.yaml 与 docs/fixtures 夹具规范。
 """
 
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class CanvasMode(str, Enum):
+class CanvasMode(StrEnum):
     """画布运行模式。"""
 
     CLASSIC = "classic"
     SMART = "smart"
 
 
-class CanvasNodeKind(str, Enum):
+class CanvasNodeKind(StrEnum):
     """统合画布的多模态节点词表（覆盖 5 大类 15 常用节点）；旧工作流自定义 kind 继续回环。"""
 
     # 输入与素材（4）
@@ -58,7 +58,7 @@ class CanvasNodeKind(str, Enum):
     TEXT_MEMO = "text_memo"
 
 
-class PortDataType(str, Enum):
+class PortDataType(StrEnum):
     """端口承载的数据类型。"""
 
     TEXT = "TEXT"
@@ -70,7 +70,7 @@ class PortDataType(str, Enum):
     CONDITION = "CONDITION"
 
 
-class SubCanvasType(str, Enum):
+class SubCanvasType(StrEnum):
     """项目子画布用途。"""
 
     STORYBOARD = "storyboard"

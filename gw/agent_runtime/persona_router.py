@@ -9,7 +9,6 @@ from typing import Any
 from .skill_loader import MountedSkill, SkillLoader
 from .sniffer import ContextSniffer, SniffResult
 
-
 ALWAYS_ON_TOOLS: tuple[str, ...] = (
     "task_status_inspect",
     "workbench_help_and_settings",

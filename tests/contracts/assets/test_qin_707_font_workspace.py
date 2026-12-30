@@ -16,8 +16,9 @@ import struct
 import threading
 import time
 import zlib
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -43,8 +44,8 @@ def _pad4(data: bytes) -> bytes:
     return data + b"\x00" * ((4 - len(data) % 4) % 4)
 
 
-def _name_table(records: Iterable[Tuple[int, str]]) -> bytes:
-    entries: List[bytes] = []
+def _name_table(records: Iterable[tuple[int, str]]) -> bytes:
+    entries: list[bytes] = []
     strings = b""
     for name_id, text in records:
         raw = text.encode("utf-16-be")
@@ -60,7 +61,7 @@ def _os2_table(
     weight: int = 400,
     width: int = 5,
     italic: bool = False,
-    panose: Tuple[int, int] = (2, 2),
+    panose: tuple[int, int] = (2, 2),
 ) -> bytes:
     data = bytearray(78)
     struct.pack_into(">H", data, 0, 4)
@@ -86,7 +87,7 @@ def _post_table(is_fixed_pitch: bool = False) -> bytes:
     return bytes(data)
 
 
-def _fvar_table(axes: Iterable[Tuple[str, float, float, float]]) -> bytes:
+def _fvar_table(axes: Iterable[tuple[str, float, float, float]]) -> bytes:
     axis_list = list(axes)
     header = struct.pack(">HHHHHHHH", 1, 0, 16, 2, len(axis_list), 20, 0, 0)
     body = b""
@@ -104,7 +105,7 @@ def _fvar_table(axes: Iterable[Tuple[str, float, float, float]]) -> bytes:
 
 def _cmap_table(codepoints: Iterable[int]) -> bytes:
     points = sorted(set(int(value) for value in codepoints))
-    groups: List[Tuple[int, int]] = []
+    groups: list[tuple[int, int]] = []
     for point in points:
         if groups and point == groups[-1][1] + 1:
             groups[-1] = (groups[-1][0], point)
@@ -125,12 +126,12 @@ def _font_tables(
     width: int = 5,
     italic: bool = False,
     codepoints: Iterable[int] = (0x41, 0x61, 0x4E2D),
-    variable_axes: Optional[Iterable[Tuple[str, float, float, float]]] = None,
+    variable_axes: Iterable[tuple[str, float, float, float]] | None = None,
     is_fixed_pitch: bool = False,
-    extra_names: Optional[Dict[int, str]] = None,
-    panose: Tuple[int, int] = (2, 2),
-) -> Dict[str, bytes]:
-    records: List[Tuple[int, str]] = [
+    extra_names: dict[int, str] | None = None,
+    panose: tuple[int, int] = (2, 2),
+) -> dict[str, bytes]:
+    records: list[tuple[int, str]] = [
         (0, f"Copyright {family}"),
         (1, family),
         (2, subfamily),
@@ -143,7 +144,7 @@ def _font_tables(
     ]
     for name_id, text in (extra_names or {}).items():
         records.append((name_id, text))
-    tables: Dict[str, bytes] = {
+    tables: dict[str, bytes] = {
         "name": _name_table(records),
         "OS/2": _os2_table(weight=weight, width=width, italic=italic, panose=panose),
         "head": _head_table(italic=italic),
@@ -157,7 +158,7 @@ def _font_tables(
 
 
 def _build_sfnt(
-    tables: Dict[str, bytes],
+    tables: dict[str, bytes],
     flavor: bytes = b"\x00\x01\x00\x00",
     base_offset: int = 0,
 ) -> bytes:
@@ -173,11 +174,11 @@ def _build_sfnt(
     return flavor + struct.pack(">HHHH", len(tags), 0, 0, 0) + directory + body
 
 
-def _build_ttc(faces: List[Dict[str, bytes]], flavor: bytes = b"\x00\x01\x00\x00") -> bytes:
+def _build_ttc(faces: list[dict[str, bytes]], flavor: bytes = b"\x00\x01\x00\x00") -> bytes:
     count = len(faces)
     header_len = 12 + 4 * count
-    offsets: List[int] = []
-    blobs: List[bytes] = []
+    offsets: list[int] = []
+    blobs: list[bytes] = []
     cursor = header_len
     for tables in faces:
         blob = _build_sfnt(tables, flavor=flavor, base_offset=cursor)
@@ -189,7 +190,7 @@ def _build_ttc(faces: List[Dict[str, bytes]], flavor: bytes = b"\x00\x01\x00\x00
     return header + b"".join(blobs)
 
 
-def _build_woff(tables: Dict[str, bytes], flavor: bytes = b"\x00\x01\x00\x00") -> bytes:
+def _build_woff(tables: dict[str, bytes], flavor: bytes = b"\x00\x01\x00\x00") -> bytes:
     tags = sorted(tables)
     count = len(tags)
     header_len = 44 + 20 * count
@@ -378,19 +379,19 @@ def test_sfnt_degrades_woff2_and_rejects_malformed(tmp_path: Path) -> None:
 
 def _fake_repo(
     monkeypatch: pytest.MonkeyPatch,
-    assets: List[Dict[str, Any]],
-    files: Dict[str, Path],
+    assets: list[dict[str, Any]],
+    files: dict[str, Path],
 ) -> None:
     def fake_list_assets(
         limit: int,
         offset: int,
-        query: Optional[str],
-        kind: Optional[str],
-        archived: Optional[bool],
+        query: str | None,
+        kind: str | None,
+        archived: bool | None,
         *,
-        category: Optional[str] = None,
+        category: str | None = None,
         **_kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         assert category == "font"
         page = assets[offset:offset + limit]
         return {
@@ -532,7 +533,7 @@ def test_service_singleflight_and_cache_reuse(tmp_path: Path, monkeypatch: pytes
     original_parse = fonts_service.sfnt.parse_font_file
     lock = threading.Lock()
 
-    def counting_parse(path: Path, asset_id: str) -> List[Dict[str, Any]]:
+    def counting_parse(path: Path, asset_id: str) -> list[dict[str, Any]]:
         with lock:
             calls["count"] += 1
         time.sleep(0.08)
@@ -540,8 +541,8 @@ def test_service_singleflight_and_cache_reuse(tmp_path: Path, monkeypatch: pytes
 
     monkeypatch.setattr(fonts_service.sfnt, "parse_font_file", counting_parse)
 
-    results: List[Dict[str, Any]] = []
-    errors: List[BaseException] = []
+    results: list[dict[str, Any]] = []
+    errors: list[BaseException] = []
 
     def worker() -> None:
         try:
@@ -572,7 +573,7 @@ def test_service_singleflight_and_cache_reuse(tmp_path: Path, monkeypatch: pytes
 # ---------------------------------------------------------------------------
 
 
-def _runtime_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Dict[str, Path]:
+def _runtime_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     data = tmp_path / "data"
     roots = tmp_path / "roots"
     data.mkdir()
@@ -587,7 +588,7 @@ def _runtime_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Dict[str, P
     return {"data": data, "roots": roots}
 
 
-def _register_asset(asset_id: str, source: Path, kind: str) -> Dict[str, Any]:
+def _register_asset(asset_id: str, source: Path, kind: str) -> dict[str, Any]:
     root_id, canonical = storage.location_identity(source)
     info = source.stat()
     return {
@@ -618,7 +619,7 @@ def _register_asset(asset_id: str, source: Path, kind: str) -> Dict[str, Any]:
     }
 
 
-def _seed_real_fonts(runtime: Dict[str, Path]) -> Tuple[str, str]:
+def _seed_real_fonts(runtime: dict[str, Path]) -> tuple[str, str]:
     roots = runtime["roots"]
     normal = roots / "SourceHanSansCN-Normal.otf"
     bold = roots / "SourceHanSansCN-Bold.otf"

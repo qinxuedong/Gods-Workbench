@@ -9,7 +9,6 @@ import pytest
 from tests.contracts.projects.c5_permission_fixtures import headers, seed, subject
 from tests.contracts.projects.c5_permission_matrix_data import ACTIONS, CELLS
 
-
 # The data module intentionally contains only the generated matrix.  These
 # three route specs are kept here because their cells are limited to 401 and
 # the QA matrix requires the exact method/path for each action (R11).

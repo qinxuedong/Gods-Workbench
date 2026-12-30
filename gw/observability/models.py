@@ -26,7 +26,7 @@
 from __future__ import annotations
 
 import re
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -46,7 +46,7 @@ _RANGE_UNIT_MS = {
 }
 
 
-class DataStatus(str, Enum):
+class DataStatus(StrEnum):
     """数据可用性口径；未接入数据源必须是 NOT_INTEGRATED。"""
 
     OK = "ok"

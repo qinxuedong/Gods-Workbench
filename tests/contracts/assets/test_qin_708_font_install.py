@@ -10,7 +10,7 @@ import http.server
 import json
 import threading
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -39,7 +39,7 @@ def _sha(body: bytes) -> str:
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
-    hits: Dict[str, int] = {}
+    hits: dict[str, int] = {}
     fail: set[str] = set()
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 约定
@@ -73,7 +73,7 @@ def server() -> str:
         httpd.server_close()
 
 
-def _face_entry(path: str, weight: int, body: bytes) -> Dict[str, Any]:
+def _face_entry(path: str, weight: int, body: bytes) -> dict[str, Any]:
     return {
         "path": path,
         "size": len(body),
@@ -165,7 +165,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: str):
         yield test_client, {"data": data, "roots": roots, "osfonts": os_fonts, "indexes": index_dir}
 
 
-def _family(test_client: TestClient) -> Dict[str, Any]:
+def _family(test_client: TestClient) -> dict[str, Any]:
     return test_client.get("/api/fonts/catalog", headers=AUTH).json()["families"][0]
 
 
@@ -612,7 +612,7 @@ def test_reconcile_cleans_orphan_os_entries(client) -> None:
     assert (os_dir / os_name).is_file()
 
     # 模拟崩溃：托管账本丢失，只剩 OS 账本与系统副本。
-    def _clear(state: Dict[str, Any]) -> Dict[str, Any]:
+    def _clear(state: dict[str, Any]) -> dict[str, Any]:
         state["entries"] = []
         state["revision"] = int(state.get("revision") or 1) + 1
         return state

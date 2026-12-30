@@ -947,10 +947,8 @@ def _shutdown_stream_sockets(*resources: Any) -> None:
             continue
         seen.add(oid)
         if isinstance(obj, socket.socket):
-            try:
+            with contextlib.suppress(OSError):
                 obj.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
             continue
         if depth >= 10 or isinstance(obj, (str, bytes, int, float, bool, dict, list, tuple, set, type(None))):
             continue

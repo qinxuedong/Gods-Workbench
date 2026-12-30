@@ -165,8 +165,8 @@ def _terminate_owned(process: subprocess.Popen) -> None:
     """只终止本模块持有的 Popen 进程（Windows/POSIX 连同自有子进程树）并回收。"""
     if os.name == "nt" and process.poll() is None and process.pid:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
-            subprocess.run(
-                ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+            subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
+                ["taskkill", "/T", "/F", "/PID", str(process.pid)],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -966,7 +966,7 @@ def _run_profile_command(
     env = build_libtv_env(profile_id)
     cwd = cwd_override if cwd_override is not None else build_libtv_cwd(profile_id)
     try:
-        process = subprocess.Popen(
+        process = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [exe, *argv],
             **_popen_options(
                 env,
@@ -1017,7 +1017,7 @@ def _probe_version_executable(
     cwd: Path | None = None,
 ) -> str | None:
     try:
-        process = subprocess.Popen(
+        process = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [executable, "--version"],
             **_popen_options(env if env is not None else _base_env(), cwd or Path(tempfile.gettempdir())),
         )
@@ -2062,7 +2062,7 @@ def _execute_active_command(
     try:
         env = build_libtv_env(entry.profile_id)
         cwd = build_libtv_cwd(entry.profile_id)
-        process = subprocess.Popen([executable, *argv], **_popen_options(env, cwd))
+        process = subprocess.Popen([executable, *argv], **_popen_options(env, cwd))  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
     except CleanroomException as exc:
         return {
             "returncode": None,
@@ -2410,7 +2410,8 @@ def start_phone_login(
             lease.release()
         _unregister_lease(lease)
         raise
-    assert entry is not None
+    if entry is None:
+        raise RuntimeError("login session entry missing")
     entry.done_event.wait(timeout=TIMEOUT_LOGIN_PHONE_SECONDS + 5.0)
     return _login_status_snapshot(pid, actor_hash)
 
@@ -2489,7 +2490,8 @@ def verify_phone_login(
             lease.release()
         _unregister_lease(lease)
         raise
-    assert entry is not None
+    if entry is None:
+        raise RuntimeError("login session entry missing")
     entry.done_event.wait(timeout=TIMEOUT_LOGIN_PHONE_SECONDS + 5.0)
     return _login_status_snapshot(pid, actor_hash)
 
@@ -2681,7 +2683,8 @@ def start_web_login(profile_id: str, actor_hash: str) -> dict[str, Any]:
             lease.release()
         _unregister_lease(lease)
         raise
-    assert entry is not None
+    if entry is None:
+        raise RuntimeError("login session entry missing")
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
         with _login_control:
@@ -3140,7 +3143,8 @@ def delete_profile_payload(profile_id: str, expected_version: int) -> dict[str, 
             metadata = cli_profiles._load_metadata(PROVIDER)
             cli_profiles._check_expected_version(metadata, expected_version)
             record = cli_profiles._find_profile(metadata, pid)
-            assert record is not None
+            if record is None:
+                raise RuntimeError("profile record missing")
             if record["status"] != _STATE_DELETING:
                 record["status"] = _STATE_DELETING
                 record["updated_at"] = _now_iso()
@@ -4067,10 +4071,7 @@ def ensure_project_canvas(
         _ensure_not_shutdown()
         try:
             lease = cli_profiles.acquire_lock(
-                lock_path,
-                gate_path,
-                op="canvas_bind",
-                hard_timeout_sec=120,
+                lock_path, gate_path, op="canvas_bind", hard_timeout_sec=120
             )
             break
         except CleanroomException as exc:
@@ -4079,18 +4080,15 @@ def ensure_project_canvas(
             if time.monotonic() >= lock_deadline:
                 raise
             time.sleep(0.05)
-    assert lease is not None
+    if lease is None:
+        raise RuntimeError("cli lease missing")
     _register_lease(lease)
     try:
         if effective_cancel is not None and effective_cancel.is_set():
             raise _CancelledError()
         projects_map = _read_canvas_map(pid)
         mapped_entry = projects_map.get(project_id)
-        mapped_uuid = (
-            str(mapped_entry.get("project_uuid") or "").strip()
-            if isinstance(mapped_entry, dict)
-            else ""
-        )
+        mapped_uuid = str(mapped_entry.get("project_uuid") or "").strip() if isinstance(mapped_entry, dict) else ""
         local_uuid = _read_local_project_json(cwd)
 
         # Q1: 双有且一致 → 直接复用

@@ -38,6 +38,7 @@ from gw.core.errors import CleanroomException
 from gw.media import proxy as media_proxy
 from gw.media import repository as repo
 
+
 @asynccontextmanager
 async def _media_lifespan(_app):
     """先恢复索引任务状态，再启动受控冷启动预热并在退出时 join。"""
@@ -85,7 +86,7 @@ def _if_none_match_hits(header: str | None, etag: str) -> bool:
     """RFC 7232 弱比较：支持逗号列表、``*`` 与 ``W/`` 前缀。"""
     for candidate in (header or "").split(","):
         token = candidate.strip()
-        if token == "*" or token == etag or token == "W/" + etag:
+        if token == "*" or token == etag or token == "W/" + etag:  # noqa: S105  # HTTP If-None-Match ETag 通配符，非密码
             return True
     return False
 
@@ -485,6 +486,7 @@ def _require_project_read_for_output(
     if not normalized.startswith(prefix):
         return
     import hashlib
+
     from gw.asset_registry import repository as asset_repo
     from gw.projects_hub.service import default_projects_service, owner_key_for_context
 
@@ -504,9 +506,8 @@ def _require_project_read_for_output(
                     candidate_pids.append(clean)
     if short_id:
         for proj in default_projects_service.list_projects(archived=None):
-            if hashlib.sha256(proj.project_id.encode("utf-8")).hexdigest()[:10] == short_id:
-                if proj.project_id not in candidate_pids:
-                    candidate_pids.append(proj.project_id)
+            if hashlib.sha256(proj.project_id.encode("utf-8")).hexdigest()[:10] == short_id and proj.project_id not in candidate_pids:
+                candidate_pids.append(proj.project_id)
 
     req_pid = str(requested_project_id or "").strip()
     if req_pid and candidate_pids and req_pid not in candidate_pids:
@@ -650,9 +651,6 @@ def get_media_ffmpeg_doctor(
             "found": resolution.path is not None,
             "source": resolution.source,
         }
-        if resolution.path:
-            entry["version"] = probe_tool_version(resolution.path)
-        else:
-            entry["version"] = None
+        entry["version"] = probe_tool_version(resolution.path) if resolution.path else None
         result[name] = entry
     return result

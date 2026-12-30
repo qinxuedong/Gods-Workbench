@@ -130,10 +130,8 @@ class RuntimeBackgroundWorker:
     async def _run(self) -> None:
         while not self._stopping.is_set():
             await self.run_once()
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._stopping.wait(), timeout=self.poll_seconds)
-            except TimeoutError:
-                pass
 
 
 __all__ = ["RuntimeBackgroundWorker"]

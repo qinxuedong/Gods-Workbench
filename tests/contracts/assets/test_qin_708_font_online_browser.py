@@ -10,16 +10,10 @@ import http.server
 import json
 import threading
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-
-from gw.api.app import create_app
-from gw.fonts import catalog as font_catalog
-from gw.fonts import downloader as font_downloader
-from gw.fonts import install as font_install
-
 from test_qin_707_font_workspace_browser import (
     PAGE_URL,
     _enter_fonts,
@@ -30,6 +24,11 @@ from test_qin_707_font_workspace_browser import (
     launch_chromium,
     open_playwright,
 )
+
+from gw.api.app import create_app
+from gw.fonts import catalog as font_catalog
+from gw.fonts import downloader as font_downloader
+from gw.fonts import install as font_install
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 
@@ -102,7 +101,7 @@ def _sha(body: bytes) -> str:
     return hashlib.sha256(body).hexdigest()
 
 
-def _family(name: str, category: str, language: int, script: str, path: str, body: bytes, weight: int) -> Dict[str, Any]:
+def _family(name: str, category: str, language: int, script: str, path: str, body: bytes, weight: int) -> dict[str, Any]:
     return {
         "family": name,
         "category": category,

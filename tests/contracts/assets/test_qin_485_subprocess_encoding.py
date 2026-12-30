@@ -18,9 +18,9 @@ from __future__ import annotations
 
 import sys
 
-from gw.media.scene_detector import _run as scene_run
 from gw.media.keyframe_extractor import _run as keyframe_run
 from gw.media.proxy import _probe_video_metadata
+from gw.media.scene_detector import _run as scene_run
 from gw.observability.telemetry import gpu_telemetry
 
 

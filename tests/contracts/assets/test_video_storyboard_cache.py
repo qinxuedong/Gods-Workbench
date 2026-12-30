@@ -3,11 +3,11 @@
 真实验收口径：合成视频 + ffmpeg 真抽帧；未安装 ffmpeg 时跳过，不声称通过。
 """
 
+import io
+import json
 import os
 import shutil
 import subprocess
-import io
-import json
 import warnings
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -33,7 +33,7 @@ def _make_video(
     root: Path, name: str, *, seconds: int = 4, color: str = "red", size: str = "96x72"
 ) -> Path:
     target = root / name
-    subprocess.run(
+    subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             _require_ffmpeg(),
             "-v",
@@ -41,7 +41,7 @@ def _make_video(
             "-f",
             "lavfi",
             "-i",
-            "color=c=%s:s=%s:r=10" % (color, size),
+            f"color=c={color}:s={size}:r=10",
             "-t",
             str(seconds),
             "-c:v",
@@ -147,7 +147,7 @@ def test_cached_only_storyboard_probe_is_read_only(tmp_path, monkeypatch):
 
     with TestClient(create_app()) as client:
         asset_id = _register(client, root, source, segments=False)
-        path = "/api/asset-registry/assets/%s/video/storyboard" % asset_id
+        path = f"/api/asset-registry/assets/{asset_id}/video/storyboard"
         cache_relative = media_probe.storyboard_image_relative(
             asset_id, None, cache_root=media_repo.cache_root_relative()
         )
@@ -229,7 +229,7 @@ def test_storyboard_reuses_composed_image_and_drops_intermediate_frames(
     monkeypatch.setenv("GW_ALLOWED_ROOTS", str(root))
     with TestClient(create_app()) as client:
         asset_id = _register(client, root, source, segments=False)
-        path = "/api/asset-registry/assets/%s/video/storyboard" % asset_id
+        path = f"/api/asset-registry/assets/{asset_id}/video/storyboard"
 
         first = client.get(path, headers=AUTH).json()
         assert first["count"] == 9
@@ -261,7 +261,7 @@ def test_storyboard_is_one_natural_3x3_image(tmp_path, monkeypatch):
         asset_id = _register(client, root, source)
         _generate(client, [asset_id])
         payload = client.get(
-            "/api/asset-registry/assets/%s/video/storyboard" % asset_id, headers=AUTH
+            f"/api/asset-registry/assets/{asset_id}/video/storyboard", headers=AUTH
         ).json()
 
         image_path = _data_root() / payload["image"]
@@ -284,7 +284,7 @@ def test_storyboard_is_one_natural_3x3_image(tmp_path, monkeypatch):
 
         stamp = image_path.stat().st_mtime_ns
         again = client.get(
-            "/api/asset-registry/assets/%s/video/storyboard" % asset_id, headers=AUTH
+            f"/api/asset-registry/assets/{asset_id}/video/storyboard", headers=AUTH
         ).json()
         assert again["image_status"] == "cached"
         assert image_path.stat().st_mtime_ns == stamp
@@ -301,7 +301,7 @@ def test_portrait_video_keeps_its_own_aspect(tmp_path, monkeypatch):
     with TestClient(create_app()) as client:
         asset_id = _register(client, root, source, segments=False)
         payload = client.get(
-            "/api/asset-registry/assets/%s/video/storyboard" % asset_id, headers=AUTH
+            f"/api/asset-registry/assets/{asset_id}/video/storyboard", headers=AUTH
         ).json()
 
         with Image.open(_data_root() / payload["image"]) as composed:

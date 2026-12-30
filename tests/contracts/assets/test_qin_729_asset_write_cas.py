@@ -435,7 +435,11 @@ def test_concurrent_same_version_patch_has_single_winner():
 @pytest.fixture(scope="module")
 def chrome_browser():
     """真实浏览器：按失败关闭原则，缺浏览器时显式 skip，不伪造前端行为证据。"""
-    from playwright_support import browser_channel_available, launch_chromium, open_playwright
+    from playwright_support import (
+        browser_channel_available,
+        launch_chromium,
+        open_playwright,
+    )
 
     if not browser_channel_available():
         pytest.skip("系统 Chrome 与 Playwright 自带内核均不可用；未取得真实浏览器证据")

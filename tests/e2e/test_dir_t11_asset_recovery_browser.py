@@ -6,7 +6,6 @@ import io
 import zipfile
 
 import pytest
-
 from workflow_support import goto_ready, settings_browser
 
 

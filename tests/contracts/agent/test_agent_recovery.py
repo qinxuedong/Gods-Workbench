@@ -35,7 +35,7 @@ from gw.agent_runtime.models import (
 from gw.agent_runtime.policy import CapabilityRegistry, RuntimePolicy
 from gw.agent_runtime.service import AgentRuntimeService
 
-PASSWORD = "Test2026"
+PASSWORD = "Test2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 ORIGIN_HEADERS = {"Origin": "http://localhost"}
 
 
@@ -85,12 +85,10 @@ class FakeGateway:
 
         if call_number == 1 and self.block_first:
             self.first_started.set()
-            while not self.release_first.is_set():
-                await asyncio.sleep(0.005)
+            await asyncio.to_thread(self.release_first.wait)
         if call_number == 3 and self.block_third:
             self.third_started.set()
-            while not self.release_third.is_set():
-                await asyncio.sleep(0.005)
+            await asyncio.to_thread(self.release_third.wait)
         if call_number == 1 and self.unknown_first:
             raise RuntimeError("synthetic unknown provider outcome")
 

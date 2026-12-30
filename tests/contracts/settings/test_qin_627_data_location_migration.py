@@ -47,7 +47,6 @@ from gw.core.write_window import (
 )
 from gw.settings import data_location as service
 
-
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -315,7 +314,7 @@ def test_cold_start_reads_new_location(prod_home, tmp_path):
         "from gw.core.runtime_paths import resolve_runtime_paths;"
         "p=resolve_runtime_paths();print(p.data_root)"
     )
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", code],
         cwd=str(REPO_ROOT),
         env=env,
@@ -1213,7 +1212,7 @@ def test_app_startup_relocks_recovered_data_root(prod_home, tmp_path, preheld):
             )
             script = (
                 "import sys\n"
-                "sys.path.insert(0, r'%s')\n"
+                f"sys.path.insert(0, r'{str(REPO_ROOT)}')\n"
                 "from pathlib import Path\n"
                 "from gw.core.storage import acquire_data_dir_lock, DataDirLockedError\n"
                 "try:\n"
@@ -1224,8 +1223,8 @@ def test_app_startup_relocks_recovered_data_root(prod_home, tmp_path, preheld):
                 "else:\n"
                 "    print('acquired')\n"
                 "    sys.exit(2)\n"
-            ) % str(REPO_ROOT)
-            probe = subprocess.run(
+            )
+            probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                 [sys.executable, "-c", script, str(current_data_root)],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
@@ -1270,14 +1269,14 @@ def test_app_startup_refuses_when_recovery_target_root_is_occupied(
     old_data_root = prod_home["runtime_root"] / "data"
     script = (
         "import sys,time\n"
-        "sys.path.insert(0, r'%s')\n"
+        f"sys.path.insert(0, r'{str(REPO_ROOT)}')\n"
         "from pathlib import Path\n"
         "from gw.core.storage import acquire_data_dir_lock\n"
         "lock = acquire_data_dir_lock(Path(sys.argv[1]))\n"
         "print('ready', flush=True)\n"
         "time.sleep(5)\n"
-    ) % str(REPO_ROOT)
-    holder = subprocess.Popen(
+    )
+    holder = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script, str(old_data_root)],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,
@@ -1290,9 +1289,11 @@ def test_app_startup_refuses_when_recovery_target_root_is_occupied(
         from gw.api.app import create_app
 
         reset_write_window()
-        with pytest.raises(storage.DataDirLockedError) as exc:
-            with TestClient(create_app()):
-                pass
+        with (
+            pytest.raises(storage.DataDirLockedError) as exc,
+            TestClient(create_app()),
+        ):
+            pass
         assert exc.value.code == "LOCK_HELD"
         assert service.current_location() == prod_home["runtime_root"]
         assert storage.is_data_dir_lock_held(old_data_root) is False
@@ -1323,7 +1324,7 @@ def test_local_account_reset_is_blocked_by_foreign_data_lock(prod_home):
             window.begin_quiescing(reason="qin-627-cli-probe")
             script = (
                 "import sys\n"
-                "sys.path.insert(0, r'%s')\n"
+                f"sys.path.insert(0, r'{str(REPO_ROOT)}')\n"
                 "from gw.core.errors import CleanroomException\n"
                 "from gw.core.local_accounts import reset_password_local\n"
                 "try:\n"
@@ -1333,8 +1334,8 @@ def test_local_account_reset_is_blocked_by_foreign_data_lock(prod_home):
                 "    sys.exit(7)\n"
                 "print('written')\n"
                 "sys.exit(0)\n"
-            ) % str(REPO_ROOT)
-            probe = subprocess.run(
+            )
+            probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                 [sys.executable, "-c", script],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
@@ -1370,14 +1371,14 @@ def test_foreign_data_lock_with_corrupt_identity_fails_closed(tmp_path):
     lock_path = root / ".gw-data.lock"
     script = (
         "import sys,time;"
-        "sys.path.insert(0, r'%s');"
+        f"sys.path.insert(0, r'{str(REPO_ROOT)}');"
         "from pathlib import Path;"
         "from gw.core.storage import _acquire_lock_file;"
         "_lock = _acquire_lock_file(Path(sys.argv[1]), label='holder');"
         "print('ready', flush=True);"
         "time.sleep(8)"
-    ) % str(REPO_ROOT)
-    process = subprocess.Popen(
+    )
+    process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script, str(lock_path)],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,
@@ -1407,14 +1408,14 @@ def test_owner_identity_claiming_current_pid_does_not_bypass_foreign_lock(tmp_pa
     lock_path = root / ".gw-data.lock"
     script = (
         "import sys,time;"
-        "sys.path.insert(0, r'%s');"
+        f"sys.path.insert(0, r'{str(REPO_ROOT)}');"
         "from pathlib import Path;"
         "from gw.core.storage import _acquire_lock_file;"
         "_lock = _acquire_lock_file(Path(sys.argv[1]), label='holder');"
         "print('ready', flush=True);"
         "time.sleep(8)"
-    ) % str(REPO_ROOT)
-    process = subprocess.Popen(
+    )
+    process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script, str(lock_path)],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,
@@ -1463,14 +1464,14 @@ def test_local_account_reset_rejects_foreign_lock_with_owner_claiming_current_pi
     lock_path = root / ".gw-data.lock"
     holder_script = (
         "import sys,time;"
-        "sys.path.insert(0, r'%s');"
+        f"sys.path.insert(0, r'{str(REPO_ROOT)}');"
         "from pathlib import Path;"
         "from gw.core.storage import _acquire_lock_file;"
         "_lock = _acquire_lock_file(Path(sys.argv[1]), label='holder');"
         "print('ready', flush=True);"
         "time.sleep(8)"
-    ) % str(REPO_ROOT)
-    holder = subprocess.Popen(
+    )
+    holder = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", holder_script, str(lock_path)],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,
@@ -1481,7 +1482,7 @@ def test_local_account_reset_rejects_foreign_lock_with_owner_claiming_current_pi
         assert holder.stdout.readline().strip() == "ready"
         script = (
             "import json, os, sys\n"
-            "sys.path.insert(0, r'%s')\n"
+            f"sys.path.insert(0, r'{str(REPO_ROOT)}')\n"
             "from pathlib import Path\n"
             "from gw.core.storage import _host_name\n"
             "from gw.core.errors import CleanroomException\n"
@@ -1496,8 +1497,8 @@ def test_local_account_reset_rejects_foreign_lock_with_owner_claiming_current_pi
             "    sys.exit(7)\n"
             "print('written')\n"
             "sys.exit(0)\n"
-        ) % str(REPO_ROOT)
-        probe = subprocess.run(
+        )
+        probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [sys.executable, "-c", script, str(lock_path)],
             cwd=str(REPO_ROOT),
             capture_output=True,
@@ -1534,7 +1535,7 @@ def test_local_account_write_transaction_holds_data_lock(prod_home):
 
     script = (
         "import sys\n"
-        "sys.path.insert(0, r'%s')\n"
+        f"sys.path.insert(0, r'{str(REPO_ROOT)}')\n"
         "import gw.core.storage as storage\n"
         "import gw.core.write_window as write_window\n"
         "from gw.core.local_accounts import reset_password_local\n"
@@ -1546,8 +1547,8 @@ def test_local_account_write_transaction_holds_data_lock(prod_home):
         "write_window.open_sqlite = delayed_open\n"
         "reset_password_local('admin', 'NewPassw0rd')\n"
         "print('RESET_SUCCEEDED', flush=True)\n"
-    ) % str(REPO_ROOT)
-    process = subprocess.Popen(
+    )
+    process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script, str(root)],
         cwd=str(REPO_ROOT),
         stdin=subprocess.PIPE,
@@ -1582,7 +1583,7 @@ def test_local_account_write_transaction_holds_data_lock(prod_home):
     storage.acquire_data_dir_lock(root)
     rejected_script = (
         "import sys\n"
-        "sys.path.insert(0, r'%s')\n"
+        f"sys.path.insert(0, r'{str(REPO_ROOT)}')\n"
         "from gw.core.errors import CleanroomException\n"
         "from gw.core.local_accounts import reset_password_local\n"
         "try:\n"
@@ -1592,9 +1593,9 @@ def test_local_account_write_transaction_holds_data_lock(prod_home):
         "    sys.exit(7)\n"
         "print('written')\n"
         "sys.exit(0)\n"
-    ) % str(REPO_ROOT)
+    )
     try:
-        probe = subprocess.run(
+        probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [sys.executable, "-c", rejected_script],
             cwd=str(REPO_ROOT),
             capture_output=True,
@@ -1640,7 +1641,7 @@ def test_local_account_reset_fails_closed_when_lock_identity_is_corrupt(prod_hom
 
             script = (
                 "import sys\n"
-                "sys.path.insert(0, r'%s')\n"
+                f"sys.path.insert(0, r'{str(REPO_ROOT)}')\n"
                 "from gw.core.errors import CleanroomException\n"
                 "from gw.core.local_accounts import reset_password_local\n"
                 "try:\n"
@@ -1650,8 +1651,8 @@ def test_local_account_reset_fails_closed_when_lock_identity_is_corrupt(prod_hom
                 "    sys.exit(7)\n"
                 "print('written')\n"
                 "sys.exit(0)\n"
-            ) % str(REPO_ROOT)
-            probe = subprocess.run(
+            )
+            probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                 [sys.executable, "-c", script],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
@@ -1677,14 +1678,14 @@ def test_live_holder_is_not_taken_over(prod_home, tmp_path):
     lock_path = root / ".gw-data.lock"
     script = (
         "import sys,time;"
-        "sys.path.insert(0, r'%s');"
+        f"sys.path.insert(0, r'{str(REPO_ROOT)}');"
         "from pathlib import Path;"
         "from gw.core.storage import _acquire_lock_file;"
         "_lock = _acquire_lock_file(Path(sys.argv[1]), label='holder');"
         "print('ready', flush=True);"
         "time.sleep(8)"
-    ) % str(REPO_ROOT)
-    process = subprocess.Popen(
+    )
+    process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script, str(lock_path)],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,

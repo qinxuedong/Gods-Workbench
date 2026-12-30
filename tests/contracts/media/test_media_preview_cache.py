@@ -289,7 +289,7 @@ def test_preview_cache_hit_ratio_at_scale(
     """AC7：500 项规模下第二轮全部命中，命中率可核验。"""
     paths = []
     for index in range(500):
-        item = media_runtime["roots"] / ("bulk_%03d.png" % index)
+        item = media_runtime["roots"] / f"bulk_{index:03d}.png"
         item.write_bytes(_png(16, 16, (index % 255, 40, 60)))
         paths.append(item)
 

@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Dict, List
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -44,7 +44,7 @@ def _index_path():
     return storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
 
 
-def _shot_rows(asset_id: str) -> List[tuple]:
+def _shot_rows(asset_id: str) -> list[tuple]:
     connection = sqlite3.connect(_index_path())
     try:
         return connection.execute(
@@ -87,24 +87,24 @@ def _import(client: TestClient, name: str = "海边日出.mp4", segments=SEGMENT
 class _FakeState:
     """把注册表真源替换成内存 dict，验证后台提交的落盘写索引行为。"""
 
-    def __init__(self, raw: Dict[str, Any]) -> None:
+    def __init__(self, raw: dict[str, Any]) -> None:
         self._raw = raw
 
-    def read(self) -> Dict[str, Any]:
+    def read(self) -> dict[str, Any]:
         return self._raw
 
     def mutate(self, callback):
         return callback(self._raw)
 
 
-def _scanner(monkeypatch, raw: Dict[str, Any]) -> index_jobs.IndexJobs:
+def _scanner(monkeypatch, raw: dict[str, Any]) -> index_jobs.IndexJobs:
     scanner = object.__new__(index_jobs.IndexJobs)
     monkeypatch.setattr(scanner, "_check", lambda *_args: None)
     monkeypatch.setattr(repo, "state", lambda: _FakeState(raw))
     return scanner
 
 
-def _commit_files(segments: list[dict]) -> List[dict]:
+def _commit_files(segments: list[dict]) -> list[dict]:
     return [
         {
             "root_id": "root-1",
@@ -169,7 +169,7 @@ def test_shot_search_reports_vector_track_degraded_without_embedding_model(
 
 def test_background_index_commit_builds_shot_index(monkeypatch):
     """后台索引任务提交（试点路径）同样写入镜头行，不再只写资产文档。"""
-    raw: Dict[str, Any] = {"assets": {}, "revision": 0}
+    raw: dict[str, Any] = {"assets": {}, "revision": 0}
     scanner = _scanner(monkeypatch, raw)
 
     result = scanner._commit(
@@ -189,7 +189,7 @@ def test_background_index_commit_builds_shot_index(monkeypatch):
 
 def test_commit_is_idempotent_and_refreshes_resegmented_shots(monkeypatch):
     """二次提交不重复累积镜头行；重切分后旧镜头行被整组替换（AC2 幂等）。"""
-    raw: Dict[str, Any] = {"assets": {}, "revision": 0}
+    raw: dict[str, Any] = {"assets": {}, "revision": 0}
     scanner = _scanner(monkeypatch, raw)
 
     def _run(attempt: int, segments: list[dict]) -> None:
