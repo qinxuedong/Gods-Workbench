@@ -1682,7 +1682,7 @@ def register_default_global_tool_handlers(
     integration: Any,
 ) -> None:
     """为全局智能体注册全部真实只读查询与确认写入/付费执行器（零占位回执）。"""
-    from gw.agent_episode.gates import GateKind, GateState, require_gate_for_tool
+    from gw.agent_runtime.gates import GateKind, GateState, require_gate_for_tool
     from gw.agent_runtime.adapters.pipeline_tools import sanitize_tool_result
     from gw.agent_runtime.models import ToolCostState
     from gw.asset_registry import repository as asset_repo

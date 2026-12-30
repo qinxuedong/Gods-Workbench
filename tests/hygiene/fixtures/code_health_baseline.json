@@ -1,12 +1,12 @@
 {
   "schema": "gw.code-health-ratchet-baseline/v1",
   "file_lines": {
-    "gw/agent_episode/exports.py": 773,
+    "gw/agent_episode/exports.py": 720,
     "gw/agent_episode/runtime_bridge.py": 621,
     "gw/agent_episode/workflow.py": 888,
     "gw/agent_runtime/adapters/global_scoped_tools.py": 2628,
     "gw/agent_runtime/adapters/pipeline_tools.py": 1054,
-    "gw/agent_runtime/models.py": 929,
+    "gw/agent_runtime/models.py": 927,
     "gw/agent_runtime/policy.py": 820,
     "gw/agent_runtime/repository.py": 1369,
     "gw/agent_runtime/service.py": 4526,
@@ -121,7 +121,6 @@
   },
   "py_function_lines": {
     "gw/agent_episode/exports.py::EpisodeArtifactExporter.export": 165,
-    "gw/agent_episode/gates.py::GateStore.transition_in_transaction": 101,
     "gw/agent_episode/references.py::ReferenceStore.upsert_item": 105,
     "gw/agent_episode/runtime_bridge.py::EpisodeOrchestrator.__call__": 134,
     "gw/agent_episode/runtime_bridge.py::EpisodeRuntimeBridge._stage_request": 96,
@@ -450,50 +449,5 @@
     "web/css/pages/task-center.css": 224,
     "web/css/pages/workflow-workbench.css": 112
   },
-  "duplicate_models": {
-    "BreakdownCategory": [
-      "gw/agent_episode/exports.py",
-      "gw/cinematography/schema.py"
-    ],
-    "CameraAngle": [
-      "gw/agent_episode/exports.py",
-      "gw/cinematography/schema.py"
-    ],
-    "CameraMovement": [
-      "gw/agent_episode/exports.py",
-      "gw/cinematography/schema.py"
-    ],
-    "CompositionRule": [
-      "gw/agent_episode/exports.py",
-      "gw/cinematography/schema.py"
-    ],
-    "ErrorDetail": [
-      "gw/agent_runtime/models.py",
-      "gw/core/errors.py"
-    ],
-    "ErrorEnvelope": [
-      "gw/agent_runtime/models.py",
-      "gw/core/errors.py"
-    ],
-    "FocalLengthTier": [
-      "gw/agent_episode/exports.py",
-      "gw/cinematography/schema.py"
-    ],
-    "LightingPhase": [
-      "gw/agent_episode/exports.py",
-      "gw/cinematography/schema.py"
-    ],
-    "SceneSettingType": [
-      "gw/agent_episode/exports.py",
-      "gw/cinematography/schema.py"
-    ],
-    "ShotSize": [
-      "gw/agent_episode/exports.py",
-      "gw/cinematography/schema.py"
-    ],
-    "WeatherAtmosphere": [
-      "gw/agent_episode/exports.py",
-      "gw/cinematography/schema.py"
-    ]
-  }
+  "duplicate_models": {}
 }

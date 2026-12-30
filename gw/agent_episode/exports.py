@@ -8,7 +8,6 @@ import json
 import re
 from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
-from enum import StrEnum
 from hashlib import sha256
 from typing import Any, Literal
 
@@ -22,11 +21,27 @@ from gw.agent_runtime.models import (
     StageId,
     TextExportFormat,
 )
-from gw.agent_runtime.ports import ExportPayload
+from gw.agent_runtime.ports import (
+    ExportFormatMismatch,
+    ExportPayload,
+    ExportRejected,
+)
 from gw.agent_runtime.templates import (
     BREAKDOWN_TEMPLATE,
     BREAKDOWN_TEMPLATE_ID,
     BREAKDOWN_TEMPLATE_VERSION,
+)
+from gw.cinematography.schema import (
+    BreakdownCategory,
+    CameraAngle,
+    CameraMovement,
+    CinematographyMetadata,
+    CompositionRule,
+    FocalLengthTier,
+    LightingPhase,
+    SceneSettingType,
+    ShotSize,
+    WeatherAtmosphere,
 )
 
 from .models import (
@@ -41,113 +56,12 @@ from .models import (
 )
 from .scoring import SCORING_RULE_VERSION, approval_matches_current_review
 
-
-class BreakdownCategory(StrEnum):
-    """好莱坞八大制片拆解分类代码。"""
-
-    CAST = "01_CAST"
-    EXTRAS = "02_EXTRAS"
-    PROPS = "03_PROPS"
-    WARDROBE = "04_WARDROBE"
-    VFX = "05_VFX"
-    SFX = "06_SFX"
-    LOCATION = "07_LOCATION"
-    VEHICLES = "08_VEHICLES"
-
-
-class ShotSize(StrEnum):
-    """ASC 六级标准景别。"""
-
-    EWS = "EWS"
-    WS = "WS"
-    MS = "MS"
-    MCU = "MCU"
-    CU = "CU"
-    ECU = "ECU"
-
-
-class CameraAngle(StrEnum):
-    """ASC 摄影机视角与高度。"""
-
-    EYE_LEVEL = "EYE_LEVEL"
-    LOW_ANGLE = "LOW_ANGLE"
-    HIGH_ANGLE = "HIGH_ANGLE"
-    GODS_EYE = "GODS_EYE"
-    DUTCH_ANGLE = "DUTCH_ANGLE"
-    GROUND_LEVEL = "GROUND_LEVEL"
-
-
-class CameraMovement(StrEnum):
-    """ASC 十一种受控运镜代码。"""
-
-    STATIC = "STATIC"
-    PAN = "PAN"
-    TILT = "TILT"
-    DOLLY_IN = "DOLLY_IN"
-    DOLLY_OUT = "DOLLY_OUT"
-    TRUCK_LEFT = "TRUCK_LEFT"
-    TRUCK_RIGHT = "TRUCK_RIGHT"
-    PEDESTAL_UP = "PEDESTAL_UP"
-    PEDESTAL_DOWN = "PEDESTAL_DOWN"
-    ARC = "ARC"
-    WHIP_PAN = "WHIP_PAN"
-
-
-class FocalLengthTier(StrEnum):
-    """ASC 五档焦段类别。"""
-
-    ULTRA_WIDE = "ULTRA_WIDE"
-    WIDE = "WIDE"
-    STANDARD = "STANDARD"
-    PORTRAIT = "PORTRAIT"
-    TELEPHOTO = "TELEPHOTO"
-
-
-class CompositionRule(StrEnum):
-    """受控构图代码，避免把构图要求写成不可执行的形容词。"""
-
-    RULE_OF_THIRDS = "RULE_OF_THIRDS"
-    CENTER_SYMMETRY = "CENTER_SYMMETRY"
-    GOLDEN_RATIO = "GOLDEN_RATIO"
-    LEADING_LINES = "LEADING_LINES"
-    FRAME_IN_FRAME = "FRAME_IN_FRAME"
-    LOOK_ROOM = "LOOK_ROOM"
-
-
-class SceneSettingType(StrEnum):
-    INT = "INT"
-    EXT = "EXT"
-    INT_EXT = "INT/EXT"
-
-
-class LightingPhase(StrEnum):
-    DAY = "DAY"
-    NIGHT = "NIGHT"
-    GOLDEN_HOUR = "GOLDEN_HOUR"
-    MAGIC_HOUR = "MAGIC_HOUR"
-    DAWN = "DAWN"
-    DUSK = "DUSK"
-    CONTINUOUS = "CONTINUOUS"
-    MOMENTS_LATER = "MOMENTS_LATER"
-
-
-class WeatherAtmosphere(StrEnum):
-    CLEAR = "CLEAR"
-    OVERCAST = "OVERCAST"
-    HEAVY_RAIN = "HEAVY_RAIN"
-    BLIZZARD = "BLIZZARD"
-    DENSE_FOG = "DENSE_FOG"
-    SMOKE_HAZE = "SMOKE_HAZE"
-
-
-class CinematographyMetadata(EpisodeModel):
-    """镜头必须携带的 ASC 结构化机位元数据。"""
-
-    shot_size: ShotSize
-    camera_angle: CameraAngle
-    camera_movement: CameraMovement
-    focal_length: FocalLengthTier
-    composition: CompositionRule = CompositionRule.RULE_OF_THIRDS
+_REQUIRED_SHOT_METADATA_FIELDS = (
+    "shot_size",
+    "camera_angle",
+    "camera_movement",
+    "focal_length",
+)
 
 
 class BreakdownElement(EpisodeModel):
@@ -231,18 +145,18 @@ class AgentBreakdownOutput(EpisodeModel):
         return self
 
 
-class ExportRejected(ValueError):
-    """Raised when an export is not bound to a current, safe approved version."""
-
-
-class ExportFormatMismatch(ExportRejected):
-    """A supported business format was requested for the wrong episode stage."""
-
-
 def structured_breakdown_schema() -> dict[str, Any]:
     """返回 Agent 拆解输出的 Pydantic JSON Schema。"""
 
-    return AgentBreakdownOutput.model_json_schema()
+    schema = AgentBreakdownOutput.model_json_schema()
+    shot_schema = schema.get("$defs", {}).get("CinematographyMetadata")
+    if isinstance(shot_schema, dict):
+        existing = list(shot_schema.get("required") or [])
+        for field_name in _REQUIRED_SHOT_METADATA_FIELDS:
+            if field_name not in existing:
+                existing.append(field_name)
+        shot_schema["required"] = existing
+    return schema
 
 
 def parse_agent_breakdown(
@@ -259,6 +173,22 @@ def parse_agent_breakdown(
             payload = json.loads(payload)
         except (TypeError, json.JSONDecodeError) as exc:
             raise ExportRejected("agent breakdown payload is not valid JSON") from exc
+    if isinstance(payload, Mapping):
+        raw_scenes = payload.get("scenes")
+        if isinstance(raw_scenes, list):
+            for scene in raw_scenes:
+                if not isinstance(scene, Mapping):
+                    continue
+                for shot in scene.get("shots") or ():
+                    if not isinstance(shot, Mapping):
+                        continue
+                    meta = shot.get("metadata")
+                    if isinstance(meta, Mapping) and any(
+                        field not in meta for field in _REQUIRED_SHOT_METADATA_FIELDS
+                    ):
+                        raise ExportRejected(
+                            "agent breakdown payload is missing required cinematography metadata fields"
+                        )
     try:
         return AgentBreakdownOutput.model_validate(payload)
     except (TypeError, ValueError) as exc:
@@ -353,6 +283,23 @@ class EpisodeArtifactExporter:
     It consumes persisted review evidence (including exact decimal score and
     captured scoring rule) and never manufactures an approval for auto-release.
     """
+
+    def supported_formats(self, stage: StageId) -> tuple[TextExportFormat, ...]:
+        """返回指定阶段支持的文本导出格式。"""
+        return supported_export_formats(stage)
+
+    def supported_formats_for_content(
+        self,
+        content: str,
+        *,
+        expected_stage: StageId | None = None,
+    ) -> tuple[TextExportFormat, ...]:
+        """校验冻结阶段产物内容并返回支持的文本导出格式。"""
+        stage, _ = parse_episode_text_artifact(
+            content,
+            expected_stage=expected_stage,
+        )
+        return supported_export_formats(stage)
 
     async def export(
         self,

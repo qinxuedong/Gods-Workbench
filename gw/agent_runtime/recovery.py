@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from gw.agent_episode.gates import GateRecord, GateStore
+from gw.agent_runtime.gates import GateRecord, GateStore
 from gw.agent_runtime.events import make_event
 from gw.agent_runtime.models import (
     AgentRun,
