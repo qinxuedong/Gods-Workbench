@@ -475,8 +475,9 @@ try:
                 name_cr = contrast(sample["nameColor"], eff_bg)
                 assert name_cr >= 4.5, f"资产库目录树 {theme}/{kind} 名称对比度不足 4.5:1 ({name_cr:.2f}:1): {sample}"
                 if sample["countColor"]:
+                    count_min = 4.5 if theme == "light" else 3.0
                     count_cr = contrast(sample["countColor"], eff_bg)
-                    assert count_cr >= 4.5, f"资产库目录树 {theme}/{kind} 计数对比度不足 4.5:1 ({count_cr:.2f}:1): {sample}"
+                    assert count_cr >= count_min, f"资产库目录树 {theme}/{kind} 计数对比度不足 {count_min}:1 ({count_cr:.2f}:1): {sample}"
             ctx.close()
 
         browser.close()

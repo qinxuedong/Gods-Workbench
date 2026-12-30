@@ -17,6 +17,12 @@ html[data-theme="light"]:has(> body.gw-page--asset-manager) {
   --gold-flare:#eddab3;
   --gold-glow:rgb(119 86 23 / .4);
 }
+html[data-theme="light"] body.gw-page--asset-manager :is(.asset-tree-row, .asset-tree-name) { color:var(--gw-text); }
+html[data-theme="light"] body.gw-page--asset-manager .asset-tree-row:hover { background:var(--gw-accent-soft-subtle); }
+html[data-theme="light"] body.gw-page--asset-manager :is(.asset-tree-icon, .asset-tree-count) { color:var(--gw-text-muted); }
+html[data-theme="light"] body.gw-page--asset-manager .asset-tree-node.is-path .asset-tree-icon { color:var(--gw-accent); }
+html[data-theme="light"] body.gw-page--asset-manager .asset-tree-node.is-selected > .asset-tree-row { background:var(--gw-accent-soft); border-color:var(--gw-border-gold); }
+html[data-theme="light"] body.gw-page--asset-manager .asset-tree-node.is-selected > .asset-tree-row :is(.asset-tree-icon, .asset-tree-name, .asset-tree-count) { color:var(--gw-accent); }
 body.gw-page--asset-manager { background:var(--page); color:var(--text); background-image:none; }
 /* 详情与编辑器保留html直属portal，避免受body手动缩放影响。 */
 html:has(> body.gw-page--asset-manager) > :is(.asset-lightbox,.asset-image-editor) {
