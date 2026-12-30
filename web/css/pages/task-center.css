@@ -249,16 +249,6 @@ html body.gw-signal[data-theme="light"] :is(.stage, .pipeline-shell, .panel, .se
   --episode-warning: var(--gw-warning) !important;
   --episode-danger: var(--gw-error) !important;
   --episode-blue: var(--gw-indigo) !important; }
-html body.gw-signal.gw-page--task-center { --asset-type-image: var(--gw-accent);
-  --asset-type-video: var(--gw-success);
-  --asset-type-audio: var(--gw-warning);
-  --asset-type-font: var(--gw-indigo);
-  --asset-type-model: var(--gw-error);
-  --asset-type-document: color-mix(in srgb, var(--gw-accent) 72%, var(--gw-indigo) 28%);
-  --asset-type-workflow: color-mix(in srgb, var(--gw-indigo) 72%, var(--gw-success) 28%);
-  --asset-type-project_file: color-mix(in srgb, var(--gw-warning) 68%, var(--gw-error) 32%);
-  --asset-type-text: color-mix(in srgb, var(--gw-error) 55%, var(--gw-accent) 45%);
-  --asset-type-other: var(--gw-text-muted); }
 html body.gw-signal.gw-page--task-center :is(.longtask-panel, .asset-volume-panel) { min-width: 0;
   overflow: hidden; }
 html body.gw-signal.gw-page--task-center :is(.longtask-panel, .asset-volume-panel) > .panel-heading > div { min-width: 0; }
