@@ -38,6 +38,7 @@
     const pipelineFor = (...a) => ctx.pipelineFor(...a);
     const q = (...a) => ctx.q(...a);
     const render = (...a) => ctx.render(...a);
+    const runEpisodeAssetGenerate = (...a) => ctx.runEpisodeAssetGenerate(...a);
     const saveStageContent = (...a) => ctx.saveStageContent(...a);
     const stageHasContentModel = (...a) => ctx.stageHasContentModel(...a);
     const startStageIfNeeded = (...a) => ctx.startStageIfNeeded(...a);
@@ -265,7 +266,10 @@
   }
 
 
+  async function assetGenerate(pipeline, assetId, options = {}) { return runEpisodeAssetGenerate(pipeline, assetId, options); }
+
     return {
+      assetGenerate,
       generateAssets,
       parseStrictExtractedAssets
     };

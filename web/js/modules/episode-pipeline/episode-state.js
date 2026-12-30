@@ -144,7 +144,6 @@
   function stagePromptItem(pipeline, stage) { const spec = STAGES.find(item => item.key === stage?.stage); return stage?.stage === 'script' ? scriptMode(pipeline).prompt : stage?.prompt_item_id || spec?.prompt || ''; }
   // 阶段初始上下文可能为空对象，须保留流水线已有的稳定实体关联。
   function contextParams(pipeline, stage) { const context = {...(pipeline?.production_context || {}), ...(stage?.production_context || {})}; const spec = STAGES.find(item => item.key === stage?.stage); const promptItemId = stagePromptItem(pipeline, stage); return {project_id: context.project_id || state.projectId, entity_id: context.entity_id || '', canvas_id: context.canvas_id || '', episode_pipeline_id: pipeline?.pipeline_id || '', episode_stage: stage?.stage || '', episode_stage_job_id: stage?.job_id || '', episode_prompt_library_id: pipeline?.prompt_library_id || 'episode', episode_prompt_item_id: promptItemId, episode_prompt_item_ids: (spec?.promptItems || [promptItemId]).filter(Boolean).join(',')}; }
-  function promptItem(pipeline, itemId) { return promptMatch(pipeline, itemId)?.item || null; }
   function promptDocument(pipeline, itemId) { return resolvePromptDocument(pipeline, itemId); }
   function promptMessage(documentPrompt, message) { const template = String(documentPrompt?.userTemplate || '').trim(); const content = String(message || '').trim(); if (!template) return content; return template.includes('{{message_1_content}}') ? template.replace(/\{\{message_1_content\}\}/g, content) : `${template}\n\n${content}`; }
   function scriptGenerationContext(data, mode) { return {script_mode: mode.key, output_mode: mode.label, genre: String(data.scriptGenre || ''), visual_style: String(data.scriptStyle || ''), episode_duration: String(data.scriptDuration || ''), pacing: String(data.scriptPacing || '')}; }
@@ -337,7 +336,6 @@
       pendingAssetImages,
       pendingFor,
       promptDocument,
-      promptItem,
       promptMessage,
       promptSource,
       providerPreference,

@@ -367,7 +367,7 @@
       <div class="relative w-full">
         <div class="absolute left-0 top-0 bottom-0 w-6 bg-gradient-to-r from-[#090a0d] to-transparent pointer-events-none z-10"></div>
         <div class="absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-[#090a0d] to-transparent pointer-events-none z-10"></div>
-        
+
         ${totalCount ? (visibleAssets.length ? `
           <div class="w-full flex gap-4 overflow-x-auto pb-4 pt-1 px-1 scroll-smooth" id="cardsSliderRack">
             ${visibleAssets.map((item, idx) => assetCard(item, pipeline, idx)).join('')}

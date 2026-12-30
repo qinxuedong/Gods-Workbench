@@ -22,10 +22,13 @@
   const mods = (internal.episodeModules = internal.episodeModules || {});
 
   mods.assetsActions = function (ctx) {
-    const { api } = ctx;
+    const { api, esc } = ctx;
+    const assetTypeLabel = (...a) => ctx.assetTypeLabel(...a);
     const contextParams = (...a) => ctx.contextParams(...a);
     const currentPipeline = (...a) => ctx.currentPipeline(...a);
     const localData = (...a) => ctx.localData(...a);
+    const pipelineFor = (...a) => ctx.pipelineFor(...a);
+    const q = (...a) => ctx.q(...a);
     const render = (...a) => ctx.render(...a);
     const selectedProviderModel = (...a) => ctx.selectedProviderModel(...a);
     const stageFor = (...a) => ctx.stageFor(...a);
@@ -413,6 +416,12 @@
   }
 
 
+  function assetRecord(pipelineId, assetId) { const pipeline = pipelineFor(pipelineId); if (!pipeline) return null; const data = localData(pipeline); const item = data.assets.find(value => value.id === assetId); return item ? {pipeline, data, item} : null; }
+  function openAssetDetail(pipelineId, assetId, returnFocus = null) { const record = assetRecord(pipelineId, assetId); const dialog = q('#assetDetailDialog'); if (!record || !dialog) return; state.detailReturnFocus = returnFocus || document.activeElement; dialog.dataset.pipelineId = record.pipeline.pipeline_id; dialog.dataset.assetId = record.item.id; dialog.innerHTML = `<form method="dialog" class="asset-detail-shell" data-floating-content><div class="asset-detail-head"><div><span class="asset-detail-kicker">资产设定</span><h2>${esc(record.item.name)}</h2><p>${esc(assetTypeLabel(record.item.type))} · ${esc(record.item.status === 'ready' ? '图片已生成' : '图片待生成')}</p></div><button class="hw-btn hw-btn-icon" type="button" data-asset-detail-close aria-label="关闭资产详情" title="关闭">×</button></div><div class="asset-detail-body"><div class="asset-detail-media ${record.item.preview ? 'has-image' : ''}">${record.item.preview ? `<img data-detail-image src="${esc(record.item.preview)}" alt="${esc(record.item.name)}" title="双击查看大图">` : '<div class="asset-placeholder"><span>待生成图片</span><small>保存设定后可生成资产</small></div>'}</div><div class="asset-detail-fields"><label>资产名称<input data-asset-detail-field="name" value="${esc(record.item.name)}"></label><label>资产类型<select data-asset-detail-field="type"><option value="character"${record.item.type === 'character' ? ' selected' : ''}>角色</option><option value="scene"${record.item.type === 'scene' ? ' selected' : ''}>场景</option><option value="prop"${record.item.type === 'prop' ? ' selected' : ''}>道具</option><option value="other"${record.item.type === 'other' ? ' selected' : ''}>其他</option></select></label><label>资产设定提示词<textarea data-asset-detail-field="prompt" rows="9">${esc(record.item.prompt)}</textarea></label></div></div><div class="asset-detail-actions"><button class="hw-btn" type="button" data-asset-detail-regenerate data-pipeline-id="${esc(record.pipeline.pipeline_id)}" data-asset-id="${esc(record.item.id)}">重新生成</button><span></span><button class="hw-btn" type="button" data-asset-detail-close>取消</button><button class="hw-btn hw-btn-gold" type="button" data-asset-detail-save>保存修改</button></div></form>`; if (!dialog.open) dialog.showModal(); dialog.querySelector('[data-asset-detail-field="name"]')?.focus(); }
+  function openAssetImage(pipelineId, assetId) { const record = assetRecord(pipelineId, assetId); const dialog = q('#assetImageDialog'); if (!record || !record.item.preview || !dialog) return; dialog.innerHTML = `<div class="asset-image-shell" data-floating-content><div class="asset-image-head"><strong>${esc(record.item.name)}</strong><button class="hw-btn hw-btn-icon" type="button" data-asset-image-close aria-label="关闭图片预览" title="关闭">×</button></div><img src="${esc(record.item.preview)}" alt="${esc(record.item.name)}"><p>双击卡片可编辑设定，点击空白关闭预览</p></div>`; if (!dialog.open) dialog.showModal(); }
+  function saveAssetDetail(dialog) { const record = assetRecord(dialog.dataset.pipelineId, dialog.dataset.assetId); if (!record) throw new Error('资产卡片已不存在'); const name = String(dialog.querySelector('[data-asset-detail-field="name"]')?.value || '').trim(); const prompt = String(dialog.querySelector('[data-asset-detail-field="prompt"]')?.value || '').trim(); const type = String(dialog.querySelector('[data-asset-detail-field="type"]')?.value || 'other'); if (!name) throw new Error('资产名称不能为空'); if (!prompt) throw new Error('资产设定提示词不能为空'); record.item.name = name; record.item.prompt = prompt; record.item.type = ['character', 'scene', 'prop', 'other'].includes(type) ? type : 'other'; writeWorkspace(record.pipeline, record.data); dialog.close(); render(); toast('资产设定已保存'); }
+  function closeAssetDialog(dialog) { if (dialog?.open) dialog.close(); }
+
     return {
       HTTP_PROXY_IMAGE_PROTOCOLS,
       JIMENG_COMPLETED_STATUSES,
@@ -424,7 +433,9 @@
       SUPPORTED_HTTP_IMAGE_REQUEST_MODES,
       assetImageRunKey,
       assetImageRuns,
+      assetRecord,
       clearAssetImageRun,
+      closeAssetDialog,
       commitAssetImageState,
       extractHttpImageUrl,
       getAssetImageScopeGeneration: () => assetImageScopeGeneration,
@@ -433,12 +444,15 @@
       isSupportedAssetImageSelection,
       isSupportedHttpImageSelection,
       jimengTaskErrorMessage,
+      openAssetDetail,
+      openAssetImage,
       persistAndCommitJimengImage,
       pollJimengImageTask,
       resolveProviderImageMode,
       resolveProviderProtocol,
       rollbackAssetImageState,
-      runEpisodeAssetGenerate
+      runEpisodeAssetGenerate,
+      saveAssetDetail
     };
   };
 })();

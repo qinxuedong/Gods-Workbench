@@ -22,7 +22,7 @@
   const mods = (internal.episodeModules = internal.episodeModules || {});
 
   mods.scriptActions = function (ctx) {
-    const { CHAT_OUTPUT_TIMEOUT_BY_TOKEN, CHAT_OUTPUT_TOKEN_DEFAULT, CHAT_OUTPUT_TOKEN_TIERS, SCRIPT_ARCHITECT_AGENT_ID, SCRIPT_ARCHITECT_ROUTE, SCRIPT_MODES, SCRIPT_PACINGS, SCRIPT_REVIEW_DIMENSIONS, SCRIPT_REVIEW_KEYS, STORYBOARD_REVIEW_DIMENSIONS, STORYBOARD_REVIEW_KEYS, api } = ctx;
+    const { CHAT_OUTPUT_TIMEOUT_BY_TOKEN, CHAT_OUTPUT_TOKEN_DEFAULT, CHAT_OUTPUT_TOKEN_TIERS, SCRIPT_ARCHITECT_AGENT_ID, SCRIPT_ARCHITECT_ROUTE, SCRIPT_MODES, SCRIPT_REVIEW_DIMENSIONS, SCRIPT_REVIEW_KEYS, api } = ctx;
     const archiveScriptAsset = (...a) => ctx.archiveScriptAsset(...a);
     const auraAgentFor = (...a) => ctx.auraAgentFor(...a);
     const auraErrorType = (...a) => ctx.auraErrorType(...a);
@@ -34,23 +34,18 @@
     const checksum = (...a) => ctx.checksum(...a);
     const completeStage = (...a) => ctx.completeStage(...a);
     const contextParams = (...a) => ctx.contextParams(...a);
-    const exactKeys = (...a) => ctx.exactKeys(...a);
     const findBackboneStage = (...a) => ctx.findBackboneStage(...a);
     const localData = (...a) => ctx.localData(...a);
-    const outlineFields = (...a) => ctx.outlineFields(...a);
-    const parseVideoScripts = (...a) => ctx.parseVideoScripts(...a);
+    const normalizeStoryboardReview = (...a) => ctx.normalizeStoryboardReview(...a);
     const pendingFor = (...a) => ctx.pendingFor(...a);
     const persistGeneratedScript = (...a) => ctx.persistGeneratedScript(...a);
     const promptDocument = (...a) => ctx.promptDocument(...a);
     const promptMessage = (...a) => ctx.promptMessage(...a);
-    const q = (...a) => ctx.q(...a);
     const remember = (...a) => ctx.remember(...a);
     const render = (...a) => ctx.render(...a);
-    const runEpisodeAssetGenerate = (...a) => ctx.runEpisodeAssetGenerate(...a);
     const saveScriptVersionEntry = (...a) => ctx.saveScriptVersionEntry(...a);
     const scriptGenerationContext = (...a) => ctx.scriptGenerationContext(...a);
     const scriptGenerationSettingsText = (...a) => ctx.scriptGenerationSettingsText(...a);
-    const scriptMode = (...a) => ctx.scriptMode(...a);
     const selectedProviderModel = (...a) => ctx.selectedProviderModel(...a);
     const setPending = (...a) => ctx.setPending(...a);
     const stageFor = (...a) => ctx.stageFor(...a);
@@ -59,9 +54,8 @@
     const startStageIfNeeded = (...a) => ctx.startStageIfNeeded(...a);
     const state = ctx.state;
     const toast = (...a) => ctx.toast(...a);
-    const writeWorkspace = (...a) => ctx.writeWorkspace(...a);
+    const updateInputData = (...a) => ctx.updateInputData(...a);
 
-  function updateInputData(pipeline) { const data = localData(pipeline); const draft = q('[data-script-draft]'); if (draft) data.scriptDraft = draft.value; const output = q('[data-script-output]'); if (output) data.scriptOutput = output.value; const mode = q('[data-script-mode]'); if (mode && SCRIPT_MODES.some(item => item.key === mode.value)) data.scriptMode = mode.value; const genre = q('[data-script-genre]'); if (genre) data.scriptGenre = genre.value; const style = q('[data-script-style]'); if (style) data.scriptStyle = style.value; const duration = q('[data-script-duration]'); if (duration) data.scriptDuration = duration.value; const pacing = q('[data-script-pacing]'); if (pacing) data.scriptPacing = SCRIPT_PACINGS[Number(pacing.value)] || data.scriptPacing; const outline = q('[data-outline]'); if (outline) data.storyboard.outline = outline.value; const outlineFieldsPresent = document.querySelector('[data-outline-field]') || document.querySelector('[data-outline-act]'); if (!outline && outlineFieldsPresent) { const current = outlineFields(data.storyboard.outline); document.querySelectorAll('[data-outline-field]').forEach(input => { if (Object.prototype.hasOwnProperty.call(current, input.dataset.outlineField)) current[input.dataset.outlineField] = input.value; }); document.querySelectorAll('[data-outline-act]').forEach(input => { const index = Number(input.dataset.outlineAct); if (Number.isInteger(index) && index >= 0 && index < current.fiveActs.length) current.fiveActs[index] = input.value; }); data.storyboard.outline = JSON.stringify(current, null, 2); } document.querySelectorAll('[data-shot-field]').forEach(input => { const shot = data.storyboard.shots.find(item => item.id === input.dataset.shotId); if (shot) shot[input.dataset.shotField] = input.value; }); document.querySelectorAll('[data-video-field]').forEach(input => { const item = data.videoScripts.find(value => value.id === input.dataset.videoId); if (item) item[input.dataset.videoField] = input.value; }); writeWorkspace(pipeline, data); return data; }
   function requestPayload(pipeline, stageKey, itemId, message, kindOverride, generationContext = null, systemPromptOverride = '') { const selection = selectedProviderModel(pipeline, stageKey, kindOverride); if (!selection.provider_id || !selection.model) throw new Error('请先在当前阶段选择已配置模型'); const documentPrompt = promptDocument(pipeline, itemId); const context = contextParams(pipeline, stageFor(pipeline, stageKey)); const isScriptAgent = stageKey === 'script'; const payload = {conversation_id: '', message: promptMessage(documentPrompt, message), system_prompt: systemPromptOverride || `${documentPrompt.positive}\n\n${documentPrompt.negative ? `负面约束：${documentPrompt.negative}` : ''}`, mode: 'agent', model: selection.model, ms_model: selection.provider_id === 'modelscope' ? selection.model : '', provider_id: selection.provider_id, provider: selection.provider_id, image_model: '', image_provider: '', prompt_library_id: context.episode_prompt_library_id, prompt_item_id: itemId, max_output_tokens: chatOutputTokens(), production_context: context, agent_id: isScriptAgent ? SCRIPT_ARCHITECT_AGENT_ID : '', agent_route: isScriptAgent ? SCRIPT_ARCHITECT_ROUTE : ''}; if (generationContext && typeof generationContext === 'object') payload.generation_context = generationContext; return payload; }
   function chatOutputTokens() { const value = Number(state.chatGeneration?.max_output_tokens); return CHAT_OUTPUT_TOKEN_TIERS.includes(value) ? value : CHAT_OUTPUT_TOKEN_DEFAULT; }
   async function refreshChatGenerationSettings() {
@@ -201,7 +195,6 @@
   function reviewList(value) { const values = Array.isArray(value) ? value : String(value || '').split(/\n|\r|；|;/).map(item => item.replace(/^\s*[-*•●]\s*/, '').trim()).filter(Boolean); return values.map(item => typeof item === 'object' ? String(item.text || item.content || item.message || item.note || JSON.stringify(item)) : String(item)).filter(Boolean); }
   function strictReviewTextArray(value, field) { if (!Array.isArray(value) || !value.length || value.some(item => typeof item !== 'string' || !item.trim())) throw new Error(`剧本审核返回格式不正确：${field} 必须是非空字符串数组`); return value.map(item => item.trim()); }
   function strictReviewScore(value, field) { if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 100) throw new Error(`剧本审核返回格式不正确：${field} 必须是 0-100 的整数`); return value; }
-  function strictStoryboardTextArray(value, field, min, max) { if (!Array.isArray(value) || value.length < min || value.length > max || value.some(item => typeof item !== 'string' || !item.trim() || !/[\u4e00-\u9fff]/.test(item))) throw new Error(`分镜审核返回格式不正确：${field} 必须是 ${min}-${max} 条中文字符串数组`); return value.map(item => item.trim()); }
   function stripReviewJsonFence(text, label) { const raw = String(text || '').trim(); if (!raw) return ''; if (!raw.includes('```')) return raw; const match = raw.match(/^```(?:json)?[ \t]*\r?\n?([\s\S]*?)```$/i); if (!match || match[1].includes('```')) throw new Error(`${label}返回格式不正确：只能返回裸 JSON 或单个 Markdown JSON 代码块`); return match[1].trim(); }
   function normalizeScriptReview(text) {
     const raw = String(text || '').trim();
@@ -227,8 +220,6 @@
     parsed.dimensions.forEach((item, index) => { if (!item || typeof item !== 'object' || Object.keys(item).sort().join('|') !== 'comment|name|score' || item.name !== SCRIPT_REVIEW_DIMENSIONS[index]) throw new Error(`剧本审核返回格式不正确：dimensions[${index}] 必须严格包含 name、score、comment，且 name 为 ${SCRIPT_REVIEW_DIMENSIONS[index]}`); strictReviewScore(item.score, `dimensions[${index}].score`); if (typeof item.comment !== 'string' || !item.comment.trim()) throw new Error(`剧本审核返回格式不正确：dimensions[${index}].comment 不能为空`); });
     return {score, status, overallVerdict: parsed.overallVerdict.trim(), problems, suggestions, priority, rewriteExample: parsed.rewriteExample.trim(), revisionPath, surgeryTable: parsed.surgeryTable.map(item => ({original: item.original.trim(), diagnosis: item.diagnosis.trim(), rewrite: item.rewrite.trim()})), dimensions: parsed.dimensions.map(item => ({name: item.name, score: item.score, comment: item.comment.trim()})), reviewer: '审核管 agent', raw, at: Date.now()};
   }
-  function normalizeStoryboardReview(text) { const raw = String(text || '').trim(); const jsonText = stripReviewJsonFence(raw, '分镜审核'); if (!jsonText) throw new Error('分镜审核返回格式不正确：返回内容为空'); let parsed; try { parsed = JSON.parse(jsonText); } catch (_) { throw new Error('分镜审核返回格式不正确：返回内容不是合法 JSON'); } if (!exactKeys(parsed, STORYBOARD_REVIEW_KEYS)) throw new Error(`分镜审核返回格式不正确：顶层字段必须严格为 ${STORYBOARD_REVIEW_KEYS.join('、')}`); const score = strictReviewScore(parsed.score, 'score'); const status = parsed.status === 'passed' || parsed.status === 'failed' ? parsed.status : ''; if (!status || (score >= 80 ? status !== 'passed' : status !== 'failed')) throw new Error('分镜审核返回格式不正确：status 必须与 80 分阈值一致'); if (typeof parsed.summary !== 'string' || !parsed.summary.trim() || !/[\u4e00-\u9fff]/.test(parsed.summary)) throw new Error('分镜审核返回格式不正确：summary 必须是非空中文审片结论'); const issues = strictStoryboardTextArray(parsed.issues, 'issues', 2, 100); const suggestions = strictStoryboardTextArray(parsed.suggestions, 'suggestions', 2, 100); const priority = strictStoryboardTextArray(parsed.priority, 'priority', 2, 5); if (!Array.isArray(parsed.dimensions) || parsed.dimensions.length !== STORYBOARD_REVIEW_DIMENSIONS.length) throw new Error('分镜审核返回格式不正确：dimensions 必须正好包含 5 个维度'); const dimensions = parsed.dimensions.map((item, index) => { if (!item || !exactKeys(item, ['key', 'score', 'comment']) || item.key !== STORYBOARD_REVIEW_DIMENSIONS[index]) throw new Error(`分镜审核返回格式不正确：dimensions[${index}] 必须严格对应 ${STORYBOARD_REVIEW_DIMENSIONS[index]}`); const dimensionScore = strictReviewScore(item.score, `dimensions[${index}].score`); if (typeof item.comment !== 'string' || !item.comment.trim() || !/[\u4e00-\u9fff]/.test(item.comment)) throw new Error(`分镜审核返回格式不正确：dimensions[${index}].comment 必须是非空中文简评`); return {key: item.key, name: item.key, score: dimensionScore, comment: item.comment.trim()}; }); return {score, status, summary: parsed.summary.trim(), overallVerdict: parsed.summary.trim(), issues, problems: issues, suggestions, priority, dimensions, revisionPath: [], rewriteExample: '', surgeryTable: [], reviewer: '严格分镜审片官', raw, at: Date.now()}; }
-  function storyboardReviewFeedback(review) { const issues = reviewList(review?.issues || review?.problems); return {issues, suggestions: reviewList(review?.suggestions), priority: reviewList(review?.priority), dimensions: Array.isArray(review?.dimensions) ? review.dimensions.map(item => ({key: String(item.key || item.name || '审核维度'), score: Number(item.score || 0), comment: String(item.comment || '')})) : [], summary: String(review?.summary || review?.overallVerdict || '').trim()}; }
   function reviewRevisionText(review) { return JSON.stringify({overallVerdict: review?.overallVerdict || '', problems: review?.problems || [], suggestions: review?.suggestions || [], priority: review?.priority || [], revisionPath: review?.revisionPath || [], surgeryTable: review?.surgeryTable || [], dimensions: review?.dimensions || []}, null, 2); }
   function scriptReviewMode(data, review = null) { const latestVersion = Array.isArray(data?.history) ? data.history.find(item => ['script-generated', 'script-revised'].includes(item.type) && item.scriptMode) : null; const key = String(review?.scriptMode || latestVersion?.scriptMode || data?.scriptMode || 'planning'); return SCRIPT_MODES.find(item => item.key === key) || SCRIPT_MODES[0]; }
   function scriptReviewRules(mode) { return mode.key === 'planning'
@@ -293,30 +284,13 @@
   async function saveScriptVersion(pipeline) { return saveScriptVersionEntry(pipeline); }
   async function sendReview(pipeline, kind = 'script', signal) { const data = updateInputData(pipeline); const text = kind === 'script' ? (data.scriptOutput || stageResultText(stageFor(pipeline, 'script')) || data.scriptDraft) : JSON.stringify(data.storyboard.shots); if (!text.trim()) throw new Error('没有可审核的内容'); const itemId = kind === 'script' ? 'episode_script_review' : 'episode_prompt_segment_review'; const reviewer = kind === 'script' ? '审核管 agent' : '分镜审核官 agent'; const pendingKey = kind === 'script' ? 'scriptReview' : 'storyboardReview'; const mode = kind === 'script' ? scriptReviewMode(data) : null; const generationContext = mode ? scriptGenerationContext(data, mode) : null; setPending(pipeline, pendingKey, 'review'); render(); try { const instruction = kind === 'script' ? scriptReviewInstruction(mode, text) : `你是 Gods' Workbench 的严格分镜审片官。请严格按已注入的分镜审核系统提示词模板与下述格式契约审核以下步骤2分镜，只返回一个合法 JSON 对象，不要 Markdown、不要解释、不要额外字段。顶层字段必须严格为 score、status、summary、issues、suggestions、priority、dimensions；score 为 0-100 整数，80 及以上 status 必须为 passed，否则必须为 failed；issues 至少 2 条，suggestions 至少 2 条，priority 必须按执行顺序返回 2-5 条；dimensions 必须按 NarrativeClarity、ShotContinuity、VisualExecutability、RhythmControl、AssetConsistency 顺序各返回 key、score、comment。每条意见必须具体到镜头和可改字段，并能直接用于按审核意见重拆分。\n\n${text}`; const raw = kind === 'script' ? await callTextModel(pipeline, 'script', itemId, instruction, generationContext, signal, scriptReviewSystemPrompt(pipeline, mode)) : await callTextAgent(pipeline, 'video', itemId, instruction, 'text', signal); const review = kind === 'script' ? {...normalizeScriptReview(raw), scriptMode: mode.key, generationContext} : normalizeStoryboardReview(raw); if (kind === 'script') remember(pipeline, data, 'script-review', review); else { data.storyboard.review = review; remember(pipeline, data, 'storyboard-review', review); } setPending(pipeline, pendingKey, ''); render(); toast(`${reviewer} 已返回评分与意见`); } catch (error) { setPending(pipeline, pendingKey, ''); render(); throw error; } }
   async function reviseScript(pipeline, signal) { const data = updateInputData(pipeline); const review = data.history.find(item => item.type === 'script-review'); const text = backendScriptText(pipeline) || data.scriptOutput || stageResultText(stageFor(pipeline, 'script')); if (!review || !text) throw new Error('没有可修改的剧本或审核意见'); const mode = scriptReviewMode(data, review); const generationContext = review.generationContext || scriptGenerationContext(data, mode); const promptItemId = mode.prompt; const pendingPipeline = pipeline; const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2')); let started = false; setPending(pipeline, 'scriptReview', 'revision'); render(); try { if (!useBackboneS2) { pipeline = (await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }})).pipeline; } setPending(pipeline, 'scriptReview', 'revision'); render(); const raw = await callTextModel(pipeline, 'script', promptItemId, scriptRevisionInstruction(mode, text, review, generationContext), generationContext, signal, scriptRevisionSystemPrompt(pipeline, mode)); data.scriptMode = mode.key; data.scriptOutput = raw; remember(pipeline, data, 'script-revised', {text: raw.slice(0, 500), basedOn: review.at, scriptMode: mode.key, promptItemId}); archiveScriptAsset(pipeline, raw); setPending(pipeline, 'scriptReview', ''); await persistGeneratedScript(pipeline, raw, useBackboneS2, 'revise', signal); render(); } catch (error) { if (started) { const canceled = signal?.aborted || error?.name === 'AbortError'; try { await completeStage('script', pipeline.pipeline_id, {status: 'failed', message: canceled ? '已取消本次剧本修改' : '按审核意见修改失败，请重试'}); } catch (_) {} } setPending(pendingPipeline, 'scriptReview', ''); setPending(pipeline, 'scriptReview', ''); render(); throw error; } }
-  // 资产串行提取逻辑位于同域资产提取模块
-  // 即梦 CLI 与代理生图及轮询逻辑位于同域资产动作模块
-  async function assetGenerate(pipeline, assetId, options = {}) { return runEpisodeAssetGenerate(pipeline, assetId, options); }
-  async function generateVideoScripts(pipeline, signal) {
-    if (pendingFor(pipeline, 'video_scripts')) return;
-    setPending(pipeline, 'video_scripts', true);
-    let stageStarted = false; try {
-      const data = updateInputData(pipeline); render(); if (!data.storyboard.shots.length) throw new Error('请先拆分具体分镜'); const review = data.storyboard.review; pipeline = (await startStageIfNeeded('audio_compose', pipeline, {storyboard_ready: true, onAccepted: () => { stageStarted = true; }})).pipeline; if (!review || review.status !== 'passed') toast(review ? `提示：分镜审核 ${review.score} 分，仍可继续生成视频脚本` : '提示：尚未完成分镜审核，仍可继续生成视频脚本'); const raw = await callTextAgent(pipeline, 'audio_compose', 'episode_prompt_seedance_scene', `请为以下已拆分分镜生成逐镜头详细视频制作脚本，只返回 JSON，格式为 {"scripts":[{"shotId":"","title":"","prompt":"","negative":"","assets":""}]}。即使分镜审核未通过，也要按当前分镜生成脚本，不要自行阻断。\n\n${JSON.stringify(data.storyboard.shots)}`, 'text', signal); const next = localData(pipeline); next.videoScripts = parseVideoScripts(raw, next.storyboard.shots); writeWorkspace(pipeline, next); render(); toast('高级单镜提示词工程师 agent 已生成视频脚本');
-    } catch (error) { if (stageStarted) { const msg = signal?.aborted || error?.name === 'AbortError' ? '已取消本次视频脚本生成' : '视频脚本生成失败'; try { await completeStage('audio_compose', pipeline.pipeline_id, {status: 'failed', message: msg}); } catch (_) {} } throw error;
-    } finally { setPending(pipeline, 'video_scripts', false); render(); }
-  }
-  async function completeVideoScript(pipeline) { const data = updateInputData(pipeline); if (!data.videoScripts.length) throw new Error('请先生成详细视频脚本'); await completeStage('audio_compose', pipeline.pipeline_id, {text: JSON.stringify(data.videoScripts), message: '视频脚本已确认'}); }
-
     return {
-      assetGenerate,
       callTextAgent,
       callTextModel,
       chatOutputTokens,
-      completeVideoScript,
       ensureNotTruncated,
       generateScript,
-      generateVideoScripts,
       normalizeScriptReview,
-      normalizeStoryboardReview,
       refreshChatGenerationSettings,
       requestPayload,
       responseFinishReason,
@@ -333,13 +307,10 @@
       scriptRevisionInstruction,
       scriptRevisionSystemPrompt,
       sendReview,
-      storyboardReviewFeedback,
       streamTextRequest,
       strictReviewScore,
       strictReviewTextArray,
-      strictStoryboardTextArray,
-      stripReviewJsonFence,
-      updateInputData
+      stripReviewJsonFence
     };
   };
 })();

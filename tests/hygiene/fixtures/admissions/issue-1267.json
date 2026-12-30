@@ -55,6 +55,7 @@
     "web/js/modules/episode-pipeline/episode-stage-persist.js",
     "web/js/modules/episode-pipeline/episode-stage-sync.js",
     "web/js/modules/episode-pipeline/episode-state.js",
+    "web/js/modules/episode-pipeline/episode-storyboard-actions.js",
     "web/js/modules/episode-pipeline/episode-storyboard-cards.js",
     "web/js/modules/episode-pipeline/episode-storyboard-view.js",
     "web/js/modules/episode-pipeline/episode-video-actions.js",

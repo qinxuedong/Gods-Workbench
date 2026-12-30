@@ -24,11 +24,17 @@
   mods.videoActions = function (ctx) {
     const { api, videoPolls, videoRequests } = ctx;
     const assertCurrentVideoIdentity = (...a) => ctx.assertCurrentVideoIdentity(...a);
+    const callTextAgent = (...a) => ctx.callTextAgent(...a);
+    const completeStage = (...a) => ctx.completeStage(...a);
     const currentPipeline = (...a) => ctx.currentPipeline(...a);
     const localData = (...a) => ctx.localData(...a);
+    const parseVideoScripts = (...a) => ctx.parseVideoScripts(...a);
+    const pendingFor = (...a) => ctx.pendingFor(...a);
     const refreshVideoIdentity = (...a) => ctx.refreshVideoIdentity(...a);
     const render = (...a) => ctx.render(...a);
     const selectedVideoModel = (...a) => ctx.selectedVideoModel(...a);
+    const setPending = (...a) => ctx.setPending(...a);
+    const startStageIfNeeded = (...a) => ctx.startStageIfNeeded(...a);
     const state = ctx.state;
     const toast = (...a) => ctx.toast(...a);
     const updateInputData = (...a) => ctx.updateInputData(...a);
@@ -348,11 +354,23 @@
     }
   }
 
+  async function generateVideoScripts(pipeline, signal) {
+    if (pendingFor(pipeline, 'video_scripts')) return;
+    setPending(pipeline, 'video_scripts', true);
+    let stageStarted = false; try {
+      const data = updateInputData(pipeline); render(); if (!data.storyboard.shots.length) throw new Error('请先拆分具体分镜'); const review = data.storyboard.review; pipeline = (await startStageIfNeeded('audio_compose', pipeline, {storyboard_ready: true, onAccepted: () => { stageStarted = true; }})).pipeline; if (!review || review.status !== 'passed') toast(review ? `提示：分镜审核 ${review.score} 分，仍可继续生成视频脚本` : '提示：尚未完成分镜审核，仍可继续生成视频脚本'); const raw = await callTextAgent(pipeline, 'audio_compose', 'episode_prompt_seedance_scene', `请为以下已拆分分镜生成逐镜头详细视频制作脚本，只返回 JSON，格式为 {"scripts":[{"shotId":"","title":"","prompt":"","negative":"","assets":""}]}。即使分镜审核未通过，也要按当前分镜生成脚本，不要自行阻断。\n\n${JSON.stringify(data.storyboard.shots)}`, 'text', signal); const next = localData(pipeline); next.videoScripts = parseVideoScripts(raw, next.storyboard.shots); writeWorkspace(pipeline, next); render(); toast('高级单镜提示词工程师 agent 已生成视频脚本');
+    } catch (error) { if (stageStarted) { const msg = signal?.aborted || error?.name === 'AbortError' ? '已取消本次视频脚本生成' : '视频脚本生成失败'; try { await completeStage('audio_compose', pipeline.pipeline_id, {status: 'failed', message: msg}); } catch (_) {} } throw error;
+    } finally { setPending(pipeline, 'video_scripts', false); render(); }
+  }
+  async function completeVideoScript(pipeline) { const data = updateInputData(pipeline); if (!data.videoScripts.length) throw new Error('请先生成详细视频脚本'); await completeStage('audio_compose', pipeline.pipeline_id, {text: JSON.stringify(data.videoScripts), message: '视频脚本已确认'}); }
+
     return {
       cancelVideoExport,
       cancelVideoTask,
+      completeVideoScript,
       generateVideo,
       generateVideoExport,
+      generateVideoScripts,
       makeVideoIdempotencyKey,
       pollVideoTask,
       resumeVideoPolls,

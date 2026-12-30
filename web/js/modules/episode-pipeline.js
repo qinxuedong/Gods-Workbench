@@ -29,6 +29,7 @@
   if (mods.assetsView) Object.assign(ctx, mods.assetsView(ctx));
   if (mods.storyboardCards) Object.assign(ctx, mods.storyboardCards(ctx));
   if (mods.storyboardView) Object.assign(ctx, mods.storyboardView(ctx));
+  if (mods.storyboardActions) Object.assign(ctx, mods.storyboardActions(ctx));
   if (mods.videoView) Object.assign(ctx, mods.videoView(ctx));
   if (mods.loader) Object.assign(ctx, mods.loader(ctx));
   if (mods.scriptActions) Object.assign(ctx, mods.scriptActions(ctx));
@@ -42,7 +43,6 @@
   const actionMessage = (...a) => ctx.actionMessage(...a);
   const activateVideoContext = (...a) => ctx.activateVideoContext(...a);
   const adoptBackendScript = (...a) => ctx.adoptBackendScript(...a);
-  const applyEmbeddedTheme = (...a) => ctx.applyEmbeddedTheme(...a);
   const assetGenerate = (...a) => ctx.assetGenerate(...a);
   const batchGenerateAssets = (...a) => ctx.batchGenerateAssets(...a);
   const cancelChatAction = (...a) => ctx.cancelChatAction(...a);
@@ -72,6 +72,7 @@
   const openAssetImage = (...a) => ctx.openAssetImage(...a);
   const openCreate = (...a) => ctx.openCreate(...a);
   const pipelineFor = (...a) => ctx.pipelineFor(...a);
+  const postStageSummaryToParent = (...a) => ctx.postStageSummaryToParent(...a);
   const q = (...a) => ctx.q(...a);
   const refreshVideoIdentity = (...a) => ctx.refreshVideoIdentity(...a);
   const render = (...a) => ctx.render(...a);
@@ -82,15 +83,41 @@
   const saveStageContent = (...a) => ctx.saveStageContent(...a);
   const scriptMode = (...a) => ctx.scriptMode(...a);
   const state = ctx.state;
-  const stepToStageCode = (...a) => ctx.stepToStageCode(...a);
   const stopStage = (...a) => ctx.stopStage(...a);
   const stopVideoPolls = (...a) => ctx.stopVideoPolls(...a);
-  const switchStep = (...a) => ctx.switchStep(...a);
   const syncAuraScope = (...a) => ctx.syncAuraScope(...a);
   const syncLocalScriptToBackend = (...a) => ctx.syncLocalScriptToBackend(...a);
   const toast = (...a) => ctx.toast(...a);
   const updateInputData = (...a) => ctx.updateInputData(...a);
   const writeWorkspace = (...a) => ctx.writeWorkspace(...a);
+
+  function applyEmbeddedTheme(theme) {
+    const normalized = theme === 'light' ? 'light' : 'dark';
+    const isDark = normalized === 'dark';
+    const rootEl = document.documentElement;
+    if (!rootEl) return;
+    rootEl.setAttribute('data-theme', normalized);
+    rootEl.classList.toggle('studio-theme-dark', isDark);
+    rootEl.classList.toggle('theme-dark', isDark);
+    rootEl.classList.toggle('theme-light', !isDark);
+  }
+  function stepToStageCode(step) {
+    if (step === 'assets') return 'S3';
+    if (step === 'video' || step === 'audio_compose') return 'S4';
+    return 'S2';
+  }
+  function syncStepParam(key) { const url = new URL(window.location.href); url.searchParams.set('step', key); history.replaceState(history.state, '', url); }
+  function switchStep(key, options = {}) {
+    const step = STAGES.some(item => item.key === key) ? key : 'script';
+    state.activeStep = step;
+    syncStepParam(step);
+    render();
+    q(`#episodeStepNav [data-step="${CSS.escape(state.activeStep)}"]`)?.focus();
+    if (!options?.silentParent) {
+      postStageSummaryToParent(step);
+    }
+  }
+  Object.assign(ctx, { applyEmbeddedTheme, stepToStageCode, syncStepParam, switchStep });
 
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopVideoPolls(); else resumeVideoPolls(); });
   window.addEventListener('pagehide', () => { stopVideoPolls(); invalidateAssetImageRuns(); });

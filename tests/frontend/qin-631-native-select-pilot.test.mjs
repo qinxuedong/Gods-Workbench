@@ -307,7 +307,7 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/episode-pipeline/episode-state.js",
-    "line": 182,
+    "line": 181,
     "col": 465,
     "pattern": "data-stage-model"
   },
@@ -331,7 +331,7 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/episode-pipeline/episode-storyboard-cards.js",
-    "line": 59,
+    "line": 38,
     "col": 7,
     "pattern": "data-stage-model"
   },
@@ -360,8 +360,8 @@ export const FROZEN_BASELINE_SELECTS = [
     "pattern": "data-video-context-entity"
   },
   {
-    "file": "web/js/modules/episode-pipeline/episode-chat-lock.js",
-    "line": 47,
+    "file": "web/js/modules/episode-pipeline/episode-assets-actions.js",
+    "line": 420,
     "col": 1254,
     "pattern": "data-asset-detail-field"
   }

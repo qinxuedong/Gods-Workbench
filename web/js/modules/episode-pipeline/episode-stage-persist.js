@@ -22,7 +22,7 @@
   const mods = (internal.episodeModules = internal.episodeModules || {});
 
   mods.stagePersist = function (ctx) {
-    const { LEGACY_STAGE_LOCKED_MSG, STAGE_CODE_TO_LEGACY, api } = ctx;
+    const { LEGACY_STAGE_LOCKED_MSG, SCRIPT_MODES, SCRIPT_PACINGS, STAGE_CODE_TO_LEGACY, api } = ctx;
     const archiveScriptAsset = (...a) => ctx.archiveScriptAsset(...a);
     const backendS3Assets = (...a) => ctx.backendS3Assets(...a);
     const backendScriptText = (...a) => ctx.backendScriptText(...a);
@@ -34,6 +34,7 @@
     const isVirtualPipeline = (...a) => ctx.isVirtualPipeline(...a);
     const loadPipelines = (...a) => ctx.loadPipelines(...a);
     const localData = (...a) => ctx.localData(...a);
+    const outlineFields = (...a) => ctx.outlineFields(...a);
     const pipelineFor = (...a) => ctx.pipelineFor(...a);
     const postStageSummaryToParent = (...a) => ctx.postStageSummaryToParent(...a);
     const postStageUpdatedToParent = (...a) => ctx.postStageUpdatedToParent(...a);
@@ -50,8 +51,9 @@
     const state = ctx.state;
     const switchStep = (...a) => ctx.switchStep(...a);
     const toast = (...a) => ctx.toast(...a);
-    const updateInputData = (...a) => ctx.updateInputData(...a);
     const writeWorkspace = (...a) => ctx.writeWorkspace(...a);
+
+  function updateInputData(pipeline) { const data = localData(pipeline); const draft = q('[data-script-draft]'); if (draft) data.scriptDraft = draft.value; const output = q('[data-script-output]'); if (output) data.scriptOutput = output.value; const mode = q('[data-script-mode]'); if (mode && SCRIPT_MODES.some(item => item.key === mode.value)) data.scriptMode = mode.value; const genre = q('[data-script-genre]'); if (genre) data.scriptGenre = genre.value; const style = q('[data-script-style]'); if (style) data.scriptStyle = style.value; const duration = q('[data-script-duration]'); if (duration) data.scriptDuration = duration.value; const pacing = q('[data-script-pacing]'); if (pacing) data.scriptPacing = SCRIPT_PACINGS[Number(pacing.value)] || data.scriptPacing; const outline = q('[data-outline]'); if (outline) data.storyboard.outline = outline.value; const outlineFieldsPresent = document.querySelector('[data-outline-field]') || document.querySelector('[data-outline-act]'); if (!outline && outlineFieldsPresent) { const current = outlineFields(data.storyboard.outline); document.querySelectorAll('[data-outline-field]').forEach(input => { if (Object.prototype.hasOwnProperty.call(current, input.dataset.outlineField)) current[input.dataset.outlineField] = input.value; }); document.querySelectorAll('[data-outline-act]').forEach(input => { const index = Number(input.dataset.outlineAct); if (Number.isInteger(index) && index >= 0 && index < current.fiveActs.length) current.fiveActs[index] = input.value; }); data.storyboard.outline = JSON.stringify(current, null, 2); } document.querySelectorAll('[data-shot-field]').forEach(input => { const shot = data.storyboard.shots.find(item => item.id === input.dataset.shotId); if (shot) shot[input.dataset.shotField] = input.value; }); document.querySelectorAll('[data-video-field]').forEach(input => { const item = data.videoScripts.find(value => value.id === input.dataset.videoId); if (item) item[input.dataset.videoField] = input.value; }); writeWorkspace(pipeline, data); return data; }
 
   async function persistGeneratedScript(pipeline, text, useBackboneS2, mode, signal) {
     const summary = mode === 'revise' ? '剧本已按审核意见修改并保存' : '剧本模型生成已完成';
@@ -423,7 +425,8 @@
       saveStageContent,
       startStageIfNeeded,
       stopStage,
-      syncLocalScriptToBackend
+      syncLocalScriptToBackend,
+      updateInputData
     };
   };
 })();

@@ -128,24 +128,17 @@ const ctx = vm.createContext({
   clearTimeout
 });
 
-for (const rel of [
-  'web/js/modules/episode-pipeline/episode-backbone.js',
-  'web/js/modules/production/production-state.js',
-  'web/js/modules/production/production-backbone-helpers.js',
-  'web/js/modules/production/production-stage-view.js',
-  'web/js/modules/production/production-episode-modal.js',
-  'web/js/modules/production/production-stage-editor.js',
-  'web/js/modules/production/production-conflict-modal.js',
-  'web/js/modules/production/production-orchestration.js',
-  'web/js/modules/production/production-timeline.js',
-  'web/js/modules/production/production-timeline-lut.js',
-  'web/js/modules/production/production-review-gate.js',
-  'web/js/modules/production/production-routing.js',
-  'web/js/modules/production/production-scene-catalog.js',
-  'web/js/modules/production/production-s5-s6-media.js',
-  'web/js/modules/production/production-s5-s6-tasks.js',
-  'web/js/controllers/production-controller.js',
-]) {
+const html = read('web/pages/production.html');
+const prodScripts = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"/g)]
+  .map(m => m[1].split('?')[0])
+  .filter(src => src.startsWith('/static/'))
+  .map(src => 'web/' + src.slice('/static/'.length))
+  .filter(rel =>
+    rel === 'web/js/modules/episode-pipeline/episode-backbone.js' ||
+    rel.startsWith('web/js/modules/production/') ||
+    rel === 'web/js/controllers/production-controller.js'
+  );
+for (const rel of prodScripts) {
   vm.runInContext(read(rel), ctx, { filename: rel });
 }
 
