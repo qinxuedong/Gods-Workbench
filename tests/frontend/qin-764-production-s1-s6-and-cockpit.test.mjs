@@ -8,6 +8,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import {
+  readEpisodePipelineBundle,
+  readProductionControllerBundle,
+  runEpisodePipelineBundle,
+  runProductionControllerBundle,
+} from './production-bundle-harness.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
@@ -269,8 +275,8 @@ function createProductionHarness({ search = '?project_id=proj-1&pipeline_id=pipe
     clearTimeout
   });
 
-  vm.runInContext(readText('web/js/modules/episode-pipeline.js'), context, { filename: 'episode-pipeline.js' });
-  vm.runInContext(readText('web/js/controllers/production-controller.js'), context, { filename: 'production-controller.js' });
+  runEpisodePipelineBundle(context);
+  runProductionControllerBundle(context);
 
   return {
     window,
@@ -1597,7 +1603,7 @@ function createEpisodeModuleHarness({
   sandbox.clearTimeout = clearTimeout;
   sandbox.setTimeout = setTimeout;
 
-  vm.runInNewContext(readText('web/js/modules/episode-pipeline.js'), sandbox, { filename: 'episode-pipeline.js' });
+  vm.runInNewContext(readEpisodePipelineBundle(), sandbox, { filename: 'episode-pipeline.js' });
 
   const flush = async (ticks = 12) => {
     for (let i = 0; i < ticks; i += 1) {
@@ -1810,7 +1816,7 @@ test('QIN-777 AC3/PM#3 & QIN-784: workshop.html 已退役为无假 done 静默�
   assert.doesNotMatch(html, /activeIdx !== -1 && idx < activeIdx/, 'workshop.html 不得再按步骤位置序号渲染假 done');
   assert.match(html, /window\.location\.replace\(/, 'workshop.html 已退役为静默兼容重定向页');
   assert.match(html, /\/static\/pages\/production\.html/, 'workshop.html 重定向目标必须为 production.html');
-  const prodController = readText('web/js/controllers/production-controller.js');
+  const prodController = readProductionControllerBundle();
   assert.match(prodController, /event\.origin && event\.origin !== window\.location\.origin/, 'production-controller message 监听必须校验同源 origin');
 });
 

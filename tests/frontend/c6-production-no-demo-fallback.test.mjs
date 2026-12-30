@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const controller = readFileSync('web/js/controllers/production-controller.js', 'utf8');
+import { readProductionControllerBundle } from './production-bundle-harness.mjs';
+
+const controller = readProductionControllerBundle();
 
 test('生产页控制器不再包含演示目录或 proj-01 回落', () => {
   assert.doesNotMatch(controller, /DEMO_PREVIEW/);

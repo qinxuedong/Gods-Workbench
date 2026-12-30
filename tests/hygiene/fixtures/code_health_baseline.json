@@ -77,7 +77,6 @@
     "web/js/controllers/assets-controller.js": 1904,
     "web/js/controllers/collab-controller.js": 650,
     "web/js/controllers/home-controller.js": 1882,
-    "web/js/controllers/production-controller.js": 5494,
     "web/js/controllers/settings.js": 1278,
     "web/js/controllers/storyboard-controller.js": 1376,
     "web/js/controllers/workflow-controller.js": 4935,
@@ -103,7 +102,6 @@
     "web/js/modules/canvas-list.js": 2320,
     "web/js/modules/canvas-node-cards.js": 712,
     "web/js/modules/episode-liquid-metal.js": 1003,
-    "web/js/modules/episode-pipeline.js": 5181,
     "web/js/modules/global-agent-drawer.js": 1329,
     "web/js/modules/space-hotbox.js": 928,
     "web/js/modules/task-center.js": 2090

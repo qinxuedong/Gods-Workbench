@@ -306,62 +306,62 @@ export const FROZEN_BASELINE_SELECTS = [
     "pattern": "ws-create-project"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 165,
+    "file": "web/js/modules/episode-pipeline/episode-state.js",
+    "line": 181,
     "col": 465,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 424,
+    "file": "web/js/modules/episode-pipeline/episode-script-view.js",
+    "line": 206,
     "col": 15,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 457,
+    "file": "web/js/modules/episode-pipeline/episode-script-view.js",
+    "line": 239,
     "col": 15,
     "pattern": "data-script-mode"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1004,
+    "file": "web/js/modules/episode-pipeline/episode-assets-view.js",
+    "line": 333,
     "col": 17,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1133,
+    "file": "web/js/modules/episode-pipeline/episode-storyboard-cards.js",
+    "line": 38,
     "col": 7,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1803,
+    "file": "web/js/modules/episode-pipeline/episode-video-view.js",
+    "line": 167,
     "col": 665,
     "pattern": "data-pipeline-select"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1873,
+    "file": "web/js/modules/episode-pipeline/episode-video-view.js",
+    "line": 237,
     "col": 15,
     "pattern": "w-full"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 2750,
+    "file": "web/js/modules/episode-pipeline/episode-video-context.js",
+    "line": 246,
     "col": 18,
     "pattern": "data-video-context-canvas"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 2751,
+    "file": "web/js/modules/episode-pipeline/episode-video-context.js",
+    "line": 247,
     "col": 18,
     "pattern": "data-video-context-entity"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 3082,
+    "file": "web/js/modules/episode-pipeline/episode-assets-actions.js",
+    "line": 420,
     "col": 1254,
     "pattern": "data-asset-detail-field"
   }

@@ -28,6 +28,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
+import { readProductionControllerBundle } from './production-bundle-harness.mjs';
+
 const ORIGIN = 'http://127.0.0.1:2077';
 
 const homeSource = readFileSync('web/js/controllers/home-controller.js', 'utf8');
@@ -40,7 +42,7 @@ const projectsSource = [
   'web/js/modules/projects/archive-io.js',
   'web/js/controllers/projects-controller.js',
 ].map(p => readFileSync(p, 'utf8')).join('\n');
-const productionSource = readFileSync('web/js/controllers/production-controller.js', 'utf8');
+const productionSource = readProductionControllerBundle();
 const agentsSource = readFileSync('web/js/controllers/agents-controller.js', 'utf8');
 const workshopHtml = readFileSync('web/pages/workshop.html', 'utf8');
 
