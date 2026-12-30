@@ -109,7 +109,6 @@
     "gw/settings/execution_config.py": 2,
     "gw/settings/native_picker.py": 1,
     "gw/settings/probes.py": 1,
-    "gw/settings/service.py": 5,
     "gw/transfer/routes.py": 1,
     "gw/transfer/service.py": 1,
     "gw/video_tasks/service.py": 2,
