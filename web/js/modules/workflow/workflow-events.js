@@ -571,4 +571,3 @@ function bindEvents() {
   });
   bindWorkflowOverlays();
 }
-

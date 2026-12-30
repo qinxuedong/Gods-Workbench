@@ -568,4 +568,3 @@ async function openContractModal() {
     pre.textContent = `加载失败: ${err.message}`;
   }
 }
-

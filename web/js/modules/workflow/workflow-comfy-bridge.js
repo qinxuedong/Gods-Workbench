@@ -516,4 +516,3 @@ function startComfySyncWatcher() {
   checkComfySavedSyncOnce();
   state.comfySyncTimer = setInterval(checkComfySavedSyncOnce, 2500);
 }
-

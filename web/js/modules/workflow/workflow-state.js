@@ -433,4 +433,3 @@ function bindWorkflowOverlays() {
     lifecycleListeners.push(unregister);
   }
 }
-
