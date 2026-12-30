@@ -41,7 +41,7 @@ function assertOrderedSubsequence(srcs, expectedSuffixes, label) {
   }
 }
 
-test('HTML 页面与 SPA 动态装载器按序引入拆解后的 projects 与 canvas-workspace 模块链', () => {
+test('HTML 页面按序引入拆解后的 projects 与 canvas-workspace 模块链', () => {
   const projectsHtml = fs.readFileSync(path.join(ROOT, 'web/pages/projects.html'), 'utf8');
   assertOrderedSubsequence(
     extractScriptSrcs(projectsHtml),
@@ -73,14 +73,222 @@ test('HTML 页面与 SPA 动态装载器按序引入拆解后的 projects 与 ca
     ],
     'storyboard.html'
   );
+});
 
-  const shellSrc = fs.readFileSync(path.join(ROOT, 'web/js/core/workbench-shell.js'), 'utf8');
-  for (const name of ['shared', 'render', 'create-modal', 'actions', 'global-trash', 'archive-io']) {
-    assert.ok(
-      shellSrc.includes(`modules/projects/${name}.js`) || shellSrc.includes(`'${name}'`),
-      `workbench-shell.js loadProjectsController must include ${name}.js`
-    );
+test('SPA 动态装载器（workbench-shell.js）按依赖顺序真实加载并执行 projects 模块链且可渲染非空全局回收站', async () => {
+  const elements = new Map();
+  const scripts = [];
+  const loadedSrcs = [];
+  const scriptErrors = [];
+  const openedDrawers = [];
+
+  function makeEl(id = '', tagName = 'DIV') {
+    const classes = new Set();
+    const attrs = new Map();
+    const listeners = new Map();
+    const el = {
+      id,
+      tagName: tagName.toUpperCase(),
+      src: '',
+      rel: '',
+      href: '',
+      innerHTML: '',
+      textContent: '',
+      title: '',
+      hidden: false,
+      disabled: false,
+      checked: false,
+      style: {},
+      dataset: {},
+      className: '',
+      classList: {
+        add(...cs) { cs.forEach((c) => classes.add(c)); },
+        remove(...cs) { cs.forEach((c) => classes.delete(c)); },
+        contains(c) { return classes.has(c); },
+        toggle(c, force) {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c); else classes.delete(c);
+          return on;
+        },
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      removeAttribute(k) { attrs.delete(k); },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        const list = listeners.get(type);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+      dispatchEvent(type) {
+        const list = [...(listeners.get(type) || [])];
+        listeners.delete(type);
+        for (const fn of list) fn({ type, target: el });
+      },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      appendChild() {},
+      remove() {},
+    };
+    return el;
   }
+
+  function getEl(id) {
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }
+
+  const win = {
+    location: {
+      href: 'http://127.0.0.1:8000/static/pages/settings.html',
+      origin: 'http://127.0.0.1:8000',
+      pathname: '/static/pages/settings.html',
+      search: '',
+    },
+    history: { replaceState() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    lucide: { createIcons() {} },
+    HardwareDeck: {
+      openDrawer(id) { openedDrawers.push(id); },
+      closeDrawer() {},
+      openModal() {},
+      closeModal() {},
+    },
+    GWTopbarStatus: { announce() {} },
+    GW: {},
+  };
+
+  let ctx;
+  const bodyEl = makeEl('body', 'BODY');
+  bodyEl.appendChild = (el) => {
+    if (!el) return el;
+    if (el.id) elements.set(el.id, el);
+    if (el.tagName === 'SCRIPT' && el.src) {
+      scripts.push(el);
+      loadedSrcs.push(el.src);
+      queueMicrotask(() => {
+        try {
+          const rel = path.join('web', el.src.replace(/^\/static\//, ''));
+          const code = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+          vm.runInContext(code, ctx, { filename: rel });
+        } catch (err) {
+          scriptErrors.push({ src: el.src, message: err?.message || String(err) });
+        }
+        el.dispatchEvent('load');
+      });
+    }
+    return el;
+  };
+  const headEl = makeEl('head', 'HEAD');
+
+  const doc = {
+    readyState: 'loading',
+    baseURI: win.location.href,
+    body: bodyEl,
+    head: headEl,
+    scripts,
+    getElementById(id) {
+      if (id === 'unifiedGlobalTrashDrawer') return elements.get(id) || null;
+      return getEl(id);
+    },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: (tag) => makeEl('', tag),
+    importNode: (node) => node,
+    addEventListener() {},
+  };
+
+  class MockDOMParser {
+    parseFromString(html) {
+      return {
+        getElementById(id) {
+          if (html.includes(`id="${id}"`)) return makeEl(id, 'DIV');
+          return null;
+        },
+      };
+    }
+  }
+
+  const projectsHtml = fs.readFileSync(path.join(ROOT, 'web/pages/projects.html'), 'utf8');
+  ctx = vm.createContext({
+    window: win,
+    self: win,
+    document: doc,
+    DOMParser: MockDOMParser,
+    HardwareDeck: win.HardwareDeck,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    location: win.location,
+    URL,
+    URLSearchParams,
+    console: { log() {}, warn() {}, error() {} },
+    setTimeout,
+    clearTimeout,
+    fetch: async (url) => {
+      const target = String(url);
+      if (target.includes('/static/pages/projects.html')) {
+        return { ok: true, status: 200, text: async () => projectsHtml };
+      }
+      if (target.includes('/api/storage-settings')) {
+        return { ok: true, status: 200, json: async () => ({ dirs: {} }) };
+      }
+      if (target.includes('/api/asset-registry/governance/overview')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            projects: [
+              { id: 'p-dyn-1', project_id: 'p-dyn-1', name: '动态补载已删工程', project_type: 'film', scenes: 2, shots: 5, version: 2, deleted_at: '2026-12-30T01:00:00Z' },
+            ],
+            assets: [],
+            canvases: [],
+          }),
+        };
+      }
+      if (target.includes('/api/asset-registry/recycle-bin')) {
+        return { ok: true, status: 200, json: async () => ({ revision: 1, assets: [] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ projects: [] }) };
+    },
+  });
+
+  const shellRel = 'web/js/core/workbench-shell.js';
+  vm.runInContext(fs.readFileSync(path.join(ROOT, shellRel), 'utf8'), ctx, { filename: shellRel });
+  assert.equal(win.WorkbenchProjects, undefined, 'settings page should not have WorkbenchProjects before dynamic load');
+  assert.equal(typeof win.GWWorkbenchShell?.openGlobalTrashDrawer, 'function');
+
+  const opened = await win.GWWorkbenchShell.openGlobalTrashDrawer();
+  assert.deepEqual(scriptErrors, [], `dynamic script load produced runtime errors: ${JSON.stringify(scriptErrors)}`);
+  assert.equal(opened, true, 'openGlobalTrashDrawer must succeed after dynamic load');
+  assert.deepEqual(
+    loadedSrcs,
+    [
+      '/static/js/modules/projects/shared.js',
+      '/static/js/modules/projects/render.js',
+      '/static/js/modules/projects/create-modal.js',
+      '/static/js/modules/projects/actions.js',
+      '/static/js/modules/projects/global-trash.js',
+      '/static/js/modules/projects/archive-io.js',
+      '/static/js/controllers/projects-controller.js',
+    ],
+    'loadProjectsController must append and execute projects module chain in strict dependency order'
+  );
+  assert.ok(win.WorkbenchProjects && typeof win.WorkbenchProjects === 'object');
+  assert.equal(typeof win.WorkbenchProjects.openGlobalTrashDrawer, 'function');
+  assert.equal(typeof win.WorkbenchProjects.refreshGlobalTrash, 'function');
+  assert.ok(openedDrawers.includes('unifiedGlobalTrashDrawer'), 'HardwareDeck.openDrawer must be invoked');
+
+  await win.WorkbenchProjects.refreshGlobalTrash();
+  win.WorkbenchProjects.switchGlobalTrashTab('projects');
+  const trashHtml = getEl('globalTrashContainer').innerHTML;
+  assert.ok(trashHtml.includes('动态补载已删工程'), 'dynamically loaded global trash must render trashed project');
+  assert.ok(trashHtml.includes('院线长片'), 'dynamically loaded global trash must render project type label');
+  assert.ok(!trashHtml.includes('暂无已移入工程'), 'dynamically loaded global trash must not show empty state');
 });
 
 test('projects 模块链在真实 VM 中同步暴露完整 window.WorkbenchProjects 且零新增顶层全局', () => {
