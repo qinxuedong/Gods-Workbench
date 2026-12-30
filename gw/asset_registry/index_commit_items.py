@@ -39,8 +39,8 @@ from gw.asset_registry.index_state_store import (
     _error,
 )
 from gw.core import storage
-from gw.workspaces import context as workspace_context
 from gw.core.errors import CleanroomException
+from gw.workspaces import context as workspace_context
 
 
 def _merge_media_detail_projection(
