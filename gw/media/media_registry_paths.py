@@ -19,14 +19,14 @@ from __future__ import annotations
 import ntpath
 import re
 import threading
-from datetime import datetime, timezone
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from gw.core import storage
 from gw.core.errors import CleanroomException
-
 
 
 def _repo() -> Any:
@@ -218,7 +218,7 @@ def _asset_version_timestamp(asset: dict[str, Any]) -> int | None:
         try:
             value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
             if value.tzinfo is None:
-                value = value.replace(tzinfo=timezone.utc)
+                value = value.replace(tzinfo=UTC)
             milliseconds = int(value.timestamp() * 1000)
         except (TypeError, ValueError, OverflowError, OSError):
             continue

@@ -31,11 +31,10 @@ from gw.agent_runtime.policy import (
 from gw.agent_runtime.repository import (
     _fingerprint,
 )
-
-
 from gw.agent_runtime.runtime_helpers import (
     _LeaseSession,
 )
+
 
 class RuntimeContextMixin:
     async def _execution_is_authorized(

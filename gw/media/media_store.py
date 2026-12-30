@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import subprocess
 import threading
@@ -25,7 +26,6 @@ from typing import Any
 
 from gw.core import storage
 from gw.core.errors import CleanroomException
-
 
 
 def _repo() -> Any:
@@ -138,7 +138,7 @@ def _tool(name: str) -> str:
     path = _repo().resolve_ffmpeg_tool(name).path
     if not path:
         _unavailable(
-            "/api/media", "FFMPEG_NOT_AVAILABLE", "未找到 %s，媒体处理能力不可用" % name
+            "/api/media", "FFMPEG_NOT_AVAILABLE", f"未找到 {name}，媒体处理能力不可用"
         )
     return path
 
@@ -406,10 +406,8 @@ def _sync_storyboard_feature() -> None:
         # 帧文件（.png）与九宫格合成单图（.jpg）任一类还在，就说明产物未清空。
         if normalized.endswith(".png") or normalized.endswith(".jpg"):
             return
-    try:
+    with contextlib.suppress(CleanroomException):
         registry.update_feature("video_storyboard", False)
-    except CleanroomException:
-        pass
 
 
 def run_background_thumbnail(payload: dict[str, Any]) -> tuple[str, str]:
@@ -421,7 +419,7 @@ def run_background_thumbnail(payload: dict[str, Any]) -> tuple[str, str]:
 
     def mutate(raw: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         raw["sequence"] = int(raw.get("sequence", 0)) + 1
-        job_id = "tjob_%04d" % raw["sequence"]
+        job_id = f"tjob_{raw['sequence']:04d}"
         record = {
             "job_id": job_id,
             "status": "succeeded",
@@ -439,7 +437,7 @@ def run_background_thumbnail(payload: dict[str, Any]) -> tuple[str, str]:
         return job_id, dict(record)
 
     job_id, _ = _repo()._job_state().mutate(mutate)
-    return job_id, "/api/asset-thumbnails/jobs/%s" % job_id
+    return job_id, f"/api/asset-thumbnails/jobs/{job_id}"
 
 
 def _storyboard_error_item(asset_id: str, exc: CleanroomException) -> dict[str, Any]:
@@ -494,10 +492,8 @@ def generate_storyboards(payload: dict[str, Any]) -> dict[str, Any]:
     if successful:
         from gw.asset_registry import repository as registry
 
-        try:
+        with contextlib.suppress(CleanroomException):
             registry.update_feature("video_storyboard", True)
-        except CleanroomException:
-            pass
     return {
         "asset_id": head.get("asset_id", ""),
         "output": head.get("output", ""),
@@ -522,7 +518,7 @@ def run_background_storyboards(payload: dict[str, Any]) -> tuple[str, str]:
 
     def mutate(raw: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         raw["sequence"] = int(raw.get("sequence", 0)) + 1
-        job_id = "sjob_%04d" % raw["sequence"]
+        job_id = f"sjob_{raw['sequence']:04d}"
         record = {
             "job_id": job_id,
             "kind": "storyboards",
@@ -541,4 +537,4 @@ def run_background_storyboards(payload: dict[str, Any]) -> tuple[str, str]:
         return job_id, dict(record)
 
     job_id, _ = _repo()._job_state().mutate(mutate)
-    return job_id, "/api/asset-thumbnails/jobs/%s" % job_id
+    return job_id, f"/api/asset-thumbnails/jobs/{job_id}"

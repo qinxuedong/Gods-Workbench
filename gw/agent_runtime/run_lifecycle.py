@@ -8,11 +8,11 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
 
+from gw.agent_runtime.errors import DomainError
+from gw.agent_runtime.events import make_event
 from gw.agent_runtime.gates import (
     GateState,
 )
-from gw.agent_runtime.errors import DomainError
-from gw.agent_runtime.events import make_event
 from gw.agent_runtime.models import (
     AgentRun,
     ArtifactLifecycle,
@@ -34,12 +34,11 @@ from gw.agent_runtime.policy import (
 from gw.agent_runtime.repository import (
     _fingerprint,
 )
-
-
 from gw.agent_runtime.runtime_helpers import (
     MUTATION_ALLOWED_STATES,
     _LeaseSession,
 )
+
 
 class RunLifecycleMixin:
     async def _pause_for_clarification(

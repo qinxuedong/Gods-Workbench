@@ -8,14 +8,14 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
+from gw.agent_runtime.errors import DomainError
+from gw.agent_runtime.events import make_event
 from gw.agent_runtime.gates import (
     GateKind,
     GateRecord,
     GateState,
     is_transition_allowed,
 )
-from gw.agent_runtime.errors import DomainError
-from gw.agent_runtime.events import make_event
 from gw.agent_runtime.models import (
     AgentRun,
     AttemptKind,
@@ -32,20 +32,19 @@ from gw.agent_runtime.models import (
 from gw.agent_runtime.repository import (
     _fingerprint,
 )
-from gw.agent_runtime.storage.sqlite import SQLiteDatabase
-
-
 from gw.agent_runtime.runtime_helpers import (
     _KEEP,
     _PROPOSAL_ABSOLUTE_PATH,
     _PROPOSAL_CREDENTIAL_VALUE,
+    MUTATION_ALLOWED_STATES,
+    TOOL_TO_GATE_KIND,
     GateDecisionRequest,
     GateDecisionResult,
     GateDecisionSignal,
-    MUTATION_ALLOWED_STATES,
     ProposedAction,
-    TOOL_TO_GATE_KIND,
 )
+from gw.agent_runtime.storage.sqlite import SQLiteDatabase
+
 
 class GateManagerMixin:
     def _request_gate(
@@ -271,7 +270,8 @@ class GateManagerMixin:
         target: GateState,
         fingerprint: str,
     ) -> tuple[AgentRun | None, GateDecisionResult | None]:
-        assert self.gate_store is not None
+        if self.gate_store is None:
+            raise RuntimeError("Gate store is not configured.")
         request_id = request.request_id
         run = await self.repository.read_run_by_id(request.run_id)
         if run is None or not await self._execution_is_authorized(
@@ -329,7 +329,8 @@ class GateManagerMixin:
     ) -> GateDecisionResult:
         request_id = request.request_id
         target = self._validate_gate_decision_request(request)
-        assert self.gate_store is not None
+        if self.gate_store is None:
+            raise RuntimeError("Gate store is not configured.")
         fingerprint = _fingerprint(
             {
                 "op": "gate-decision", "run_id": request.run_id.root,
@@ -345,7 +346,8 @@ class GateManagerMixin:
             )
             if replay_result is not None:
                 return replay_result
-            assert run is not None
+            if run is None:
+                raise RuntimeError("Loaded run is unexpectedly missing.")
             signal = self._gate_decision_signal(target)
             state = await self._state(request.run_id)
             pre_pending_attempt_raw = state.get("pending_attempt_id")

@@ -22,6 +22,8 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from gw.agent_runtime.adapters.global_tools_specs import GlobalToolSpec
+
 
 def _extract_batch_tags(msg: str) -> list[str]:
     tags: list[str] = []
@@ -55,17 +57,19 @@ def _enrich_organize_args(msg: str, out: dict[str, Any]) -> None:
             out["operation"] = "move_to_project"
         else:
             out["operation"] = "archive"
-    if str(out.get("operation") or out.get("action") or "").strip().lower() == "move_to_project":
-        if not out.get("target_project_id"):
-            m_proj = re.search(r"\b(proj[_-][A-Za-z0-9_-]+)\b", msg)
-            if not m_proj:
-                m_proj = re.search(
-                    r"(?:项目|project)[：:\s「“\"]*([A-Za-z0-9][A-Za-z0-9_-]{2,63})",
-                    msg,
-                    flags=re.IGNORECASE,
-                )
-            if m_proj:
-                out["target_project_id"] = m_proj.group(1).strip()
+    if (
+        str(out.get("operation") or out.get("action") or "").strip().lower() == "move_to_project"
+        and not out.get("target_project_id")
+    ):
+        m_proj = re.search(r"\b(proj[_-][A-Za-z0-9_-]+)\b", msg)
+        if not m_proj:
+            m_proj = re.search(
+                r"(?:项目|project)[：:\s「“\"]*([A-Za-z0-9][A-Za-z0-9_-]{2,63})",
+                msg,
+                flags=re.IGNORECASE,
+            )
+        if m_proj:
+            out["target_project_id"] = m_proj.group(1).strip()
 
 
 def _enrich_orchestration_args(

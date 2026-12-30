@@ -54,8 +54,10 @@ from gw.agent_runtime.adapters.global_tools_specs import (
     sanitize_text,
     select_global_tool,
 )
-from gw.agent_runtime.adapters.global_tools_write_handlers import register_write_executors
-from gw.agent_runtime.persona_router import PersonaRouteResult, PersonaRouter
+from gw.agent_runtime.adapters.global_tools_write_handlers import (
+    register_write_executors,
+)
+from gw.agent_runtime.persona_router import PersonaRouter, PersonaRouteResult
 from gw.core.errors import CleanroomException
 
 

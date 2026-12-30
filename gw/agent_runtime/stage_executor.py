@@ -40,7 +40,8 @@ class StageExecutorMixin:
         idempotency_key: Identifier,
         lease_session: _LeaseSession,
     ) -> tuple[AgentRun, dict[str, Any], str, Identifier | None, AgentRun | None]:
-        assert run.current_stage is not None
+        if run.current_stage is None:
+            raise RuntimeError("Run has no active stage for orchestration.")
         if self.orchestrator_role is None:
             if isinstance(state.get("selected_writer_role"), str):
                 writer_role = state["selected_writer_role"]
@@ -83,7 +84,8 @@ class StageExecutorMixin:
         writer_role: str,
         lease_session: _LeaseSession,
     ) -> str:
-        assert run.current_stage is not None
+        if run.current_stage is None:
+            raise RuntimeError("Run has no active stage for proposal.")
         if proposal.action == "select_capability":
             proposed_action = self._proposed_action_from_proposal(proposal)
             writer_role = await self._validate_selected_writer(
@@ -138,7 +140,8 @@ class StageExecutorMixin:
         queue_fingerprint: str,
         lease_session: _LeaseSession,
     ) -> tuple[AgentRun, dict[str, Any], StageAttempt]:
-        assert run.current_stage is not None
+        if run.current_stage is None:
+            raise RuntimeError("Run has no active stage to queue attempt.")
         run_id = run.run_id
         attempt_number = 1 + sum(1 for item in attempts if item.stage is run.current_stage)
         kind = AttemptKind.initial if attempt_number == 1 else AttemptKind.revision
@@ -204,7 +207,8 @@ class StageExecutorMixin:
         queued_replay: Any,
         lease_session: _LeaseSession,
     ) -> tuple[AgentRun, dict[str, Any], StageAttempt]:
-        assert run.current_stage is not None
+        if run.current_stage is None:
+            raise RuntimeError("Run has no active stage for pending attempt.")
         if attempt is None:
             if queued_replay is not None:
                 raise RuntimeError("Queued idempotency record has no matching queued attempt.")
@@ -358,7 +362,8 @@ class StageExecutorMixin:
         operation_fingerprint: str,
         lease_session: _LeaseSession,
     ) -> AgentRun:
-        assert run.current_stage is not None
+        if run.current_stage is None:
+            raise RuntimeError("Run has no active stage to execute.")
         run_id, stage = run.run_id, run.current_stage
         context = await self._build_stage_execution_context(
             run=run, state=state, stage=stage, attempt=attempt, attempts=attempts

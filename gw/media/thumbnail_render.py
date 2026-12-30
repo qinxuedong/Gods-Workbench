@@ -25,7 +25,6 @@ from gw.core import storage
 from gw.core.errors import CleanroomException
 
 
-
 def _repo() -> Any:
     from gw.media import repository as _r
 

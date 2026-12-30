@@ -16,9 +16,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import ipaddress
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -26,7 +27,6 @@ from uuid import uuid4
 
 from gw.core import storage
 from gw.core.errors import CleanroomException
-
 
 
 def _repo() -> Any:
@@ -80,7 +80,7 @@ def resolve_project_media_target(
         episode_code=episode_code,
         create=create,
     )
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     short_token = uuid4().hex[:8]
     safe_prefix = storage.sanitize_ascii_media_filename(
         prefix,
@@ -159,10 +159,8 @@ def persist_project_media_output(
         )
     except Exception:
         if not existed:
-            try:
+            with contextlib.suppress(OSError):
                 target_path.unlink(missing_ok=True)
-            except OSError:
-                pass
         raise
     return {
         "asset_id": asset["asset_id"],
@@ -237,7 +235,7 @@ def _transcode_output_name(path: Path) -> str:
         (storage.relative_display(path), str(stat.st_size), str(stat.st_mtime_ns))
     )
     digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
-    return "%s.mp4" % digest
+    return f"{digest}.mp4"
 
 def _transcode_video_file(path: Path, target: Path, *, ffmpeg: str | None = None) -> int:
     ffmpeg = ffmpeg or _repo()._tool("ffmpeg")
@@ -266,10 +264,8 @@ def _transcode_video_file(path: Path, target: Path, *, ffmpeg: str | None = None
             _repo()._unavailable("/api/media", "MEDIA_PROCESS_FAILED", "媒体转码失败")
         _repo().os.replace(partial, target)
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             partial.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
     return int(target.stat().st_size)
 
@@ -282,7 +278,7 @@ def _transcode_thumbnail_video(
     cache_label, directory = _repo().resolve_cache_directory(settings, path)
     name = _transcode_output_name(path)
     target = directory / name
-    output = "%s/%s" % (cache_label.rstrip("/\\"), name)
+    output = "{}/{}".format(cache_label.rstrip("/\\"), name)
     if not replace_existing and _transcode_cache_is_fresh(target, path):
         return {"status": "cached", "output": output, "bytes": int(target.stat().st_size)}
     size = _repo()._transcode_video_file(path, target)
@@ -444,14 +440,16 @@ def download_remote_image_bytes(
             503, "HTTPX_NOT_AVAILABLE", "未安装 httpx，无法抓取远端图片"
         ) from None
     try:
-        with httpx.Client(
-            timeout=httpx.Timeout(float(timeout), connect=10.0),
-            follow_redirects=False,
-            trust_env=False,
-        ) as client:
-            with client.stream(
+        with (
+            httpx.Client(
+                timeout=httpx.Timeout(float(timeout), connect=10.0),
+                follow_redirects=False,
+                trust_env=False,
+            ) as client,
+            client.stream(
                 "GET", clean_url, headers={"User-Agent": "Gods-Workbench/cleanroom"}
-            ) as response:
+            ) as response,
+        ):
                 if 300 <= response.status_code < 400:
                     raise CleanroomException(
                         502, "UPSTREAM_INVALID_IMAGE", "远端图片返回未授权重定向，已拒绝抓取"
@@ -490,12 +488,14 @@ def _stream_remote_image_bytes(url: str) -> tuple[bytes, str]:
             "/api/online-image", "HTTPX_NOT_AVAILABLE", "未安装 httpx，无法抓取远端图片"
         )
     try:
-        with httpx.Client(
-            timeout=20.0, follow_redirects=False, trust_env=False
-        ) as client:
-            with client.stream(
+        with (
+            httpx.Client(
+                timeout=20.0, follow_redirects=False, trust_env=False
+            ) as client,
+            client.stream(
                 "GET", url, headers={"User-Agent": "Gods-Workbench/cleanroom"}
-            ) as response:
+            ) as response,
+        ):
                 if not 200 <= response.status_code < 300:
                     _repo()._unavailable(
                         "/api/online-image",
@@ -557,7 +557,7 @@ def fetch_remote_image(payload: dict[str, Any]) -> dict[str, Any]:
 
     out_dir = _repo()._output_dir("online")
     # 确定性文件名：用 URL 的 SHA-256 摘要前缀，避免跨进程非确定（不依赖 hash()）。
-    name = "online-%s.img" % hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    name = "online-{}.img".format(hashlib.sha256(url.encode("utf-8")).hexdigest()[:16])
     target = out_dir / name
     target.write_bytes(content)
     return {

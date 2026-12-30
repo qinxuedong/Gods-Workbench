@@ -9,11 +9,11 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
+from gw.agent_runtime.errors import DomainError
+from gw.agent_runtime.events import make_event
 from gw.agent_runtime.gates import (
     GateState,
 )
-from gw.agent_runtime.errors import DomainError
-from gw.agent_runtime.events import make_event
 from gw.agent_runtime.models import (
     AgentRun,
     ApprovalDecision,
@@ -40,13 +40,12 @@ from gw.agent_runtime.repository import (
     _fingerprint,
     utc_now,
 )
-
-
 from gw.agent_runtime.runtime_helpers import (
+    MUTATION_ALLOWED_STATES,
     GateDecisionRequest,
     GateDecisionResult,
-    MUTATION_ALLOWED_STATES,
 )
+
 
 class ReviewRollbackMixin:
     async def _resolve_pending_review_for_decision(
@@ -108,7 +107,8 @@ class ReviewRollbackMixin:
         artifact: ArtifactRef,
         approval: ApprovalRecord,
     ) -> tuple[dict[str, Any], list[RunEvent], list[StageAttempt], RunStatus, StageId | None, str | None]:
-        assert run.current_stage is not None
+        if run.current_stage is None:
+            raise RuntimeError("Run has no active stage for review approval.")
         state.pop("human_revision_feedback", None)
         state.pop("human_revision_feedback_stage", None)
         pass_score = self._active_config(state).pass_score
@@ -154,7 +154,8 @@ class ReviewRollbackMixin:
         artifact: ArtifactRef,
         approval: ApprovalRecord,
     ) -> tuple[dict[str, Any], list[RunEvent], list[StageAttempt], RunStatus, StageId | None, str | None]:
-        assert run.current_stage is not None
+        if run.current_stage is None:
+            raise RuntimeError("Run has no active stage for review decision.")
         if request.decision in {ApprovalDecision.approve, ApprovalDecision.override}:
             return self._apply_review_approval_outcome(
                 request=request, run=run, state=state, pending=pending,

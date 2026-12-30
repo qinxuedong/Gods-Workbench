@@ -442,7 +442,8 @@ class GlobalPlanStore:
         )
         if replay is not None:
             return replay
-        assert plan_snapshot is not None
+        if plan_snapshot is None:
+            raise RuntimeError("Missing executing plan snapshot.")
         self._inflight_plans.add(plan_id)
         try:
             maybe_receipt = executor(plan_snapshot)

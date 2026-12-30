@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import inspect
 import re
@@ -13,13 +14,13 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from gw.agent_runtime.errors import DomainError
+from gw.agent_runtime.events import make_event
 from gw.agent_runtime.gates import (
     GateKind,
     GateRecord,
     GateState,
 )
-from gw.agent_runtime.errors import DomainError
-from gw.agent_runtime.events import make_event
 from gw.agent_runtime.models import (
     AgentRun,
     ApprovalRecord,
@@ -45,8 +46,6 @@ from gw.agent_runtime.repository import (
     _fingerprint,
     utc_now,
 )
-
-
 
 _KEEP = object()
 _PROPOSAL_ABSOLUTE_PATH = re.compile(
@@ -246,10 +245,8 @@ class _LeaseSession:
         self._stopping.set()
         if self._task is not None:
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._task
-            except asyncio.CancelledError:
-                pass
 
     async def _heartbeat(self) -> None:
         try:

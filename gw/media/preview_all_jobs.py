@@ -27,7 +27,6 @@ from gw.core import storage
 from gw.core.errors import CleanroomException
 
 
-
 def _repo() -> Any:
     from gw.media import repository as _r
 
@@ -103,7 +102,7 @@ def _preview_all_workers(payload: dict[str, Any] | None) -> int:
             raise CleanroomException(
                 400,
                 "INVALID_PREVIEW_WORKERS",
-                "workers 必须是 1 到 %d 的整数" % PREVIEW_ALL_MAX_WORKERS,
+                f"workers 必须是 1 到 {PREVIEW_ALL_MAX_WORKERS} 的整数",
             ) from None
         return max(1, min(PREVIEW_ALL_MAX_WORKERS, requested))
     cpu = _repo().os.cpu_count() or 4
@@ -425,7 +424,7 @@ def _reuse_or_reap_preview_all_job() -> tuple[str, str, int] | None:
         if _repo()._preview_all_live(existing_id):
             return (
                 existing_id,
-                "/api/asset-thumbnails/jobs/%s" % existing_id,
+                f"/api/asset-thumbnails/jobs/{existing_id}",
                 int((record.get("progress") or {}).get("total") or 0),
             )
         _repo()._update_preview_all_job(
@@ -441,7 +440,7 @@ def _reuse_or_reap_preview_all_job() -> tuple[str, str, int] | None:
 def _create_preview_all_job_record(mode: str, workers: int, total: int) -> str:
     def mutate(raw: dict[str, Any]) -> str:
         raw["sequence"] = int(raw.get("sequence", 0)) + 1
-        job_id = "pjob_%04d" % raw["sequence"]
+        job_id = f"pjob_{raw['sequence']:04d}"
         raw.setdefault("jobs", {})[job_id] = {
             "job_id": job_id,
             "status": "running",
@@ -511,7 +510,7 @@ def _start_preview_all_job(payload: dict[str, Any]) -> tuple[str, str, int]:
                     "resolved_paths": resolved_paths,
                     "manual_work_started": True,
                 },
-                name="preview-all-%s" % job_id,
+                name=f"preview-all-{job_id}",
                 daemon=True,
             ).start()
         except (OSError, RuntimeError):
@@ -541,4 +540,4 @@ def _start_preview_all_job(payload: dict[str, Any]) -> tuple[str, str, int]:
             },
             finished_at=storage.now_iso(),
         )
-    return job_id, "/api/asset-thumbnails/jobs/%s" % job_id, len(asset_ids)
+    return job_id, f"/api/asset-thumbnails/jobs/{job_id}", len(asset_ids)

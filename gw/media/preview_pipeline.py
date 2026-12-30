@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import threading
@@ -28,7 +29,6 @@ from gw.core.errors import CleanroomException
 from gw.media.thumbnail_render import ThumbnailFormat
 
 
-
 def _repo() -> Any:
     from gw.media import repository as _r
 
@@ -37,7 +37,7 @@ def _repo() -> Any:
 
 def _preview_source_identity_from_stat(stat: os.stat_result, path: Path | None = None) -> str:
     """从已取的 stat 结果算源身份摘要，保证 ETag 键与缓存键看到同一份源状态。"""
-    raw = "%d:%d" % (stat.st_size, stat.st_mtime_ns)
+    raw = f"{stat.st_size}:{stat.st_mtime_ns}"
     if path is not None and path.suffix.lower() in _repo()._FONT_SUFFIXES:
         raw += ":font-sample-v2"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
@@ -68,13 +68,13 @@ def _preview_cache_name(
     """
     stem = _preview_cache_stem(key, width)
     if video:
-        return "%s-%s.frame.jpg" % (stem, identity)
+        return f"{stem}-{identity}.frame.jpg"
     extension = {"png": ".jpg.png", "jxl": ".jxl", "webp": ".webp"}.get(
         image_format
     )
     if extension is None:
         raise CleanroomException(400, "INVALID_REQUEST", "缩略图格式不受支持")
-    return "%s-%s%s" % (stem, identity, extension)
+    return f"{stem}-{identity}{extension}"
 
 def _cached_preview_bytes(target: Path) -> bytes | None:
     """读取并校验缓存文件可解码；截断 / 非图片返回 None，由调用方清理重算。"""
@@ -293,7 +293,7 @@ def preview_etag(payload: dict[str, Any]) -> dict[str, Any] | None:
             )
         )
         return {
-            "etag": '"%s"' % hashlib.sha256(key.encode("utf-8")).hexdigest()[:32],
+            "etag": '"{}"'.format(hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]),
             "path": path,
             "settings": settings,
             "cache_dir": cache_dir,
@@ -367,10 +367,8 @@ def _try_preview_cache_hits(
             if fallback_reason:
                 res["fallback"] = fallback_reason
             return res
-        try:
+        with contextlib.suppress(OSError):
             target.unlink()
-        except OSError:
-            pass
     if not video and path.suffix.lower() not in _repo()._FONT_SUFFIXES:
         try:
             canonical = _canonical_generated_hit(
@@ -519,7 +517,7 @@ def _video_frame_bytes(path: Path, width: int) -> bytes:
                 "-frames:v",
                 "1",
                 "-vf",
-                "scale=%d:-1" % width,
+                f"scale={width}:-1",
                 str(target),
             ]
         )

@@ -9,11 +9,11 @@ import inspect
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from gw.agent_runtime.errors import DomainError
+from gw.agent_runtime.events import make_event
 from gw.agent_runtime.gates import (
     GateState,
 )
-from gw.agent_runtime.errors import DomainError
-from gw.agent_runtime.events import make_event
 from gw.agent_runtime.models import (
     AgentRun,
     ArtifactRef,
@@ -32,8 +32,6 @@ from gw.agent_runtime.models import (
     ToolCostState,
     ToolRiskLevel,
 )
-
-
 from gw.agent_runtime.repository import _fingerprint
 from gw.agent_runtime.runtime_helpers import (
     _STAGE_CAPABILITY_TOOLS,
@@ -43,6 +41,7 @@ from gw.agent_runtime.runtime_helpers import (
     _stage_string_list,
     _stage_writeback_asset_id,
 )
+
 
 class StageCapabilitiesMixin:
     @staticmethod

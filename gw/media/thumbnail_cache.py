@@ -18,13 +18,13 @@ from __future__ import annotations
 
 import re
 import shutil
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Iterable, Literal
+from typing import Any, Literal
 
 from gw.core import storage
 from gw.core.errors import CleanroomException
 from gw.media.thumbnail_render import ThumbnailFormat
-
 
 
 def _repo() -> Any:
@@ -102,7 +102,7 @@ def _resolve_cache_directory_locked(
     mode = str((settings or {}).get("mode") or "source")
     if mode == "custom":
         return _custom_cache_directory(settings, folder)
-    relative = "%s/%s" % (cache_root_relative(), storage.root_identity_id(source.parent))
+    relative = f"{cache_root_relative()}/{storage.root_identity_id(source.parent)}"
     directory = storage.resolve_output_directory(relative, must_exist=False)
     directory.mkdir(parents=True, exist_ok=True)
     return relative, storage.resolve_output_directory(relative)
@@ -358,13 +358,13 @@ def _thumbnail_filename(
         or not all(ch.isalnum() or ch in "_-" for ch in asset_id)
     ):
         raise CleanroomException(400, "INVALID_ASSET_ID", "素材标识不是安全单段")
-    suffix = "-w%04d" % width if width else ""
+    suffix = f"-w{width:04d}" if width else ""
     extension = {"png": ".jpg.png", "jxl": ".jxl", "webp": ".webp"}.get(
         image_format
     )
     if extension is None:
         raise CleanroomException(400, "INVALID_REQUEST", "缩略图格式不受支持")
-    return "%s%s%s" % (asset_id, suffix, extension)
+    return f"{asset_id}{suffix}{extension}"
 
 def _thumbnail_cache_names(asset_id: str, names: Iterable[str]) -> list[str]:
     """按资产匹配缩略图产物名（精确名 + 预览派生前缀；不误命中其他素材）。"""

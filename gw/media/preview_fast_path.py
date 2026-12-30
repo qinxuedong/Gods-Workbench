@@ -26,7 +26,6 @@ from gw.core import storage
 from gw.core.errors import CleanroomException
 
 
-
 def _repo() -> Any:
     from gw.media import repository as _r
 
@@ -138,7 +137,7 @@ def _preview_fast_etag(
             digest,
         )
     )
-    return '"%s"' % hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32]
+    return '"{}"'.format(hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32])
 
 
 def _cache_target_is_safe(root: Path, bucket: Path, target: Path) -> bool:
@@ -276,8 +275,9 @@ def _decode_jxl_source(path: Path) -> bytes:
         except (OSError, _repo().subprocess.TimeoutExpired):
             pass
 
-    from gw.core import jxl_tool
     import tempfile
+
+    from gw.core import jxl_tool
 
     djxl, _ = jxl_tool._find_tool("djxl")
     if djxl:
@@ -298,6 +298,7 @@ def _decode_jxl_source(path: Path) -> bytes:
             pass
 
     _repo()._unavailable("/api/media", "JXL_DECODE_FAILED", "JXL 素材解码失败")
+    raise RuntimeError("JXL decode failed")
 
 
 def _encode_jxl_thumbnail(png_bytes: bytes) -> bytes:

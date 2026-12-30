@@ -30,14 +30,13 @@ from gw.agent_runtime.policy import (
 from gw.agent_runtime.repository import (
     _fingerprint,
 )
-
-
 from gw.agent_runtime.runtime_helpers import (
     _PROPOSAL_ABSOLUTE_PATH,
     _PROPOSAL_CREDENTIAL_VALUE,
     ProposedAction,
     _LeaseSession,
 )
+
 
 class ProposalManagerMixin:
     @staticmethod
@@ -427,7 +426,8 @@ class ProposalManagerMixin:
         attempts, review = await self._resolve_rollback_review(
             run=run, stage=stage, proposal=proposal, plan_identity=plan_identity
         )
-        assert proposal.target_stage is not None
+        if proposal.target_stage is None:
+            raise RuntimeError("Rollback proposal is missing target_stage.")
         if not self.policy.allow_rollback(state, proposal.target_stage):
             return await self._commit_rollback_quota_pause(
                 run=run, state=state, stage=stage, review=review,
