@@ -19,9 +19,13 @@ from __future__ import annotations
 import os
 import socket
 import subprocess
+import sys
+import types
+from typing import Any
 
 from gw.core import storage
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
+from gw.media import preview_prewarmer as _preview_prewarmer_mod
 from gw.media.media_registry_paths import (
     _CONTROLLED_PREVIEW_ASSET_URL_RE,
     _PREVIEW_CACHE_DIR_MEMO,
@@ -147,16 +151,8 @@ from gw.media.preview_prewarmer import (
     _PREVIEW_ALL_LIVE,
     _PREVIEW_ALL_LIVE_LOCK,
     _PREVIEW_ALL_WRITE_ATTEMPTS,
-    _PREVIEW_AUTO_ACTIVE_REQUESTS,
     _PREVIEW_AUTO_CONDITION,
-    _PREVIEW_AUTO_IDLE_SECONDS,
-    _PREVIEW_AUTO_INDEX_JOBS,
-    _PREVIEW_AUTO_LAST_ACTIVITY,
     _PREVIEW_AUTO_LOG,
-    _PREVIEW_AUTO_MANUAL_WORK,
-    _PREVIEW_AUTO_PENDING,
-    _PREVIEW_AUTO_STOP,
-    _PREVIEW_AUTO_THREAD,
     PREVIEW_ALL_CONTROL_ACTIONS,
     _auto_preview_candidate_ids,
     _begin_manual_preview_activity,
@@ -408,14 +404,6 @@ __all__ = [
     "_pcm_envelope",
     "waveform",
     "_PREVIEW_AUTO_CONDITION",
-    "_PREVIEW_AUTO_THREAD",
-    "_PREVIEW_AUTO_STOP",
-    "_PREVIEW_AUTO_PENDING",
-    "_PREVIEW_AUTO_INDEX_JOBS",
-    "_PREVIEW_AUTO_LAST_ACTIVITY",
-    "_PREVIEW_AUTO_ACTIVE_REQUESTS",
-    "_PREVIEW_AUTO_MANUAL_WORK",
-    "_PREVIEW_AUTO_IDLE_SECONDS",
     "_PREVIEW_AUTO_LOG",
     "preview_request_activity",
     "manual_preview_activity",
@@ -472,3 +460,34 @@ __all__ = [
     "download_remote_image_bytes",
     "fetch_remote_image",
 ]
+
+_PREVIEW_AUTO_DYNAMIC_ATTRS = frozenset({
+    "_PREVIEW_AUTO_THREAD", "_PREVIEW_AUTO_STOP", "_PREVIEW_AUTO_PENDING",
+    "_PREVIEW_AUTO_INDEX_JOBS", "_PREVIEW_AUTO_LAST_ACTIVITY",
+    "_PREVIEW_AUTO_ACTIVE_REQUESTS", "_PREVIEW_AUTO_MANUAL_WORK", "_PREVIEW_AUTO_IDLE_SECONDS",
+})
+__all__.extend(sorted(_PREVIEW_AUTO_DYNAMIC_ATTRS))
+
+
+class _RepositoryModule(types.ModuleType):
+    """将可变预热运行态统一转发到 preview_prewarmer 单一真源，兼容属性读写与 monkeypatch。"""
+
+    def __getattr__(self, name: str) -> Any:
+        if name in _PREVIEW_AUTO_DYNAMIC_ATTRS:
+            return getattr(_preview_prewarmer_mod, name)
+        raise AttributeError(f"module {self.__name__!r} has no attribute {name!r}")
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in _PREVIEW_AUTO_DYNAMIC_ATTRS:
+            setattr(_preview_prewarmer_mod, name, value)
+            return
+        super().__setattr__(name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if name in _PREVIEW_AUTO_DYNAMIC_ATTRS:
+            delattr(_preview_prewarmer_mod, name)
+            return
+        super().__delattr__(name)
+
+
+sys.modules[__name__].__class__ = _RepositoryModule

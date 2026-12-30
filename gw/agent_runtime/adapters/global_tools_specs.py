@@ -246,26 +246,27 @@ def enforce_read_only_direct_execution(
     actor_id: str = "",
     plan_id: str | None = None,
 ) -> None:
-    """代码级硬门禁：阻止任何写入/批量/付费工具绕过 Plan Card 直接执行。"""
+    """硬门禁：禁止任何写入/批量/付费工具绕过 Plan Card 确认直接落盘。"""
     spec = GLOBAL_TOOL_SPECS.get(tool_name)
     if spec is None:
-        raise CleanroomException(403, "TOOL_OUT_OF_SCOPE", f"未知全局工具：{tool_name}")
+        raise CleanroomException(400, "UNKNOWN_TOOL", f"未知全局智能体工具：{tool_name}")
     if spec.requires_plan_card:
         if plan_store is not None:
             plan_store.record_unauthorized_write(
                 plan_id=plan_id,
                 actor_id=actor_id,
                 tool_name=tool_name,
-                reason="direct_execution_blocked_without_plan_confirmation",
+                reason="direct_write_without_plan_confirmation",
             )
         raise CleanroomException(
             403,
             "PLAN_CONFIRMATION_REQUIRED",
-            f"工具 {tool_name}（{spec.access}）必须经 Plan Card 确认后方可执行，禁止直接落盘",
+            f"工具 {tool_name} 属于{spec.action_kind_label if hasattr(spec, 'action_kind_label') else spec.access}操作，必须经 Plan Card 确认后方可执行",
         )
 
 
-def _normalize_context(context: Mapping[str, Any] | None) -> dict[str, Any]:
-    if not isinstance(context, Mapping):
-        return {}
-    return dict(context)
+def _normalize_context(raw_context: Mapping[str, Any] | None) -> dict[str, Any]:
+    ctx = dict(raw_context) if isinstance(raw_context, Mapping) else {}
+    if not isinstance(ctx.get("surface"), str) and not isinstance(ctx.get("page"), str):
+        ctx["surface"] = "settings"
+    return ctx
