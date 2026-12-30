@@ -262,19 +262,28 @@ os.environ.update({
     "GW_TEST_ALLOW_CSP_UNSAFE_EVAL": "1",
 })
 
-def parse_rgb(s):
+def parse_rgba(s):
     s = (s or "").strip()
     m = re.match(r"^#([0-9a-f]{6})$", s, re.I)
     if m:
         v = int(m.group(1), 16)
-        return ((v >> 16) & 255, (v >> 8) & 255, v & 255)
-    m = re.match(r"^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)", s, re.I)
+        return ((v >> 16) & 255, (v >> 8) & 255, v & 255, 1.0)
+    m = re.match(r"^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$", s, re.I)
     if m:
-        return tuple(float(m.group(i)) for i in (1, 2, 3))
-    m = re.match(r"^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)", s, re.I)
+        return (float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)) if m.group(4) is not None else 1.0)
+    m = re.match(r"^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*/\s*([\d.]+))?\s*\)$", s, re.I)
     if m:
-        return tuple(float(m.group(i)) * 255.0 for i in (1, 2, 3))
+        return (float(m.group(1)) * 255.0, float(m.group(2)) * 255.0, float(m.group(3)) * 255.0, float(m.group(4)) if m.group(4) is not None else 1.0)
     raise AssertionError(f"无法解析颜色: {s}")
+
+def parse_rgb(s):
+    r, g, b, _ = parse_rgba(s)
+    return (r, g, b)
+
+def composite_over(fg_s, bg_s):
+    fr, fg, fb, fa = parse_rgba(fg_s)
+    br, bg, bb, _ = parse_rgba(bg_s)
+    return f"rgb({fr * fa + br * (1.0 - fa):.2f}, {fg * fa + bg * (1.0 - fa):.2f}, {fb * fa + bb * (1.0 - fa):.2f})"
 
 def rel_lum(rgb):
     def lin(v):
@@ -404,14 +413,15 @@ try:
             assert f1["userBorder"] == f1["accentComputed"], f"F1 {theme} 用户气泡 border 与 accent 不一致: {f1}"
             ctx.close()
 
-        # 4) signalFlowAccentColor 亮色不再回退 #69d6ff 且对亮画布对比度 >= 3:1
+        # 4) signalFlowAccentColor 画笔对比度 + 资产库左侧目录树双主题未选中/选中对比度 >= 4.5:1
         for theme in ("dark", "light"):
             ctx = browser.new_context(viewport={"width": 1440, "height": 900})
             page = ctx.new_page()
             page.add_init_script(f"localStorage.setItem('studio_theme','{theme}');localStorage.setItem('canvas_theme','{theme}');localStorage.setItem('theme','{theme}');")
             page.route("**/api/asset-auth/status**", auth_mock)
-            page.goto(f"http://127.0.0.1:{port}/static/embeds/asset-manager.html", wait_until="domcontentloaded", timeout=15000)
-            page.wait_for_timeout(400)
+            page.goto(f"http://127.0.0.1:{port}/static/embeds/asset-manager.html", wait_until="load", timeout=15000)
+            page.wait_for_selector(".asset-tree-node .asset-tree-row", timeout=10000)
+            page.wait_for_timeout(300)
             brush = page.evaluate("""async () => {
                 const mod = await import('/static/js/modules/asset-manager/settings.js');
                 return mod.signalFlowAccentColor();
@@ -422,6 +432,51 @@ try:
                 assert contrast(brush, "#fcfbf8") >= 3.0 and contrast(brush, "#eae8e2") >= 3.0, f"亮色画笔对比度不足 3:1: {brush}"
             else:
                 assert contrast(brush, "#090a0d") >= 3.0, f"暗色画笔对比度不足 3:1: {brush}"
+            rows = page.locator(".asset-tree-node .asset-tree-row")
+            assert rows.count() >= 2, f"资产库左侧目录树节点不足 ({theme}): {rows.count()}"
+            rows.first.evaluate("el => el.click()")
+            page.wait_for_timeout(150)
+            tree_audit = page.evaluate("""() => {
+                const opaqueBg = (el) => {
+                    let cur = el;
+                    while (cur && cur !== document.documentElement) {
+                        const bg = getComputedStyle(cur).backgroundColor;
+                        if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') return bg;
+                        cur = cur.parentElement;
+                    }
+                    return getComputedStyle(document.body).backgroundColor;
+                };
+                const readNode = (node) => {
+                    if (!node) return null;
+                    const row = node.querySelector(':scope > .asset-tree-row');
+                    const name = row?.querySelector('.asset-tree-name');
+                    const icon = row?.querySelector('.asset-tree-icon');
+                    const count = row?.querySelector('.asset-tree-count');
+                    return {
+                        panelBg: opaqueBg(row?.parentElement),
+                        rowBg: row ? getComputedStyle(row).backgroundColor : null,
+                        nameColor: name ? getComputedStyle(name).color : null,
+                        iconColor: icon ? getComputedStyle(icon).color : null,
+                        countColor: count ? getComputedStyle(count).color : null,
+                    };
+                };
+                let sel = document.querySelector('.asset-tree-node.is-selected');
+                if (!sel) {
+                    const firstNode = document.querySelector('.asset-tree-node');
+                    if (firstNode) { firstNode.classList.add('is-selected', 'is-path'); sel = firstNode; }
+                }
+                const unsel = document.querySelector('.asset-tree-node:not(.is-selected)');
+                return { sel: readNode(sel), unsel: readNode(unsel) };
+            }""")
+            assert tree_audit["sel"] and tree_audit["unsel"], f"资产库目录树缺少选中/未选中样本 ({theme}): {tree_audit}"
+            for kind in ("unsel", "sel"):
+                sample = tree_audit[kind]
+                eff_bg = composite_over(sample["rowBg"], sample["panelBg"])
+                name_cr = contrast(sample["nameColor"], eff_bg)
+                assert name_cr >= 4.5, f"资产库目录树 {theme}/{kind} 名称对比度不足 4.5:1 ({name_cr:.2f}:1): {sample}"
+                if sample["countColor"]:
+                    count_cr = contrast(sample["countColor"], eff_bg)
+                    assert count_cr >= 4.5, f"资产库目录树 {theme}/{kind} 计数对比度不足 4.5:1 ({count_cr:.2f}:1): {sample}"
             ctx.close()
 
         browser.close()
