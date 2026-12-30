@@ -175,7 +175,6 @@
     "web/js/core/omnibar.js": 3,
     "web/js/core/workbench-shell.js": 10,
     "web/js/modules/agent-gate-card.js": 1,
-    "web/js/modules/api-settings.js": 2,
     "web/js/modules/asset-auth/api.js": 1,
     "web/js/modules/asset-collect-panel.js": 6,
     "web/js/modules/asset-manager.js": 300,
