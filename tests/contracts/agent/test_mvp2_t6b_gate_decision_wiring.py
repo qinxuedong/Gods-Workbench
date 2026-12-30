@@ -35,7 +35,7 @@ from gw.agent_runtime.service import (
     ProposedAction,
 )
 
-_PASSWORD = "Test2026"
+_PASSWORD = "Test2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 _ORIGIN_HEADERS = {"Origin": "http://localhost"}
 
 

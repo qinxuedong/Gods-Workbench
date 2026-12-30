@@ -47,7 +47,7 @@ def _free_port() -> int:
 
 def _health_ready(base: str) -> bool:
     try:
-        with urlopen(f"{base}/healthz", timeout=1) as response:
+        with urlopen(f"{base}/healthz", timeout=1) as response:  # noqa: S310  # 测试仅请求本机回环临时 HTTP 服务
             body = json.loads(response.read(4096).decode("utf-8"))
         return response.status == 200 and body.get("status") == "ok"
     except (OSError, URLError, ValueError, json.JSONDecodeError):
@@ -88,7 +88,7 @@ class _OwnedLocalServer:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         log = self.log_path.open("ab")
         try:
-            self.process = subprocess.Popen(
+            self.process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                 [sys.executable, str(REPO_ROOT / "run.py"), "--test"],
                 cwd=REPO_ROOT,
                 env=self.env,
@@ -150,17 +150,17 @@ def test_c16_windows_single_machine_topology_uses_isolated_local_service(
     server = _OwnedLocalServer(tmp_path)
     server.start()
     try:
-        with urlopen(f"{server.base}/healthz", timeout=3) as response:
+        with urlopen(f"{server.base}/healthz", timeout=3) as response:  # noqa: S310  # 测试仅请求本机回环临时 HTTP 服务
             health = json.loads(response.read(4096).decode("utf-8"))
         assert response.status == 200
         assert health.get("status") == "ok"
 
-        with urlopen(f"{server.base}/static/manifest.json", timeout=3) as response:
+        with urlopen(f"{server.base}/static/manifest.json", timeout=3) as response:  # noqa: S310  # 测试仅请求本机回环临时 HTTP 服务
             manifest = json.loads(response.read(16_384).decode("utf-8"))
         assert response.status == 200
         assert manifest.get("display") == "standalone"
 
-        with urlopen(f"{server.base}/static/sw.js", timeout=3) as response:
+        with urlopen(f"{server.base}/static/sw.js", timeout=3) as response:  # noqa: S310  # 测试仅请求本机回环临时 HTTP 服务
             service_worker = response.read(64_000).decode("utf-8")
         assert response.status == 200
         assert "addEventListener" in service_worker

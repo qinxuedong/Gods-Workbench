@@ -279,7 +279,7 @@ def fetch_jwks(config: JwksEndpointConfig) -> Mapping[str, Any]:
     """拉取一次 JWKS 文档；非 2xx、超大响应或非 JSON 对象一律抛出异常。"""
     if not is_allowed_jwks_url(config.url):
         raise ValueError("JWKS URL 不在允许范围（仅 HTTPS 或本地回环）")
-    request = Request(config.url, headers={"Accept": "application/json"}, method="GET")
+    request = Request(config.url, headers={"Accept": "application/json"}, method="GET")  # noqa: S310  # 已通过 is_allowed_jwks_url 仅放行 HTTPS 或本地回环
     payload = _read_limited(
         request, JWKS_MAX_BYTES, "JWKS 端点", config.timeout_seconds
     )
@@ -297,7 +297,7 @@ def fetch_discovery_document(issuer: str) -> Mapping[str, Any]:
     discovery_url = base + DISCOVERY_PATH
     if not is_allowed_jwks_url(discovery_url):
         raise ValueError("discovery 端点不在允许范围（仅 HTTPS 或本地回环）")
-    request = Request(
+    request = Request(  # noqa: S310  # 已通过 is_allowed_jwks_url 仅放行 HTTPS 或本地回环
         discovery_url, headers={"Accept": "application/json"}, method="GET"
     )
     payload = _read_limited(request, DISCOVERY_MAX_BYTES, "discovery 端点")
@@ -721,7 +721,7 @@ def exchange_authorization_code(
             "redirect_uri": redirect_uri,
         }
     ).encode("utf-8")
-    request = Request(
+    request = Request(  # noqa: S310  # token_endpoint 已通过同源 HTTPS 白名单校验
         token_endpoint,
         data=body,
         headers={

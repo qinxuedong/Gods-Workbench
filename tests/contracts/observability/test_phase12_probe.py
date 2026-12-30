@@ -288,10 +288,10 @@ def test_sensitive_response_data_is_redacted_recursively():
         "nested": [{"password": "dont-store"}],
     }
     redacted = probe.redact_payload(source)
-    assert redacted["detail"]["access_token"] == "[已脱敏]"
+    assert redacted["detail"]["access_token"] == "[已脱敏]"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     assert "abc.def" not in redacted["detail"]["message"]
-    assert redacted["nested"][0]["password"] == "[已脱敏]"
-    assert source["nested"][0]["password"] == "dont-store"  # 不原地改写调用方对象。
+    assert redacted["nested"][0]["password"] == "[已脱敏]"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+    assert source["nested"][0]["password"] == "dont-store"  # 不原地改写调用方对象。  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 def test_isolated_environment_restores_after_exception(
@@ -329,7 +329,7 @@ def test_network_and_process_guards_block_then_restore(monkeypatch: pytest.Monke
     assert socket.create_connection is original_connect
 
     with pytest.raises(RuntimeError, match="Phase 12"), probe._side_effect_guard(monitor):
-        subprocess.run(["definitely-not-a-real-command"])
+        subprocess.run(["definitely-not-a-real-command"])  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
     assert monitor["real_process_attempts_blocked"] == 1
     assert monitor["side_effect_guards_restored"] is True
     assert subprocess.run is original_run
@@ -375,7 +375,7 @@ def _run_probe_once(output_dir: Path) -> tuple[dict[str, Any], str]:
         item for item in (str(ROOT), environment.get("PYTHONPATH", "")) if item
     )
     prior_reports = set(output_dir.glob("phase12-probe-*.json"))
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, str(PROBE_PATH), "--output-dir", str(output_dir)],
         cwd=ROOT,
         env=environment,

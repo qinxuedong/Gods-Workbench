@@ -262,7 +262,7 @@ def _ffmpeg() -> str:
 
 
 def _make_gray_video(binary: str, path: Path) -> None:
-    subprocess.run(
+    subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             binary, "-y", "-hide_banner", "-loglevel", "error",
             "-f", "lavfi", "-i", "color=c=0x808080:s=64x64:d=1:r=10",
@@ -275,7 +275,7 @@ def _make_gray_video(binary: str, path: Path) -> None:
 
 def _first_pixel(binary: str, video: Path, workdir: Path) -> tuple[int, int, int]:
     frame = workdir / (video.stem + "_frame.png")
-    subprocess.run(
+    subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [binary, "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
          "-frames:v", "1", str(frame)],
         check=True,

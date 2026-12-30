@@ -13,7 +13,7 @@ from gw.settings import chat, execution_config
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 READONLY = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "readonly"}
-SECRET = "chat-secret-test-only"
+SECRET = "chat-secret-test-only"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 @pytest.fixture()

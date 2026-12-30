@@ -304,7 +304,7 @@ def _run_scenario(scenario: str, tmp_path: Path) -> dict:
     assert NODE, "团队消息运行时回归需要 Node.js，不能静默跳过"
     harness_path = tmp_path / "team_messages_frontend_harness.mjs"
     harness_path.write_text(HARNESS, encoding="utf-8")
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [NODE, str(harness_path), str(CONTROLLER), scenario],
         capture_output=True,
         text=True,

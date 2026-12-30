@@ -349,7 +349,7 @@ def test_listener_rejects_wildcard_and_multiple_pids(monkeypatch):
         psutil,
         "net_connections",
         lambda **_: [
-            S(status=psutil.CONN_LISTEN, laddr=S(port=8188, ip="0.0.0.0"), pid=42)
+            S(status=psutil.CONN_LISTEN, laddr=S(port=8188, ip="0.0.0.0"), pid=42)  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
         ],
     )
     assert ProcessBackend().listener(8188) is None

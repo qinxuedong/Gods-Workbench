@@ -7,8 +7,8 @@ import json
 
 from fastapi.testclient import TestClient
 
-OWNER_TOKEN = "c6-ac3-owner"
-READER_TOKEN = "c6-ac3-reader"
+OWNER_TOKEN = "c6-ac3-owner"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+READER_TOKEN = "c6-ac3-reader"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 OWNER = {"Authorization": f"Bearer {OWNER_TOKEN}", "X-User-Role": "editor"}
 READER = {"Authorization": f"Bearer {READER_TOKEN}", "X-User-Role": "editor"}
 GRANTS = "/api/asset-registry/projects/{project_id}/read-grants"

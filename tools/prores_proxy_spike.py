@@ -143,7 +143,7 @@ def _sha256(path: Path) -> str:
 
 def _probe(ffprobe: str, path: Path) -> dict[str, object]:
     """读取容器与首条视频流的关键参数，用于核对代理是否保持分辨率与帧率。"""
-    completed = subprocess.run(
+    completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         [
             ffprobe,
             "-v",
@@ -225,7 +225,7 @@ class _GpuSampler:
         while not self._stop.is_set():
             try:
                 completed = subprocess.run(
-                    [
+                    [  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
                         "nvidia-smi",
                         "--query-gpu=utilization.gpu,memory.used",
                         "--format=csv,noheader,nounits",
@@ -282,7 +282,7 @@ def _build_synthetic_source(
         "-an",
         str(target),
     ]
-    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    completed = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
     if completed.returncode != 0:
         raise SystemExit(
             f"合成源生成失败（{sample['sample_id']}）：{completed.stderr.strip()[-600:]}"
@@ -352,7 +352,7 @@ def _encode(
 
     started = time.perf_counter()
     with _GpuSampler() as gpu:
-        completed = subprocess.run(command, capture_output=True, text=True, check=False)
+        completed = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
     wall = time.perf_counter() - started
     if completed.returncode != 0:
         raise SystemExit(
@@ -472,7 +472,7 @@ def _host_meta(ffmpeg: str, duration: float, profiles: list[str]) -> dict[str, o
     gpu = "未检测到 NVIDIA GPU（ProRes 由 CPU 编码）"
     if shutil.which("nvidia-smi"):
         completed = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
             capture_output=True,
             text=True,
             check=False,
@@ -480,7 +480,7 @@ def _host_meta(ffmpeg: str, duration: float, profiles: list[str]) -> dict[str, o
         )
         if completed.returncode == 0 and completed.stdout.strip():
             gpu = completed.stdout.strip().splitlines()[0]
-    version = subprocess.run(
+    version = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         [ffmpeg, "-version"], capture_output=True, text=True, check=False
     ).stdout.splitlines()[0]
     return {

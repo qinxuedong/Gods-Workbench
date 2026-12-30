@@ -118,12 +118,8 @@ def _wire_root_cascade_hooks() -> None:
         root_facets=lambda: index_jobs.root_facets(),
         mark_root_purging=lambda *args, **kwargs: asset_repo.mark_root_purging(*args, **kwargs),
         clear_root_purging=lambda root_id: asset_repo.clear_root_purging(root_id),
-        find_purge_candidate_asset_ids=lambda root_id, alias_ids=None: asset_repo.find_purge_candidate_asset_ids(
-            root_id, alias_ids
-        ),
-        purge_root_records=lambda root_id, alias_ids=None, strict_search=True: asset_repo.purge_root_records(
-            root_id, alias_ids=alias_ids, strict_search=strict_search
-        ),
+        find_purge_candidate_asset_ids=lambda root_id, alias_ids=None: asset_repo.find_purge_candidate_asset_ids(root_id, alias_ids),
+        purge_root_records=lambda root_id, alias_ids=None, strict_search=True: asset_repo.purge_root_records(root_id, alias_ids=alias_ids, strict_search=strict_search),
         delete_media_outputs=lambda kind, payload: media_repo.delete_outputs(kind, payload),
     )
 
@@ -538,10 +534,7 @@ def list_providers(
 
 
 @router.put(
-    "/api/providers",
-    response_model=ProviderSnapshot,
-    summary="整体保存模型平台列表",
-    status_code=status.HTTP_200_OK,
+    "/api/providers", response_model=ProviderSnapshot, summary="整体保存模型平台列表", status_code=status.HTTP_200_OK,
 )
 def replace_providers(
     request: Request,

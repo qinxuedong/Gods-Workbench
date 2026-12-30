@@ -455,7 +455,7 @@ def _make_small_video(path):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         pytest.skip("本机未安装 ffmpeg，不能生成隔离的视频授权素材")
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
          "color=c=blue:s=64x64:r=10:d=0.3", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
          "-movflags", "+faststart", str(path)],

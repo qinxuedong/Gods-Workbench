@@ -240,7 +240,8 @@ def _validate_limit(limit: Any | None) -> int:
     if limit is None or limit == "":
         return DEFAULT_LIMIT
     value = _coerce_int(limit, "limit")
-    assert value is not None
+    if value is None:
+        raise RuntimeError("limit value missing")
     if value < 1 or value > MAX_LIMIT:
         raise CleanroomException(
             status_code=400,

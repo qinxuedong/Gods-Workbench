@@ -90,7 +90,7 @@ class ProcessBackend:
         argv.extend(
             ["--disable-auto-launch", "--listen", "127.0.0.1", "--port", str(port)]
         )
-        process = subprocess.Popen(
+        process = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             argv,
             cwd=str(main.parent),
             stdin=subprocess.DEVNULL,

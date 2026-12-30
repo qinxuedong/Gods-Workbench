@@ -61,7 +61,7 @@ def _generate_hard_cut_video(tmp_path: Path, *, with_audio: bool) -> Path:
         "yuv420p",
         str(video),
     ]
-    generated = subprocess.run(
+    generated = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         args,
         capture_output=True,
         timeout=60,
@@ -105,7 +105,7 @@ def test_extract_metadata_matches_ffprobe_original_values(tmp_path):
     video = _generate_hard_cut_video(tmp_path, with_audio=False)
 
     ffprobe = shutil.which("ffprobe")
-    probe = subprocess.run(
+    probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffprobe,
             "-v",

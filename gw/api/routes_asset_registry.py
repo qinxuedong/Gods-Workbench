@@ -116,13 +116,8 @@ def _closure_now() -> str:
 
 
 def _asset_closure_projection(
-    result: dict[str, Any],
-    *,
-    asset_id: str | None = None,
-    operation: str,
-    next_action: str | None = None,
-    closure_status: str,
-    version_id: str | None = None,
+    result: dict[str, Any], *, asset_id: str | None = None, operation: str,
+    next_action: str | None = None, closure_status: str, version_id: str | None = None,
     failed_scopes: list[str] | None = None,
 ) -> dict[str, Any]:
     """把既有注册表结果补成 C9 收口投影，不改变原有字段。"""

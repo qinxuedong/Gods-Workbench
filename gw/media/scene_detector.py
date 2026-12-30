@@ -129,7 +129,7 @@ def _run(
         else max(_PROCESS_TIMEOUT_SECONDS, int(timeout_seconds))
     )
     try:
-        return subprocess.run(
+        return subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             args,
             capture_output=True,
             text=True,

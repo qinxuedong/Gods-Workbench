@@ -1606,7 +1606,7 @@ print(json.dumps({'job_id':task['job_id'], 'remote_task_id':task['remote_task_id
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
     }
-    restarted = subprocess.run(
+    restarted = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", code],
         env=environment,
         cwd=Path(__file__).resolve().parents[2],

@@ -34,12 +34,9 @@ def _read_journal() -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     with path.open("r", encoding="utf-8") as handle:
         for line in handle:
-            try:
-                value = json.loads(line)
-            except (ValueError, TypeError):
-                continue
-            if isinstance(value, dict):
-                records.append(value)
+            with suppress(ValueError, TypeError):
+                if isinstance(value := json.loads(line), dict):
+                    records.append(value)
     return records
 
 

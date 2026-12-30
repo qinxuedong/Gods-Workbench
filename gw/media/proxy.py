@@ -313,7 +313,7 @@ def _probe_video_metadata(path: Path) -> dict[str, Any]:
     if not ffprobe:
         return {}
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [
                 ffprobe,
                 "-v",
@@ -406,7 +406,7 @@ def _ffmpeg_proxy(
         str(partial),
     ]
     try:
-        completed = subprocess.run(args, capture_output=True, timeout=120, check=False)
+        completed = subprocess.run(args, capture_output=True, timeout=120, check=False)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
     except subprocess.TimeoutExpired:
         partial.unlink(missing_ok=True)
         raise CleanroomException(

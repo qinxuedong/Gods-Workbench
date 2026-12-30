@@ -234,7 +234,7 @@ def test_fsl_license_notice_cla_and_source_headers() -> None:
     # 全仓自有源码文件（排除 web/vendor/ 与 apply_license_headers.py 自身检测正则）不得残留旧 Apache 头。
     legacy_marker = "Licensed under the " + "Apache License, Version 2.0"
     tracked = subprocess.check_output(
-        ["git", "ls-files", "-z"],
+        ["git", "ls-files", "-z"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=repo_root,
     ).split(b"\0")
     residual_files: list[str] = []

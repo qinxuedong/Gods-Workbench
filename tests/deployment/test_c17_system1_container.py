@@ -74,7 +74,7 @@ def test_system1_compose_does_not_mount_model_weights_and_keeps_runtime_storage(
     assert set(document["volumes"]) == {"system1-data"}
     assert "system1-data:/var/lib/GodsWorkbench" in volumes
     assert service["read_only"] is True
-    assert service["tmpfs"] == ["/tmp:rw,noexec,nosuid,size=64m"]
+    assert service["tmpfs"] == ["/tmp:rw,noexec,nosuid,size=64m"]  # noqa: S108  # 断言 Compose 只读容器 tmpfs 配置契约
     assert service["cap_drop"] == ["ALL"]
     assert service["security_opt"] == ["no-new-privileges:true"]
     assert "gpus" not in service

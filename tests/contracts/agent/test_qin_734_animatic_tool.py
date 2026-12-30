@@ -444,7 +444,7 @@ def test_animatic_tool_sanitizes_result_and_errors_from_none(
             "run_id": "run-001",
             "artifact_kind": "animatic",
             "is_final_video": False,
-            "posix_path": "/var/tmp/secret/animatic.json",
+            "posix_path": "/var/tmp/secret/animatic.json",  # noqa: S108  # 测试脱敏脱路径样本，非真实写入临时目录
             "win_path": r"C:\Users\demo\animatic.json",
             "unc_path": r"\\fileserver\share\animatic.json",
             "note": "saved at /opt/work/out.json with bearer tok-1234567890",

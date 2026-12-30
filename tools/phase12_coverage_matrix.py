@@ -171,7 +171,7 @@ def _run_target(targets: list[str]) -> tuple[int, str, str]:
         os.pathsep + current_pythonpath if current_pythonpath else ""
     )
     command = [sys.executable, "-m", "pytest", "-q", *targets]
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         command,
         cwd=ROOT,
         env=env,

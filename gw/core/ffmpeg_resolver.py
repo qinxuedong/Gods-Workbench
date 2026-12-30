@@ -78,7 +78,7 @@ def resolve_ffmpeg_tool(name: str) -> FfmpegResolution:
 def probe_tool_version(path: str, timeout_seconds: float = 5.0) -> str | None:
     """运行 ``<tool> -version`` 取首行版本字符串；失败返回 None（不回显路径）。"""
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [path, "-version"],
             capture_output=True,
             text=True,

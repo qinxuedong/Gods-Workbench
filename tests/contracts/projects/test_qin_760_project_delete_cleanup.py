@@ -284,8 +284,8 @@ def test_symlink_escape_to_public_library_is_blocked_without_deleting_anything(
         import subprocess
 
         escape_dir_link = proj_dir / "04_clips" / "evil_junction"
-        proc = subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(escape_dir_link), str(public_lib)],
+        proc = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+            ["cmd", "/c", "mklink", "/J", str(escape_dir_link), str(public_lib)],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
             capture_output=True,
             check=False,
         )

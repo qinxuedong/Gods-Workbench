@@ -19,7 +19,7 @@ from gw.settings.service import (
 )
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
-SECRET = "qin758-chat-secret-test-only"
+SECRET = "qin758-chat-secret-test-only"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 @pytest.fixture()

@@ -83,7 +83,7 @@ def probe_rows() -> list[dict]:
         (work / "http-transport.mjs").write_bytes(TRANSPORT_JS.read_bytes())
         (work / "degradation.js").write_bytes(DEGRADATION_JS.read_bytes())
         (work / "probe.mjs").write_text(PROBE, encoding="utf-8")
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [_NODE, str(work / "probe.mjs")],
             capture_output=True,
             text=True,

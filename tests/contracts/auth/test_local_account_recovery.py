@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 
 from gw.api.app import app
 
-PASSWORD = "Test2026"
-RESET_PASSWORD = "Reset2026"
+PASSWORD = "Test2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+RESET_PASSWORD = "Reset2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 @pytest.fixture

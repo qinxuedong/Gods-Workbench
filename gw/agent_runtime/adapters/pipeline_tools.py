@@ -47,12 +47,7 @@ from typing import Any, Protocol, runtime_checkable
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
-from gw.agent_episode.gates import (
-    GateKind,
-    GateState,
-    GateStore,
-    require_gate_for_tool,
-)
+from gw.agent_episode.gates import GateKind, GateState, GateStore, require_gate_for_tool
 from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import ErrorCode, Identifier, ToolCostState, ToolRiskLevel
 from gw.agent_runtime.policy import CapabilityRegistry, ToolRegistration

@@ -65,7 +65,7 @@ def _canonical_sha256(path: Path) -> str:
 def _git_visible_paths(repo_root: Path) -> list[str]:
     """列出 Git 已跟踪及非忽略未跟踪路径，包括被忽略但已跟踪的文件。"""
     result = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=repo_root,
         check=False,
         capture_output=True,
@@ -101,7 +101,7 @@ def test_no_banned_binary_assets(repo_root: Path):
 
 def _init_binary_scan_repo(root: Path) -> None:
     subprocess.run(
-        ["git", "init", "--quiet"], cwd=root, check=True, capture_output=True
+        ["git", "init", "--quiet"], cwd=root, check=True, capture_output=True  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
     )
 
 
@@ -138,7 +138,7 @@ def test_ignored_local_runtime_video_passes_until_force_tracked(tmp_path: Path) 
 
     assert _banned_binary_paths(tmp_path) == []
     subprocess.run(
-        ["git", "add", "--force", "--", ".local/runtime-dev/sample.mp4"],
+        ["git", "add", "--force", "--", ".local/runtime-dev/sample.mp4"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=tmp_path,
         check=True,
         capture_output=True,

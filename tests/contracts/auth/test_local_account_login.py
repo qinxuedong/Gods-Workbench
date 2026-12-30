@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from gw.api.app import app
 
-PASSWORD = "Test2026"
+PASSWORD = "Test2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 @pytest.fixture
@@ -256,7 +256,7 @@ def test_existing_password_can_still_login(local_client):
 
     client = local_client
     assert setup(client).status_code == 201
-    old_password = "以前的中文密码不含英文字母2026"
+    old_password = "以前的中文密码不含英文字母2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     with sqlite3.connect(os.environ["GW_LOCAL_AUTH_DB"]) as db:
         salt = db.execute(
             "SELECT salt FROM local_users WHERE username='owner'"

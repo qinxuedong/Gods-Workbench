@@ -86,7 +86,7 @@ def _if_none_match_hits(header: str | None, etag: str) -> bool:
     """RFC 7232 弱比较：支持逗号列表、``*`` 与 ``W/`` 前缀。"""
     for candidate in (header or "").split(","):
         token = candidate.strip()
-        if token == "*" or token == etag or token == "W/" + etag:
+        if token == "*" or token == etag or token == "W/" + etag:  # noqa: S105  # HTTP If-None-Match ETag 通配符，非密码
             return True
     return False
 
@@ -506,10 +506,7 @@ def _require_project_read_for_output(
                     candidate_pids.append(clean)
     if short_id:
         for proj in default_projects_service.list_projects(archived=None):
-            if (
-                hashlib.sha256(proj.project_id.encode("utf-8")).hexdigest()[:10] == short_id
-                and proj.project_id not in candidate_pids
-            ):
+            if hashlib.sha256(proj.project_id.encode("utf-8")).hexdigest()[:10] == short_id and proj.project_id not in candidate_pids:
                 candidate_pids.append(proj.project_id)
 
     req_pid = str(requested_project_id or "").strip()
@@ -654,9 +651,6 @@ def get_media_ffmpeg_doctor(
             "found": resolution.path is not None,
             "source": resolution.source,
         }
-        if resolution.path:
-            entry["version"] = probe_tool_version(resolution.path)
-        else:
-            entry["version"] = None
+        entry["version"] = probe_tool_version(resolution.path) if resolution.path else None
         result[name] = entry
     return result

@@ -78,7 +78,7 @@ def _find_tool(name: str) -> tuple[str | None, str | None]:
 
 def _run_command(command: list[str], *, timeout: float) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(
+        return subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             command,
             capture_output=True,
             timeout=timeout,
@@ -181,18 +181,15 @@ def _require_tools() -> tuple[str, str]:
     if not encoder["available"]:
         code = str(encoder["code"] or "CJXL_NOT_FOUND")
         raise CleanroomException(
-            503,
-            code,
-            "未检测到可用的 cjxl；请安装官方 libjxl 并配置 PATH 或应用 bin/ 目录",
+            503, code, "未检测到可用的 cjxl；请安装官方 libjxl 并配置 PATH 或应用 bin/ 目录",
         )
     if not decoder["available"]:
         code = str(decoder["code"] or "DJXL_NOT_FOUND")
         raise CleanroomException(
-            503,
-            code,
-            "未检测到可用的 djxl；验证无损转码需要同时安装官方解码工具",
+            503, code, "未检测到可用的 djxl；验证无损转码需要同时安装官方解码工具",
         )
-    assert cjxl is not None and djxl is not None
+    if cjxl is None or djxl is None:
+        raise RuntimeError("jxl tools missing")
     return cjxl, djxl
 
 

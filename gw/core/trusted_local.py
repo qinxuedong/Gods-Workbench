@@ -137,7 +137,7 @@ def _decode_command_output(raw: bytes | str | None) -> str:
 def _windows_current_sid() -> str:
     """返回当前登录账户的 SID（不依赖系统语言）。"""
     result = subprocess.run(
-        ["whoami", "/user", "/fo", "csv", "/nh"],
+        ["whoami", "/user", "/fo", "csv", "/nh"],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
         capture_output=True,
         check=False,
     )
@@ -154,8 +154,8 @@ def _restrict_windows_acl(path: Path, *, is_dir: bool = False) -> None:
     """用系统自带 icacls 施加显式受限 DACL（去继承 + 仅授受控主体）。"""
     current_sid = _windows_current_sid()
     perm = "(OI)(CI)(F)" if is_dir else "(F)"
-    result = subprocess.run(
-        [
+    result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
+        [  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
             "icacls",
             str(path),
             "/inheritance:r",
@@ -234,8 +234,8 @@ def _windows_dacl_sids(path: Path) -> tuple[set[str], bool]:
     with tempfile.NamedTemporaryFile(prefix="gw-acl-", suffix=".txt", delete=False) as handle:
         acl_file = Path(handle.name)
     try:
-        result = subprocess.run(
-            ["icacls", str(path), "/save", str(acl_file), "/c"],
+        result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
+            ["icacls", str(path), "/save", str(acl_file), "/c"],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
             capture_output=True,
             check=False,
         )

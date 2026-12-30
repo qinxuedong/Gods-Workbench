@@ -47,8 +47,7 @@ SOURCES_JSON_SHA256 = "fe75e354c0983297373bce922319ca26f3eadbb4018d1df434ef68c05
 #: 三个索引的冻结 size / sha256（与 ``sources.json`` 登记值一致）。
 EXPECTED_INDEXES: dict[str, dict[str, Any]] = {
     "google-fonts": {
-        "file": "google-fonts.json",
-        "size": 5_672_345,
+        "file": "google-fonts.json", "size": 5_672_345,
         "sha256": "89ec33d9c7644963f24c9d749787af85c347b94c3586a5f3a5bd22fe6ae6f8eb",
     },
     "noto": {

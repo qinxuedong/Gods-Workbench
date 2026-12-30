@@ -839,7 +839,7 @@ def _probe_cuda_gpu() -> dict[str, Any]:
             }
             if os.name == "nt":
                 run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            completed = subprocess.run(
+            completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 [
                     executable,
                     "--query-gpu=name,memory.total,memory.free",
@@ -4203,11 +4203,7 @@ class IndexJobs:
                     if root_key and (entry_key == root_key or entry_key.startswith(prefix)):
                         root_used = True
                 for other_id, other in (raw.get("registration_ops") or {}).items():
-                    if (
-                        other_id != operation_id
-                        and isinstance(other, dict)
-                        and other.get("path_key") == operation.get("path_key")
-                    ):
+                    if other_id != operation_id and isinstance(other, dict) and other.get("path_key") == operation.get("path_key"):
                         source_used = root_used = True
                 root_state = default_storage_allowed_roots_service._state.read()
                 if any(
@@ -5774,10 +5770,7 @@ class IndexJobs:
                 current = self.store.read()["jobs"][job_id]
                 current["_content_label_checkpoint"] = cp
                 current.update(
-                    phase="tagging",
-                    scanned=progress["assets"],
-                    error_count=progress["failed"],
-                    result=progress,
+                    phase="tagging", scanned=progress["assets"], error_count=progress["failed"], result=progress,
                 )
                 current["version"] += 1
                 self._save(current)
@@ -9069,6 +9062,7 @@ class IndexJobs:
                         if x.get("hash_mode") == HASH_MODE_SAMPLED
                     )
                 return result, vector_candidates
+        raise RuntimeError("unreachable")
 
 
 class _ScanFiles(list):

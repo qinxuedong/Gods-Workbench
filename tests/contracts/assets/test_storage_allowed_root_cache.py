@@ -103,8 +103,8 @@ def test_cache_directory_junction_outside_roots_is_rejected(
     outside = runtime["tmp"] / "outside-junction"
     outside.mkdir()
     link = runtime["roots"] / "linked-cache"
-    subprocess.run(
-        ["cmd", "/c", "mklink", "/J", str(link), str(outside)],
+    subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        ["cmd", "/c", "mklink", "/J", str(link), str(outside)],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         capture_output=True,
         check=True,
     )

@@ -66,10 +66,7 @@ NS_GOVERNANCE = "asset_governance"
 # 命名建议规则：与仓库全局命名规范的分隔符/三位版本号口径一致；
 # 仅作为建议校验，不用于落盘文件名改写。
 DEFAULT_NAMING_RULES = NamingRules(
-    prefix=None,
-    separator="_",
-    version_suffix_pattern=r"_v\d+$",
-    suggested_version_suffix="v001",
+    prefix=None, separator="_", version_suffix_pattern=r"_v\d+$", suggested_version_suffix="v001",
 )
 
 # 向量近重阈值：索引写入前均已归一化，点积即余弦相似度。
@@ -130,10 +127,7 @@ def state() -> storage.JsonState:
 
 def _suggestion_id(kind: str, *parts: Any) -> str:
     canonical = json.dumps(
-        [kind, *(str(part) for part in parts)],
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
+        [kind, *(str(part) for part in parts)], ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     )
     return f"gs_{hashlib.sha256(canonical.encode('utf-8')).hexdigest()[:24]}"
 

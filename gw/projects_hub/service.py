@@ -1030,7 +1030,8 @@ class ProjectsService:
                     storage.cleanup_created_workspace_dirs(created_dirs)
                     raise
             elif self._persistent:
-                assert effective_projects_root is not None
+                if effective_projects_root is None:
+                    raise RuntimeError("effective_projects_root missing")
                 storage.assert_no_public_asset_root_overlap(effective_projects_root)
 
             if root is not None and reservations is not None:
@@ -1055,17 +1056,14 @@ class ProjectsService:
                 ]
 
             if workspace_mode == "custom":
-                assert resolved_custom_dir is not None
+                if resolved_custom_dir is None:
+                    raise RuntimeError("resolved_custom_dir missing")
                 frozen_workspace_dir = str(resolved_custom_dir)
                 target_physical_dir: Path | None = resolved_custom_dir
             else:
-                frozen_workspace_dir = storage.sanitize_project_dir_name(
-                    payload.name, project_id
-                )
+                frozen_workspace_dir = storage.sanitize_project_dir_name(payload.name, project_id)
                 target_physical_dir = (
-                    effective_projects_root / frozen_workspace_dir
-                    if effective_projects_root is not None
-                    else None
+                    effective_projects_root / frozen_workspace_dir if effective_projects_root is not None else None
                 )
                 if target_physical_dir is not None:
                     storage.assert_no_public_asset_root_overlap(target_physical_dir)
@@ -1098,7 +1096,8 @@ class ProjectsService:
                 try:
                     storage.assert_no_public_asset_root_overlap(target_physical_dir)
                     if workspace_mode == "default":
-                        assert effective_projects_root is not None
+                        if effective_projects_root is None:
+                            raise RuntimeError("effective_projects_root missing")
                         target_physical_dir = storage.create_default_project_workspace_dir(
                             effective_projects_root,
                             frozen_workspace_dir,
@@ -1927,14 +1926,12 @@ class ProjectsService:
                     raise
 
             try:
-                assert target_ws is not None
+                if target_ws is None:
+                    raise RuntimeError("target_ws missing")
                 if import_assets_fn is not None:
                     asset_result = import_assets_fn(
-                        project_id=target_pid,
-                        project_name=project_name,
-                        workspace_dir=target_ws,
-                        manifest=manifest,
-                        original_project_id=original_pid if id_rewritten else None,
+                        project_id=target_pid, project_name=project_name, workspace_dir=target_ws,
+                        manifest=manifest, original_project_id=original_pid if id_rewritten else None,
                     )
                 else:
                     asset_result = {"imported_count": 0, "id_remapped": {}}

@@ -107,7 +107,7 @@ vm.runInContext(source.slice(start, end), context);
 """
     runner = tmp_path / "project-persistence-ui.cjs"
     runner.write_text(script, encoding="utf-8")
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [node, str(runner), str(source_path)],
         capture_output=True,
         text=True,

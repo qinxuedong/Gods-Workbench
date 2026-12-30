@@ -45,8 +45,8 @@ def _load_json_if_exists(path: Path) -> dict[str, Any]:
 
 
 def _last_commit_age_days(rel_path: str) -> tuple[str, int | None]:
-    proc = subprocess.run(
-        ["git", "log", "-n", "1", "--format=%cs", "--", rel_path],
+    proc = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
+        ["git", "log", "-n", "1", "--format=%cs", "--", rel_path],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
         cwd=str(_REPO_ROOT),
         capture_output=True,
         text=True,

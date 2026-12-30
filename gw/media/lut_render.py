@@ -314,7 +314,7 @@ def render_video_to_mp4(
             str(partial),
         ]
         try:
-            completed = subprocess.run(
+            completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 command,
                 cwd=workdir,
                 capture_output=True,

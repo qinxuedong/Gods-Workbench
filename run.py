@@ -175,8 +175,8 @@ def _git_version(repo_root: Path) -> tuple[str, str] | None:
         return None
 
     try:
-        completed = subprocess.run(
-            ["git", "-C", str(repo_root), "describe", "--tags", "--always", "--dirty"],
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
+            ["git", "-C", str(repo_root), "describe", "--tags", "--always", "--dirty"],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -376,20 +376,17 @@ def _get_lan_ip() -> str | None:
     """尝试获取本机局域网活跃 IPv4 地址；失败或无可用 IP 时优雅降级返回 None。"""
     import socket
 
-    with (
-        contextlib.suppress(Exception),  # 无外网路由时回退主机名探测
-        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock,
-    ):
+    with contextlib.suppress(Exception), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.connect(("8.8.8.8", 80))
         candidate = sock.getsockname()[0]
-        if candidate and not candidate.startswith("127.") and candidate != "0.0.0.0":
+        if candidate and not candidate.startswith("127.") and candidate != "0.0.0.0":  # noqa: S104  # 过滤未指定通配地址，非绑定操作
             return candidate
 
     with contextlib.suppress(Exception):  # 主机名解析失败时返回 None
         hostname = socket.gethostname()
         candidates = socket.gethostbyname_ex(hostname)[2]
         for ip in candidates:
-            if not ip.startswith("127.") and ip != "0.0.0.0" and ":" not in ip:
+            if not ip.startswith("127.") and ip != "0.0.0.0" and ":" not in ip:  # noqa: S104  # 过滤未指定通配地址，非绑定操作
                 return ip
 
     return None
@@ -843,11 +840,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         data_lock = acquire_data_dir_lock(paths.data_root)  # noqa: F841 进程存活期间持有
     except DataDirLockedError as exc:
-        if (
-            args.open_browser
-            and _is_loopback_host(host)
-            and _try_hot_start_open_browser(host, port, parser, exc)
-        ):
+        if args.open_browser and _is_loopback_host(host) and _try_hot_start_open_browser(host, port, parser, exc):
             return 0
         parser.error(str(exc))
 
@@ -859,7 +852,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if version_info.error:
         print(f"版本来源不可用: {version_info.error}", file=sys.stderr, flush=True)
 
-    browser_host = "127.0.0.1" if host == "0.0.0.0" else host
+    browser_host = "127.0.0.1" if host == "0.0.0.0" else host  # noqa: S104  # 通配监听时浏览器回落至本机回环地址
     browser_base_url = f"http://{browser_host}:{port}/static/pages/index.html"
     print("=" * 60, flush=True)
     print("  Gods' Workbench Cleanroom", flush=True)
@@ -869,7 +862,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"  视频根: {paths.video_root}", flush=True)
     print(f"  版本: {version_info.app_version}（来源 {version_info.source}）", flush=True)
     print(f"  服务地址: http://{host}:{port}", flush=True)
-    if host == "0.0.0.0":
+    if host == "0.0.0.0":  # noqa: S104  # 仅在用户显式指定通配监听时打印局域网访问提示
         lan_ip = _get_lan_ip()
         if lan_ip:
             print(f"  局域网访问地址: http://{lan_ip}:{port}", flush=True)

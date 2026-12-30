@@ -58,7 +58,7 @@ def _start_browser_server() -> tuple[Any, str, Any]:
 
 def _head_sha() -> str:
     result = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, check=True, timeout=10
+        ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, check=True, timeout=10  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
     )
     return result.stdout.strip()
 
@@ -162,8 +162,8 @@ async def _layout_snapshot(frame: Any) -> dict[str, Any]:
     )
 
 
-async def _wait_registry_idle(frame: Any, timeout: float = 40) -> None:
-    deadline = time.monotonic() + timeout
+async def _wait_registry_idle(frame: Any, max_wait_sec: float = 40) -> None:
+    deadline = time.monotonic() + max_wait_sec
     while time.monotonic() < deadline:
         state = await frame.evaluate(
             """() => {

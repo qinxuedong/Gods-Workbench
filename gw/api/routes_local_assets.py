@@ -37,7 +37,6 @@ from gw.core.auth import require_authenticated, require_edit_access
 from gw.core.errors import CleanroomException, ForbiddenException
 
 organize.register_sync_listener(AssetRegistryOrganizeListener())
-
 router = APIRouter(tags=["local-assets-b4"])
 
 

@@ -235,7 +235,7 @@ def _download_once(url: str, part: Path, expected_size: int, proxy_url: str) -> 
     deadline = started + total_timeout()
     digest = hashlib.sha256()
     written = 0
-    request = urllib.request.Request(url, headers={"User-Agent": "Gods-Workbench-font/1.0"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Gods-Workbench-font/1.0"})  # noqa: S310  # 字体下载链接已通过受信任 HTTPS 白名单校验
     try:
         response = _opener(proxy_url).open(request, timeout=connect_timeout())
     except urllib.error.HTTPError as exc:

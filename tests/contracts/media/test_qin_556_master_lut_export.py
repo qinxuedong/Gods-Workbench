@@ -206,7 +206,7 @@ def test_build_ffmpeg_command_rejects_legacy_missing_and_corrupt_lut(tmp_path: P
 
 def _sample_center_rgb(ffmpeg: str, video_path: Path) -> tuple[int, int, int]:
     """抽取导出成片首帧中心 1x1 像素的 RGB 值用于校验调色差异。"""
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffmpeg,
             "-v",
@@ -238,7 +238,7 @@ def test_real_ffmpeg_master_export_applies_cube_lut_and_intensity(tmp_path: Path
         pytest.skip("ffmpeg/ffprobe 未安装")
 
     source = tmp_path / "blue_source.mp4"
-    gen = subprocess.run(
+    gen = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffmpeg,
             "-v",

@@ -85,7 +85,7 @@ def execute_graphql(query: str, variables: dict | None = None) -> dict:
         },
     )
     try:
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req) as resp:  # noqa: S310  # 仅请求固定 HTTPS Linear API 端点
             data = json.loads(resp.read().decode("utf-8"))
             if "errors" in data and data["errors"]:
                 print(

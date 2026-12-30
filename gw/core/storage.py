@@ -1823,9 +1823,7 @@ def resolve_project_workspace_dir(
     当调用方未显式传入 `workspace_dir` / `workspace_mode` 时，自动按 `project_id` 从持久化
     `projects.json` 查询绑定锚点，确保下游媒体上传/生成/导出无需修改调用签名即可尊重项目目录绑定。
     """
-    if bucket is not None and (
-        not isinstance(bucket, str) or bucket not in _PROJECT_WORKSPACE_BUCKET_SET
-    ):
+    if bucket is not None and (not isinstance(bucket, str) or bucket not in _PROJECT_WORKSPACE_BUCKET_SET):
         raise CleanroomException(
             400,
             "INVALID_PROJECT_BUCKET",

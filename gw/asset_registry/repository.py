@@ -3925,20 +3925,12 @@ def _semantic_visual_recall_for_assets(
     - Stage 2（共享查询编码）：``query_vector_encode_error``
     - Stage 3（向量查询）：``engine_vector_search_degraded``
     """
+    from gw.asset_registry import hybrid_search
     from gw.asset_registry.embedder import DEFAULT_MODEL_ID
-    from gw.asset_registry.hybrid_search import (
-        ASSET_HYBRID_RRF_K,
-        ASSET_VISUAL_RRF_WEIGHT,
-        resolve_visual_retrieval_strategy,
-    )
-    from gw.core.sqlite_vec_engine import (
-        MAX_QUERY_LENGTH,
-        MAX_SEARCH_LIMIT,
-        SQLiteVecEngine,
-    )
+    from gw.core import sqlite_vec_engine
 
     clean = (query or "").strip()
-    if not clean or len(clean) > MAX_QUERY_LENGTH:
+    if not clean or len(clean) > sqlite_vec_engine.MAX_QUERY_LENGTH:
         return "lexical_only", "invalid_query", "exact_float32", {}
     if not shot_vector_enabled():
         return "lexical_only", "feature_disabled", "exact_float32", {}
@@ -3951,7 +3943,7 @@ def _semantic_visual_recall_for_assets(
 
     # Stage 1：打开索引、校验元数据与统计向量规模（存储/IO 故障归因 index_storage_error）
     try:
-        engine = SQLiteVecEngine(db_path)
+        engine = sqlite_vec_engine.SQLiteVecEngine(db_path)
     except (sqlite3.Error, OSError):
         return "lexical_only", "index_storage_error", "exact_float32", {}
 
@@ -3968,7 +3960,7 @@ def _semantic_visual_recall_for_assets(
                 return "lexical_only", "index_dimension_mismatch", "exact_float32", {}
 
             total_vectors = engine.image_vector_count() + engine.shot_vector_count()
-            strategy = resolve_visual_retrieval_strategy(total_vectors)
+            strategy = hybrid_search.resolve_visual_retrieval_strategy(total_vectors)
             if total_vectors <= 0:
                 return "lexical_only", "no_visual_vectors", strategy, {}
         except (sqlite3.Error, OSError):
@@ -3988,7 +3980,7 @@ def _semantic_visual_recall_for_assets(
         max_dist = _resolve_visual_max_distance()
         try:
             img_matches = engine.search_vectors(query_vector, limit=200)
-            shot_matches = engine.search_shot_vectors(query_vector, limit=MAX_SEARCH_LIMIT)
+            shot_matches = engine.search_shot_vectors(query_vector, limit=sqlite_vec_engine.MAX_SEARCH_LIMIT)
         except (sqlite3.Error, OSError):
             return "lexical_only", "engine_vector_search_degraded", strategy, {}
         if engine.last_vector_search_degraded and engine.last_shot_vector_search_degraded:
@@ -4024,7 +4016,7 @@ def _semantic_visual_recall_for_assets(
             similarity = max(-1.0, min(1.0, 1.0 - (dist * dist) / 2.0))
             hits[aid] = {
                 "rank": rank,
-                "rrf": ASSET_VISUAL_RRF_WEIGHT / (ASSET_HYBRID_RRF_K + rank),
+                "rrf": hybrid_search.ASSET_VISUAL_RRF_WEIGHT / (hybrid_search.ASSET_HYBRID_RRF_K + rank),
                 "distance": dist,
                 "similarity": similarity,
                 "source": source,
@@ -7252,7 +7244,7 @@ def _guard_url(url: str) -> str:
         parsed = urlsplit(str(url or "").strip())
         if parsed.username is not None or parsed.password is not None:
             raise CleanroomException(400, "INVALID_URL", "素材地址不得包含凭据")
-        parsed.port
+        _ = parsed.port
     except ValueError:
         raise CleanroomException(400, "INVALID_URL", "素材地址格式无效") from None
     return guard_provider_url(url)

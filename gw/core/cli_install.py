@@ -106,7 +106,7 @@ def download_fixed_verified(
     sock_timeout = max(1.0, float(socket_timeout_seconds))
     created = False
     try:
-        request = urllib.request.Request(url, headers={"User-Agent": "Gods-Workbench"})
+        request = urllib.request.Request(url, headers={"User-Agent": "Gods-Workbench"})  # noqa: S310  # 下载地址已通过受信任 HTTPS 域名白名单校验
         with opener.open(request, timeout=sock_timeout) as response:
             if not _trusted_download_url(str(response.geturl()), hosts):
                 raise OSError("来源不合法")
@@ -474,7 +474,7 @@ def _install() -> None:
         options: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "shell": False, "env": safe_env}
         if os.name == "nt":
             options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        process = subprocess.Popen([temporary, "--version"], **options)
+        process = subprocess.Popen([temporary, "--version"], **options)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         returncode, output, reason = run_limited_process(process, 20, max_bytes=8192)
         if reason or returncode != 0 or b"1.5.29" not in output:
             raise OSError("CLI 启动或版本校验失败")
@@ -553,7 +553,7 @@ def _check_codex_version(root: Path) -> None:
     options: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "shell": False, "env": safe_env}
     if os.name == "nt":
         options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    process = subprocess.Popen([str(executable), "--version"], **options)
+    process = subprocess.Popen([str(executable), "--version"], **options)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
     code, output, reason = run_limited_process(process, 20, max_bytes=8192)
     if reason or code != 0 or b"0.175.0" not in output:
         raise OSError("CLI 启动或版本校验失败")
@@ -798,7 +798,7 @@ def _check_gemini_version(root: Path) -> None:
     options: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "shell": False, "env": safe_env}
     if os.name == "nt":
         options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    process = subprocess.Popen([str(node), str(main), "--version"], **options)
+    process = subprocess.Popen([str(node), str(main), "--version"], **options)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
     code, output, reason = run_limited_process(process, 30, max_bytes=8192)
     if reason or code != 0 or b"0.73.0" not in output:
         raise OSError("CLI 启动或版本校验失败")

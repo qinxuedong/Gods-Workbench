@@ -259,7 +259,7 @@ def test_c15_ac3_real_ffmpeg_export_has_1080p_video_and_synchronized_audio(
 
     video = tmp_path / "source.mp4"
     audio = tmp_path / "dialogue.wav"
-    video_result = subprocess.run(
+    video_result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffmpeg,
             "-v",
@@ -279,7 +279,7 @@ def test_c15_ac3_real_ffmpeg_export_has_1080p_video_and_synchronized_audio(
         timeout=30,
         check=False,
     )
-    audio_result = subprocess.run(
+    audio_result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffmpeg,
             "-v",
@@ -328,7 +328,7 @@ def test_c15_ac3_real_ffmpeg_export_has_1080p_video_and_synchronized_audio(
         prefer_hardware=False,
     )
 
-    probed = subprocess.run(
+    probed = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffprobe,
             "-v",

@@ -1351,10 +1351,7 @@ def _enrich_write_plan_arguments(
                 out["operation"] = "move_to_project"
             else:
                 out["operation"] = "archive"
-        if (
-            str(out.get("operation") or out.get("action") or "").strip().lower() == "move_to_project"
-            and not out.get("target_project_id")
-        ):
+        if str(out.get("operation") or out.get("action") or "").strip().lower() == "move_to_project" and not out.get("target_project_id"):
             m_proj = re.search(r"\b(proj[_-][A-Za-z0-9_-]+)\b", msg)
             if not m_proj:
                 m_proj = re.search(r"(?:项目|project)[：:\s「“\"]*([A-Za-z0-9][A-Za-z0-9_-]{2,63})", msg, flags=re.IGNORECASE)

@@ -22,7 +22,7 @@ from gw.core.errors import CleanroomException
 from gw.settings import chat
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
-SECRET = "qin773-test-only-secret"
+SECRET = "qin773-test-only-secret"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 FOREGROUND_ENV = "GW_CHAT_MAX_CONCURRENT_FOREGROUND"
 BACKGROUND_ENV = "GW_CHAT_MAX_CONCURRENT_BACKGROUND"
 

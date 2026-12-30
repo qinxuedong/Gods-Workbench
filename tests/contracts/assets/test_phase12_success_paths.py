@@ -246,7 +246,7 @@ def test_real_ffmpeg_registered_frame_storyboard_clip_and_transcode(tmp_path, mo
     root = tmp_path / "media"
     root.mkdir()
     source = root / "source.mp4"
-    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=160x120:r=10",
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=160x120:r=10",  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                     "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(source)],
                    check=True, capture_output=True, timeout=30)
     monkeypatch.setenv("GW_ALLOWED_ROOTS", str(root))
@@ -286,7 +286,7 @@ def test_real_ffmpeg_registered_frame_storyboard_clip_and_transcode(tmp_path, mo
         output.write_bytes(transcoded.content)
         assert len(transcoded.content) == int(transcoded.headers["X-Transcoded-Bytes"])
         for target, maximum in ((clip_path, 1.5), (output, 2.2)):
-            probe = subprocess.run([ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(target)],
+            probe = subprocess.run([ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(target)],  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                                    check=True, capture_output=True, text=True, timeout=30)
             metadata = json.loads(probe.stdout)
             assert metadata["streams"][0]["codec_name"] == "h264"

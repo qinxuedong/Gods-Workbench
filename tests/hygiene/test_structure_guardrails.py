@@ -193,8 +193,8 @@ def _git_ls_files(*args: str) -> list[str]:
 
 
 def _git_ls_files_in(repo_root: Path, *args: str) -> list[str]:
-    result = subprocess.run(
-        ["git", "ls-files", "-z", *args],
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        ["git", "ls-files", "-z", *args],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=repo_root,
         check=False,
         capture_output=True,
@@ -580,7 +580,7 @@ def test_only_local_readme_may_be_tracked() -> None:
 
 def _init_temp_git_repo_with_ignored_local(root: Path) -> None:
     subprocess.run(
-        ["git", "init", "--quiet"], cwd=root, check=True, capture_output=True, text=True
+        ["git", "init", "--quiet"], cwd=root, check=True, capture_output=True, text=True  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
     )
     (root / ".gitignore").write_text(".local/*\n!.local/README.md\n", encoding="utf-8")
     (root / ".local").mkdir()
@@ -592,7 +592,7 @@ def test_local_guard_detects_data_even_when_force_tracked_in_git(
     _init_temp_git_repo_with_ignored_local(tmp_path)
     (tmp_path / ".local" / "data").write_text("runtime payload", encoding="utf-8")
     subprocess.run(
-        ["git", "add", "--force", "--", ".local/data"],
+        ["git", "add", "--force", "--", ".local/data"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=tmp_path,
         check=True,
         capture_output=True,
@@ -610,7 +610,7 @@ def test_local_guard_allows_only_readme_in_a_real_git_index(tmp_path: Path) -> N
         "local-only guidance", encoding="utf-8"
     )
     subprocess.run(
-        ["git", "add", "--", ".local/README.md"],
+        ["git", "add", "--", ".local/README.md"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=tmp_path,
         check=True,
         capture_output=True,

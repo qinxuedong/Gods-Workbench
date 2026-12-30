@@ -853,9 +853,7 @@ class VideoTaskService:
             )
         return data
 
-    def _run_jimeng_cli_generation(
-        self, row: dict[str, Any], request: dict[str, Any]
-    ) -> None:
+    def _run_jimeng_cli_generation(self, row: dict[str, Any], request: dict[str, Any]) -> None:
         import shutil
 
         from gw.core import cli_runtime
@@ -1612,7 +1610,7 @@ class VideoTaskService:
         )
         process = None
         try:
-            process = subprocess.Popen(
+            process = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 command,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -1680,7 +1678,7 @@ class VideoTaskService:
         if not ffprobe:
             raise _err("VIDEO_FFPROBE_UNAVAILABLE", "本机 ffprobe 不可用")
         try:
-            done = subprocess.run(
+            done = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 [
                     ffprobe,
                     "-v",

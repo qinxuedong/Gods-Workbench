@@ -182,7 +182,7 @@ def _tool(name: str) -> str:
 
 def _run(args: list[str], timeout: int = FFMPEG_TIMEOUT) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(args, capture_output=True, timeout=timeout, check=False)
+        return subprocess.run(args, capture_output=True, timeout=timeout, check=False)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
     except (OSError, subprocess.TimeoutExpired):
         _unavailable("/api/media", "MEDIA_PROCESS_FAILED", "媒体处理进程执行失败")
 
@@ -735,7 +735,7 @@ def _decode_jxl_source(path: Path) -> bytes:
     ffmpeg = resolve_ffmpeg_tool("ffmpeg").path
     if ffmpeg:
         try:
-            result = subprocess.run(
+            result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 [
                     ffmpeg,
                     "-hide_banner",
@@ -772,7 +772,7 @@ def _decode_jxl_source(path: Path) -> bytes:
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 out_png = Path(tmp) / "decoded.png"
-                result = subprocess.run(
+                result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                     [djxl, str(path), str(out_png)],
                     capture_output=True,
                     timeout=FFMPEG_TIMEOUT,
@@ -786,6 +786,7 @@ def _decode_jxl_source(path: Path) -> bytes:
             pass
 
     _unavailable("/api/media", "JXL_DECODE_FAILED", "JXL 素材解码失败")
+    raise RuntimeError("unreachable")
 
 
 def _encode_jxl_thumbnail(png_bytes: bytes) -> bytes:
@@ -793,7 +794,7 @@ def _encode_jxl_thumbnail(png_bytes: bytes) -> bytes:
     result_bytes = b""
     for distance in (2.0, 3.0, 4.0, 5.0, 7.0, 10.0, 13.0, 15.0):
         try:
-            result = subprocess.run(
+            result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 [
                     ffmpeg,
                     "-hide_banner",

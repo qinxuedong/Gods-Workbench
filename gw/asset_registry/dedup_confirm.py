@@ -406,10 +406,7 @@ def default_inspect_process(pid: int) -> ProcessIdentity:
             return ProcessIdentity(alive=False, start_time_ns=None)
         try:
             exit_code = wintypes.DWORD()
-            if (
-                kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
-                and exit_code.value != STILL_ACTIVE
-            ):
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)) and exit_code.value != STILL_ACTIVE:
                 return ProcessIdentity(alive=False, start_time_ns=None)
             creation = wintypes.FILETIME()
             exit_t = wintypes.FILETIME()
@@ -590,11 +587,7 @@ class DedupWorkerLock:
 
             # 锁文件已存在：区分健康热启动 / 存活无响应 / 陈旧损坏恢复
             existing, corrupted = self._read_existing_lock()
-            if (
-                not corrupted
-                and existing is not None
-                and self._is_holder_alive_same_process(existing)
-            ):
+            if not corrupted and existing is not None and self._is_holder_alive_same_process(existing):
                 if self._is_holder_healthy(existing):
                     raise DedupLockError(
                         409,
@@ -1444,11 +1437,7 @@ class DedupConfirmJobs:
             # 绝不把 sampled 字段覆盖掉（保护 shot_source_key 与 QIN-575）
             record["full_sha256_cache"] = cache_entry
             # 仅对原本无哈希的普通文件同步可复用全量摘要标记，不碰 sampled！
-            if (
-                str(record.get("hash_mode") or "") != "sampled"
-                and not record.get("sha256")
-                and int(stat_result.st_size) <= 512 * 1024 * 1024
-            ):
+            if str(record.get("hash_mode") or "") != "sampled" and not record.get("sha256") and int(stat_result.st_size) <= 512 * 1024 * 1024:
                 record["sha256"] = digest
                 record["hash_mode"] = "full"
             record["size_bytes"] = int(stat_result.st_size)

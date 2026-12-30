@@ -160,7 +160,7 @@ def test_physical_delete_revision_matches_status_and_cross_process_cold_read(
         "        'gone_status': gone.status_code,\n"
         "    }))\n"
     )
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", reader_code],
         env=child_env,
         capture_output=True,

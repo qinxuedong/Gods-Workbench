@@ -16,7 +16,7 @@ def client():
     return TestClient(app)
 
 
-def headers(role="admin", token="phase11-test"):
+def headers(role="admin", token="phase11-test"):  # noqa: S107  # 测试辅助函数默认占位凭据，非真实密钥
     return {"Authorization": f"Bearer {token}", "X-User-Role": role}
 
 

@@ -141,7 +141,7 @@ def _run(args: list[str], *, timeout: int, capture_output: bool = True) -> subpr
     # QIN-778：ffprobe / ffmpeg 的 JSON 输出是 UTF-8；显式指定 encoding + errors，
     # 避免 text=True 跟随进程 locale（PYTHONUTF8=1 时为 UTF-8 strict）在读取线程
     # 因中文 stderr 的 GBK 字节抛 UnicodeDecodeError。
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         args,
         check=True,
         capture_output=capture_output,

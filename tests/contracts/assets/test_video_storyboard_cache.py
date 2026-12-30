@@ -33,7 +33,7 @@ def _make_video(
     root: Path, name: str, *, seconds: int = 4, color: str = "red", size: str = "96x72"
 ) -> Path:
     target = root / name
-    subprocess.run(
+    subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             _require_ffmpeg(),
             "-v",

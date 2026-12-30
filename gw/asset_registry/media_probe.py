@@ -111,7 +111,7 @@ def _local_video(asset_id: str) -> Path:
 def _run(args: list[str]) -> subprocess.CompletedProcess:
     """执行媒体子进程；失败一律转 503，不泄漏原始命令输出到响应体。"""
     try:
-        return subprocess.run(
+        return subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             args, capture_output=True, timeout=FFMPEG_TIMEOUT, check=False
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -347,7 +347,7 @@ def _probe_jxl_ffprobe(path: Path) -> dict[str, Any] | None:
     if not ffprobe:
         return None
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [
                 ffprobe,
                 "-v",
@@ -641,7 +641,7 @@ def _probe_image_ffprobe(path: Path) -> tuple[dict[str, Any] | None, str | None]
     if not ffprobe:
         return None, "FFPROBE_NOT_AVAILABLE"
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [
                 ffprobe,
                 "-v",
@@ -830,7 +830,7 @@ def _probe_audio_ffprobe(path: Path) -> tuple[dict[str, Any] | None, str | None]
     if not ffprobe:
         return None, "FFPROBE_NOT_AVAILABLE"
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [
                 ffprobe,
                 "-v",

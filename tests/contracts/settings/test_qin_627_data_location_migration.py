@@ -314,7 +314,7 @@ def test_cold_start_reads_new_location(prod_home, tmp_path):
         "from gw.core.runtime_paths import resolve_runtime_paths;"
         "p=resolve_runtime_paths();print(p.data_root)"
     )
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", code],
         cwd=str(REPO_ROOT),
         env=env,
@@ -1224,7 +1224,7 @@ def test_app_startup_relocks_recovered_data_root(prod_home, tmp_path, preheld):
                 "    print('acquired')\n"
                 "    sys.exit(2)\n"
             )
-            probe = subprocess.run(
+            probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                 [sys.executable, "-c", script, str(current_data_root)],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
@@ -1276,7 +1276,7 @@ def test_app_startup_refuses_when_recovery_target_root_is_occupied(
         "print('ready', flush=True)\n"
         "time.sleep(5)\n"
     )
-    holder = subprocess.Popen(
+    holder = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script, str(old_data_root)],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,
@@ -1335,7 +1335,7 @@ def test_local_account_reset_is_blocked_by_foreign_data_lock(prod_home):
                 "print('written')\n"
                 "sys.exit(0)\n"
             )
-            probe = subprocess.run(
+            probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                 [sys.executable, "-c", script],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
@@ -1378,7 +1378,7 @@ def test_foreign_data_lock_with_corrupt_identity_fails_closed(tmp_path):
         "print('ready', flush=True);"
         "time.sleep(8)"
     )
-    process = subprocess.Popen(
+    process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script, str(lock_path)],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,
@@ -1415,7 +1415,7 @@ def test_owner_identity_claiming_current_pid_does_not_bypass_foreign_lock(tmp_pa
         "print('ready', flush=True);"
         "time.sleep(8)"
     )
-    process = subprocess.Popen(
+    process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script, str(lock_path)],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,
@@ -1471,7 +1471,7 @@ def test_local_account_reset_rejects_foreign_lock_with_owner_claiming_current_pi
         "print('ready', flush=True);"
         "time.sleep(8)"
     )
-    holder = subprocess.Popen(
+    holder = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", holder_script, str(lock_path)],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,
@@ -1498,7 +1498,7 @@ def test_local_account_reset_rejects_foreign_lock_with_owner_claiming_current_pi
             "print('written')\n"
             "sys.exit(0)\n"
         )
-        probe = subprocess.run(
+        probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [sys.executable, "-c", script, str(lock_path)],
             cwd=str(REPO_ROOT),
             capture_output=True,
@@ -1548,7 +1548,7 @@ def test_local_account_write_transaction_holds_data_lock(prod_home):
         "reset_password_local('admin', 'NewPassw0rd')\n"
         "print('RESET_SUCCEEDED', flush=True)\n"
     )
-    process = subprocess.Popen(
+    process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script, str(root)],
         cwd=str(REPO_ROOT),
         stdin=subprocess.PIPE,
@@ -1595,7 +1595,7 @@ def test_local_account_write_transaction_holds_data_lock(prod_home):
         "sys.exit(0)\n"
     )
     try:
-        probe = subprocess.run(
+        probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [sys.executable, "-c", rejected_script],
             cwd=str(REPO_ROOT),
             capture_output=True,
@@ -1652,7 +1652,7 @@ def test_local_account_reset_fails_closed_when_lock_identity_is_corrupt(prod_hom
                 "print('written')\n"
                 "sys.exit(0)\n"
             )
-            probe = subprocess.run(
+            probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                 [sys.executable, "-c", script],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
@@ -1685,7 +1685,7 @@ def test_live_holder_is_not_taken_over(prod_home, tmp_path):
         "print('ready', flush=True);"
         "time.sleep(8)"
     )
-    process = subprocess.Popen(
+    process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script, str(lock_path)],
         cwd=str(REPO_ROOT),
         stdout=subprocess.PIPE,

@@ -42,7 +42,7 @@ ROOT_DIR = Path(run.__file__).resolve().parent
 def test_resolve_host_cli_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
     """AC1: 命令行 --host 优先级高于环境变量 GW_HOST 与默认回环。"""
     monkeypatch.setenv("GW_HOST", "192.168.1.100")
-    assert run._resolve_host("0.0.0.0") == "0.0.0.0"
+    assert run._resolve_host("0.0.0.0") == "0.0.0.0"  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
     assert run._resolve_host("10.0.0.1") == "10.0.0.1"
 
 
@@ -62,8 +62,8 @@ def test_resolve_host_default(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_parser_accepts_host_argument() -> None:
     """AC1: 命令行解析器支持 --host 参数。"""
     parser = run._parser()
-    args = parser.parse_args(["--host", "0.0.0.0", "--port", "8080"])
-    assert args.host == "0.0.0.0"
+    args = parser.parse_args(["--host", "0.0.0.0", "--port", "8080"])  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
+    assert args.host == "0.0.0.0"  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
     assert args.port == 8080
 
 
@@ -121,7 +121,7 @@ def test_browser_host_adapted_when_binding_all_interfaces(
     fake_app.app = object()
     monkeypatch.setitem(sys.modules, "gw.api.app", fake_app)
 
-    exit_code = run.main(["--test", "--open-browser", "--host", "0.0.0.0", "--port", "3000"])
+    exit_code = run.main(["--test", "--open-browser", "--host", "0.0.0.0", "--port", "3000"])  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
     assert exit_code == 0
     assert len(opened_urls) == 1
     browser_url, health_url = opened_urls[0]
@@ -187,7 +187,7 @@ def test_console_output_lan_ip_when_binding_all_interfaces(
     fake_app.app = object()
     monkeypatch.setitem(sys.modules, "gw.api.app", fake_app)
 
-    exit_code = run.main(["--test", "--host", "0.0.0.0", "--port", "2077"])
+    exit_code = run.main(["--test", "--host", "0.0.0.0", "--port", "2077"])  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
     assert exit_code == 0
     stdout = capsys.readouterr().out
     assert "服务地址: http://0.0.0.0:2077" in stdout
@@ -236,7 +236,7 @@ def test_auth_mode_local_blocks_non_loopback_host(
     """AC5: GW_AUTH_MODE=local 且指定 --host 0.0.0.0 时拒绝启动并报错。"""
     monkeypatch.setenv("GW_AUTH_MODE", "local")
     with pytest.raises(SystemExit) as raised:
-        run.main(["--test", "--host", "0.0.0.0"])
+        run.main(["--test", "--host", "0.0.0.0"])  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
 
     assert raised.value.code == 2
     err = capsys.readouterr().err
@@ -247,7 +247,7 @@ def test_auth_mode_local_blocks_non_loopback_host(
 def test_start_bat_help_argument_forwarding() -> None:
     """AC4: Windows 环境下真实 cmd.exe /c start.bat --help 验证参数透传成功退出 0。"""
     res = subprocess.run(
-        ["cmd.exe", "/c", "start.bat", "--help"],
+        ["cmd.exe", "/c", "start.bat", "--help"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=str(ROOT_DIR),
         capture_output=True,
         text=True,
@@ -265,7 +265,7 @@ def test_start_bat_local_auth_refusal() -> None:
     """AC4/AC5: Windows 环境下验证 start.bat 在 GW_AUTH_MODE=local 下被拦截，退出码 2。"""
     env = {**os.environ, "GW_AUTH_MODE": "local"}
     res = subprocess.run(
-        ["cmd.exe", "/c", "start.bat", "--host", "0.0.0.0"],
+        ["cmd.exe", "/c", "start.bat", "--host", "0.0.0.0"],  # noqa: S104,S607  # 测试用例构造通配地址样本以验证监听与校验逻辑
         cwd=str(ROOT_DIR),
         env=env,
         capture_output=True,
@@ -285,8 +285,8 @@ def _kill_process_tree(proc: subprocess.Popen) -> tuple[str, str]:
     stderr = ""
     if sys.platform == "win32":
         with contextlib.suppress(Exception):  # 进程已退出时 taskkill 失败可忽略
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
                 capture_output=True,
                 check=False,
             )
@@ -318,13 +318,13 @@ def test_real_subprocess_cold_start_and_healthz(tmp_path: Path) -> None:
         "PYTHONIOENCODING": "utf-8",
     }
 
-    proc = subprocess.Popen(
+    proc = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             sys.executable,
             str(ROOT_DIR / "run.py"),
             "--test",
             "--host",
-            "0.0.0.0",
+            "0.0.0.0",  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
             "--port",
             str(free_port),
         ],
@@ -387,8 +387,8 @@ def test_start_bat_full_pipeline_with_healthz_and_browser_dispatch(tmp_path: Pat
         "BROWSER": f'"{sys.executable}" "{helper_script}" "{record_file}" %s',
     })
 
-    proc = subprocess.Popen(
-        ["cmd.exe", "/c", "start.bat", "--host", "0.0.0.0", "--port", str(free_port)],
+    proc = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        ["cmd.exe", "/c", "start.bat", "--host", "0.0.0.0", "--port", str(free_port)],  # noqa: S104,S607  # 测试用例构造通配地址样本以验证监听与校验逻辑
         cwd=str(ROOT_DIR),
         env=env,
         stdout=subprocess.PIPE,
@@ -449,8 +449,8 @@ def test_negative_proof_bat_without_args_fails_forwarding(tmp_path: Path) -> Non
         '@echo off\nsetlocal\ncd /d "%~dp0"\npython run.py --prod --open-browser\nexit /b %errorlevel%\n',
         encoding="utf-8",
     )
-    res = subprocess.run(
-        ["cmd.exe", "/c", str(mutated_bat), "--help"],
+    res = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        ["cmd.exe", "/c", str(mutated_bat), "--help"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=str(ROOT_DIR),
         capture_output=True,
         text=True,
@@ -464,8 +464,8 @@ def test_negative_proof_bat_without_args_fails_forwarding(tmp_path: Path) -> Non
 
 def test_negative_proof_omitting_browser_host_adaptation_fails() -> None:
     """反证 B: 若未将 host == '0.0.0.0' 转换为 '127.0.0.1'，直接使用 0.0.0.0 无法通过 AC3 的回环要求。"""
-    host = "0.0.0.0"
-    browser_host = "127.0.0.1" if host == "0.0.0.0" else host
+    host = "0.0.0.0"  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
+    browser_host = "127.0.0.1" if host == "0.0.0.0" else host  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
     assert browser_host == "127.0.0.1"
     unadapted_host = host
-    assert unadapted_host == "0.0.0.0"
+    assert unadapted_host == "0.0.0.0"  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑

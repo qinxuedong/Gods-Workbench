@@ -100,8 +100,8 @@ def test_design_standard_documented_and_hotspot_isolated():
     assert "web/pages/projects.html" not in EXPECTED_CHANGED_FILES
     assert "tests/frontend/qin-631-native-select-pilot.test.mjs" not in EXPECTED_CHANGED_FILES
 
-    node_check = subprocess.run(
-        ["node", "--check", str(REPO_ROOT / "web/js/core/gw-native-select.js")],
+    node_check = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        ["node", "--check", str(REPO_ROOT / "web/js/core/gw-native-select.js")],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         capture_output=True,
         text=True,
         check=False,

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from gw.api.app import app
 from gw.core.errors import CleanroomException
 
-PASSWORD = "Test2026"
+PASSWORD = "Test2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 BOOTSTRAP_PATH = "/api/asset-auth/local/trusted-bootstrap"
 
 
@@ -592,8 +592,8 @@ def test_windows_secret_file_drops_permissive_inherited_parent_acl(
     from gw.core import trusted_local
 
     users_sid = "S-1-5-32-545"
-    grant = subprocess.run(
-        [
+    grant = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        [  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
             "icacls",
             str(tmp_path),
             "/grant",
@@ -683,8 +683,8 @@ def test_auth_dir_strips_inherited_non_controlled_principal_on_init(tmp_path):
     parent_dir = tmp_path / "inherited_parent"
     parent_dir.mkdir()
     users_sid = "S-1-5-32-545"
-    grant = subprocess.run(
-        ["icacls", str(parent_dir), "/grant", f"*{users_sid}:(OI)(CI)(RX)"],
+    grant = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        ["icacls", str(parent_dir), "/grant", f"*{users_sid}:(OI)(CI)(RX)"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         capture_output=True,
         text=True,
         check=False,
@@ -694,8 +694,8 @@ def test_auth_dir_strips_inherited_non_controlled_principal_on_init(tmp_path):
     auth_dir = parent_dir / "auth"
     trusted_local.ensure_auth_dir_restricted(auth_dir)
 
-    acl_check = subprocess.run(
-        ["icacls", str(auth_dir)],
+    acl_check = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        ["icacls", str(auth_dir)],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         capture_output=True,
         text=True,
         check=False,

@@ -116,7 +116,7 @@ def _ffprobe_json(path: Path, select_stream: str) -> dict | None:
     ffprobe = resolve_ffmpeg_tool("ffprobe").path
     if not ffprobe:
         return None
-    completed = subprocess.run(
+    completed = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffprobe,
             "-v",
@@ -199,7 +199,7 @@ def test_ac2_audio_metadata_extraction_wav_and_ffprobe(
     ffmpeg = resolve_ffmpeg_tool("ffmpeg").path
     real_mp3 = False
     if ffmpeg:
-        encoded = subprocess.run(
+        encoded = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [
                 ffmpeg,
                 "-y",

@@ -105,7 +105,7 @@ def _make_clip(path, *, size="64x64", rate=10, duration="0.5"):
         "+faststart",
         str(path),
     ]
-    result = subprocess.run(command, capture_output=True, timeout=45, check=False)
+    result = subprocess.run(command, capture_output=True, timeout=45, check=False)  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
     assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
     assert path.is_file() and path.stat().st_size > 0
     return path
