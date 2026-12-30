@@ -325,7 +325,7 @@ class _IndexAiTasksMixin:
         if not asr_transcription.model_status(engine, model).get("ready"):
             raise RuntimeError("ASR_MODEL_UNAVAILABLE")
         snapshot = repo.readonly_registry_snapshot()
-        assets = self._collect_asr_video_assets(snapshot, request, repo)
+        assets = _IndexAiTasksMixin._collect_asr_video_assets(snapshot, request, repo)
         result = {
             "assets": len(assets), "transcribed": 0, "skipped_no_audio": 0,
             "skipped_no_segments": 0, "failed": 0, "indexed_segments": 0,
@@ -334,7 +334,7 @@ class _IndexAiTasksMixin:
             self._checkpoint(job_id, attempt)
             asset_id = str(asset.get("asset_id") or "")
             try:
-                self._transcribe_single_asr_asset(
+                _IndexAiTasksMixin._transcribe_single_asr_asset(
                     asset, engine=engine, model=model, result=result, repo=repo,
                     asr_transcription=asr_transcription, transcript_index=transcript_index,
                 )
