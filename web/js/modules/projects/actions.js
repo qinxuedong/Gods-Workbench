@@ -21,7 +21,7 @@
   const registry = (gw._projectsModules = gw._projectsModules || {});
   registry.createActions = function createActions(ctx) {
     const { state, shared } = ctx;
-    const { classifyFetchFailure, extractErrorMessage, esc, showToast, formatCleanupBytes, resolveProjectWorkspaceDisplay } = shared;
+    const { classifyFetchFailure, degradationMessage, extractErrorMessage, esc, showToast, formatCleanupBytes, resolveProjectWorkspaceDisplay } = shared;
   function setActionModalError(message) {
     const box = document.getElementById('actionModalError');
     if (!box) return;
@@ -195,8 +195,8 @@
       if (safetyNotice) safetyNotice.classList.remove('hidden');
       if (warningBox) warningBox.classList.add('hidden');
       updateActionModalCleanupPath(projectId);
-      if (!state.projectsRootSnapshot && typeof loadProjectsRootPreview === 'function') {
-        loadProjectsRootPreview().then(() => {
+      if (!state.projectsRootSnapshot && typeof ctx.loadProjectsRootPreview === 'function') {
+        ctx.loadProjectsRootPreview().then(() => {
           if (state.pendingAction?.type === 'trash' && state.pendingAction.projectId === projectId) {
             updateActionModalCleanupPath(projectId);
           }

@@ -204,3 +204,200 @@ test('全部 16 个拆解后生产 JS 文件均 <= 600 行且零工单日记注�
     }
   }
 });
+
+function createIsolatedProjectsRuntime(fetchImpl) {
+  const elements = new Map();
+  function makeEl(id = '') {
+    const classes = new Set();
+    const attrs = new Map();
+    return {
+      id,
+      innerHTML: '',
+      textContent: '',
+      title: '',
+      hidden: false,
+      disabled: false,
+      checked: false,
+      style: {},
+      dataset: {},
+      className: '',
+      classList: {
+        add(...cs) { cs.forEach((c) => classes.add(c)); },
+        remove(...cs) { cs.forEach((c) => classes.delete(c)); },
+        contains(c) { return classes.has(c); },
+        toggle(c, force) {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c); else classes.delete(c);
+          return on;
+        },
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      removeAttribute(k) { attrs.delete(k); },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      appendChild() {},
+      remove() {},
+    };
+  }
+  function getEl(id) {
+    if (!elements.has(id)) elements.set(id, makeEl(id));
+    return elements.get(id);
+  }
+  const toasts = [];
+  const win = {
+    location: { href: 'http://127.0.0.1:8000/static/pages/projects.html', origin: 'http://127.0.0.1:8000', search: '' },
+    history: { replaceState() {} },
+    addEventListener() {},
+    removeEventListener() {},
+    lucide: { createIcons() {} },
+    HardwareDeck: { openDrawer() {}, closeDrawer() {}, openModal() {}, closeModal() {} },
+    GWTopbarStatus: { announce(text, opts) { toasts.push({ text, ...opts }); } },
+    GW: {},
+  };
+  const bodyEl = makeEl('body');
+  bodyEl.appendChild = (el) => { toasts.push(el?.textContent || el?.innerHTML || 'toast'); };
+  const doc = {
+    readyState: 'complete',
+    body: bodyEl,
+    getElementById: (id) => getEl(id),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: (tag) => makeEl(tag),
+    addEventListener() {},
+  };
+  const ctx = vm.createContext({
+    window: win,
+    self: win,
+    document: doc,
+    HardwareDeck: win.HardwareDeck,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    location: win.location,
+    URL,
+    URLSearchParams,
+    console: { log() {}, warn() {}, error() {} },
+    setTimeout,
+    clearTimeout,
+    fetch: fetchImpl,
+  });
+
+  // 严格逐文件独立 vm.runInContext 执行，模拟浏览器 <script src> 作用域隔离
+  for (const rel of PROJECTS_CHAIN) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, rel), 'utf8'), ctx, { filename: rel });
+  }
+  return { win, getEl, toasts };
+}
+
+test('B1 回归：逐文件独立作用域下全局回收站非空渲染工程/画布页签且恢复失败不抛 ReferenceError', async () => {
+  const { win, getEl, toasts } = createIsolatedProjectsRuntime(async (url, opts = {}) => {
+    if (opts.method === 'POST') throw new Error('network down');
+    if (String(url).includes('/api/asset-registry/governance/overview')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          projects: [
+            { id: 'p-del-1', project_id: 'p-del-1', name: '已删工程甲', project_type: 'film', scenes: 2, shots: 5, version: 3, deleted_at: '2026-12-30T01:00:00Z' },
+          ],
+          assets: [],
+          canvases: [
+            { id: 'c-del-1', name: '已删画布甲', nodes_count: 7, deleted_at: '2026-12-30T01:00:00Z' },
+          ],
+        }),
+      };
+    }
+    if (String(url).includes('/api/asset-registry/recycle-bin')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ revision: 1, assets: [] }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ projects: [] }) };
+  });
+
+  await win.WorkbenchProjects.refreshGlobalTrash();
+  win.WorkbenchProjects.switchGlobalTrashTab('projects');
+  const projHtml = getEl('globalTrashContainer').innerHTML;
+  assert.ok(projHtml.includes('已删工程甲'), 'projects tab must render trashed project name');
+  assert.ok(projHtml.includes('院线长片'), 'projects tab must render getProjectTypeMeta label');
+  assert.ok(projHtml.includes('2场/5镜'), 'projects tab must render rawNumber scenes/shots');
+  assert.ok(!projHtml.includes('暂无已移入工程'), 'non-empty projects tab must not show empty state');
+
+  win.WorkbenchProjects.switchGlobalTrashTab('canvases');
+  const canvasHtml = getEl('globalTrashContainer').innerHTML;
+  assert.ok(canvasHtml.includes('已删画布甲'), 'canvases tab must render trashed canvas name');
+  assert.ok(canvasHtml.includes('7 Nodes'), 'canvases tab must render rawNumber nodes_count');
+
+  await win.WorkbenchProjects.restoreAssetFromTrash('asset-1');
+  await win.WorkbenchProjects.restoreCanvasFromTrash('c-del-1');
+  assert.ok(toasts.length >= 2, 'failed asset/canvas restore must emit error notifications');
+});
+
+test('B1 回归：全局回收站网络异常与非 2xx 均展示降级提示而非假空态「暂无已移入工程」', async () => {
+  for (const mode of ['reject', 'http503']) {
+    const { win, getEl } = createIsolatedProjectsRuntime(async (url) => {
+      if (String(url).includes('/api/asset-registry/governance/overview') || String(url).includes('/api/asset-registry/recycle-bin')) {
+        if (mode === 'reject') throw new Error('offline');
+        return { ok: false, status: 503, json: async () => ({ detail: 'unavailable' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ projects: [] }) };
+    });
+
+    win.WorkbenchProjects.switchGlobalTrashTab('projects');
+    await win.WorkbenchProjects.refreshGlobalTrash();
+    const html = getEl('globalTrashContainer').innerHTML;
+    assert.ok(html.includes('data-gw-degradation'), `${mode}: must render degradation notice`);
+    assert.ok(!html.includes('暂无已移入工程'), `${mode}: must never report fake empty state`);
+  }
+});
+
+test('B2 回归：项目生命周期 4 项操作网络异常返回 {ok:false,message} 且 executeConfirmedAction 正确解锁按钮并报错', async () => {
+  const { win, getEl } = createIsolatedProjectsRuntime(async (url, opts = {}) => {
+    if (opts.method && opts.method !== 'GET') throw new Error('network failed');
+    return { ok: true, status: 200, json: async () => ({ projects: [] }) };
+  });
+
+  const r1 = await win.WorkbenchProjects.archiveProject('p-1', 1);
+  const r2 = await win.WorkbenchProjects.unarchiveProject('p-1', 1);
+  const r3 = await win.WorkbenchProjects.trashProject('p-1', 1);
+  const r4 = await win.WorkbenchProjects.restoreTrashedProject('p-1', 1);
+  for (const [label, res] of [['archive', r1], ['unarchive', r2], ['trash', r3], ['restore', r4]]) {
+    assert.equal(res.ok, false, `${label} must return ok:false on network failure`);
+    assert.ok(typeof res.message === 'string' && res.message.length > 0, `${label} must return non-empty message`);
+  }
+
+  win.WorkbenchProjects.confirmAction('archive', 'p-1', '测试工程', 1);
+  await win.WorkbenchProjects.executeConfirmedAction();
+  assert.equal(getEl('actionModalConfirmBtn').disabled, false, 'confirm button must unlock after network failure');
+  assert.ok(getEl('actionModalError').textContent.length > 0, 'actionModalError must display failure message');
+});
+
+test('B3 回归：projectsRootSnapshot 为空时 confirmAction(trash) 实际请求 /api/settings/projects-root 并更新路径预览', async () => {
+  const requestedUrls = [];
+  const { win, getEl } = createIsolatedProjectsRuntime(async (url) => {
+    requestedUrls.push(String(url));
+    if (String(url).includes('/api/settings/projects-root')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ effective_projects_root: '/mock_projects_root' }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ projects: [] }) };
+  });
+
+  win.WorkbenchProjects.confirmAction('trash', 'p-1', '测试工程', 1);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(
+    requestedUrls.some((u) => u.includes('/api/settings/projects-root')),
+    'confirmAction(trash) must request /api/settings/projects-root when snapshot is null'
+  );
+  assert.ok(
+    getEl('actionModalCleanupPath').textContent.includes('/mock_projects_root'),
+    `cleanup path preview must update with root path, got: ${getEl('actionModalCleanupPath').textContent}`
+  );
+});

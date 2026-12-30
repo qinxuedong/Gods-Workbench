@@ -21,7 +21,7 @@
   const registry = (gw._projectsModules = gw._projectsModules || {});
   registry.createGlobalTrash = function createGlobalTrash(ctx) {
     const { state, globalTrashState, shared } = ctx;
-    const { classifyFetchFailure, extractErrorMessage, degradationNoticeHtml, esc, escHtml, formatTime, showToast } = shared;
+    const { classifyFetchFailure, degradationMessage, extractErrorMessage, degradationNoticeHtml, esc, escHtml, formatTime, getProjectTypeMeta, rawNumber, showToast } = shared;
   function openGlobalTrashDrawer() {
     HardwareDeck.openDrawer('unifiedGlobalTrashDrawer');
     refreshGlobalTrash();

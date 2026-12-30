@@ -19,7 +19,7 @@ window.WorkbenchProjects = (function () {
   'use strict';
   const registry = (window.GW && window.GW._projectsModules) || {};
   const shared = registry.shared || {};
-  const { classifyFetchFailure, degradationMessage, showToast, getProjectTypeMeta, resolveProjectWorkspaceDisplay, assetScaleMeta } = shared;
+  const { classifyFetchFailure, degradationMessage, showToast, assetScaleMeta } = shared;
   const state = {
     projects: [],
     filterType: 'all',
@@ -296,6 +296,7 @@ window.WorkbenchProjects = (function () {
   const ctx = { state, globalTrashState, shared, load, fetchCounts, updateCountBadges, syncAssetScale,
     render: () => renderMod.render(), selectProject: id => renderMod.selectProject(id),
     refreshGlobalTrash: () => globalTrashMod.refreshGlobalTrash(),
+    loadProjectsRootPreview: () => createMod.loadProjectsRootPreview(),
     restoreTrashedProject: (id, ver, opts) => actionsMod.restoreTrashedProject(id, ver, opts) };
   const renderMod = registry.createRender(ctx);
   const createMod = registry.createCreateModal(ctx);
