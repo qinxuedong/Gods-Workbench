@@ -332,6 +332,11 @@ function renderDetailViewer(){
     const previousDetailScrollTops = sameDetailItemRender
         ? [...overlay.querySelectorAll('[data-detail-inspector] .asset-detail-inspector-content,.asset-detail-stage-content,.asset-detail-audio-list')].map(node => node.scrollTop)
         : [];
+    const previousNameInput = sameDetailItemRender ? overlay.querySelector('[data-detail-name-input]') : null;
+    const previousNameDefault = previousNameInput?.defaultValue ?? '';
+    const preservedNameDraft = previousNameInput && previousNameInput.value !== previousNameDefault && String(item.name || '') === previousNameDefault
+        ? previousNameInput.value
+        : null;
     overlay.className = `asset-lightbox asset-detail-viewer asset-detail-type-${type}`;
     overlay.dataset.scale = '1';
     overlay.dataset.x = '0';
@@ -388,6 +393,10 @@ function renderDetailViewer(){
     restoreDetailViewerMediaNodes(overlay,previousMediaNodes);if(restoreCanvasViewportFocus) overlay.querySelector('[data-detail-media-canvas-viewport]')?.focus?.({preventScroll:true});
 
     overlay.dataset.detailItemId = String(item.id || '');
+    if(preservedNameDraft !== null){
+        const nextNameInput = overlay.querySelector('[data-detail-name-input]');
+        if(nextNameInput) nextNameInput.value = preservedNameDraft;
+    }
     if(sameDetailItemRender && previousDetailScrollTops.length){
         // 同一素材重渲染：按捕获顺序恢复 inspector/正文/音频列表滚动，浏览中不自动回顶。
         const detailScrollables = overlay.querySelectorAll('[data-detail-inspector] .asset-detail-inspector-content,.asset-detail-stage-content,.asset-detail-audio-list');
