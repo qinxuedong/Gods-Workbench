@@ -12361,7 +12361,7 @@ function detailImageVersionSelection(item,versions=[]){
 }
 async function loadDetailImageVersions(item=detailActiveImageItem(),force=false){
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
-    GW_DEFERRED?.['media-canvas']?.cancelDetailMediaProgressiveUpgrades?.();
+    gwCall('media-canvas', 'cancelDetailMediaProgressiveUpgrades');
     document.querySelector('[data-registry-session-notice]')?.remove();
     const assetId=detailImageVersionAssetId(item);
     if(!assetId){
@@ -12550,7 +12550,7 @@ function closeDetailPreview(force=false){
         return false;
     }
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
-    GW_DEFERRED?.['media-canvas']?.cancelDetailMediaProgressiveUpgrades?.();
+    gwCall('media-canvas', 'cancelDetailMediaProgressiveUpgrades');
     fullscreenEscapeKeyDown = false;
     nativeFullscreenExitAbsorbEscape = false;
     if(registryFullscreenViewerState){
@@ -13290,11 +13290,7 @@ function hydrateDetailUnsupportedPreview(){
         }
     }
     if(document.querySelector('.asset-detail-viewer [data-detail-media-original-src]')){
-        if(typeof GW_DEFERRED !== 'undefined' && typeof GW_DEFERRED['media-canvas']?.hydrateDetailMediaCanvasProgressive === 'function'){
-            GW_DEFERRED['media-canvas'].hydrateDetailMediaCanvasProgressive();
-        } else {
-            queueMicrotask(() => { gwCall('media-canvas', 'hydrateDetailMediaCanvasProgressive'); });
-        }
+        queueMicrotask(() => { gwCall('media-canvas', 'hydrateDetailMediaCanvasProgressive'); });
     }
 }
 // ===== QIN-635：JXL 能力探测、请求级回退与慢请求看门狗（置于 6355 行之后以保持存量 select 行号基线） =====

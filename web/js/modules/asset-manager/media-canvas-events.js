@@ -14,15 +14,12 @@
  * limitations under the License.
  */
 
-import { allowDetailMediaCanvasDrop, beginDetailMediaCanvasLibraryResize, dropDetailMediaCanvasLibraryItem, endDetailMediaCanvasLibraryResize, refreshDetailMediaCanvasSidebarDetail, selectDetailMediaCanvasLibraryItem, setDetailMediaCanvasLibraryWidth, updateDetailMediaCanvasLibraryResize } from './media-canvas-library.js';
+import { allowDetailMediaCanvasDrop, beginDetailMediaCanvasLibraryResize, dropDetailMediaCanvasLibraryItem, endDetailMediaCanvasLibraryResize, updateDetailMediaCanvasLibraryResize } from './media-canvas-library.js';
 import { beginDetailMediaCanvasPan, captureDetailMediaCanvasNaturalSize, updateDetailMediaCanvasPan } from './media-canvas-viewport-render.js';
-import { captureDetailMediaCanvasSnapshot, handleCoverflowAddToReferenceCanvas, handleCoverflowChange } from './media-canvas-viewport.js';
-import { activateDetailMediaCanvasItem, cycleDetailMediaCanvasItem, endDetailMediaCanvasPan, handleDetailMediaCanvasPaste, setDetailMediaCanvasHelpExpanded } from './media-canvas-viewport-actions.js';
-import { finishDetailMediaCanvasAnnotationEdit, undoDetailMediaCanvas } from './media-canvas-annotations.js';
-import { closeDetailMediaCanvasContextMenu, copyDetailMediaCanvasSelectionToClipboard, groupDetailMediaCanvasSelection, openDetailMediaCanvasContextMenu, setDetailMediaCanvasSelection, syncDetailMediaCanvasSelectionDom, ungroupDetailMediaCanvasSelection } from './media-canvas-selection.js';
-import { deleteDetailMediaCanvasSelection } from './media-canvas-selection-render.js';
-import { buildDetailMediaProgressiveMarkup, cancelDetailMediaProgressiveUpgrades, hydrateDetailMediaCanvasProgressive } from './media-canvas-timeline.js';
-import { GW_DEFERRED } from './state.js';
+import { captureDetailMediaCanvasSnapshot } from './media-canvas-viewport.js';
+import { endDetailMediaCanvasPan, handleDetailMediaCanvasPaste, setDetailMediaCanvasHelpExpanded } from './media-canvas-viewport-actions.js';
+import { finishDetailMediaCanvasAnnotationEdit } from './media-canvas-annotations.js';
+import { openDetailMediaCanvasContextMenu } from './media-canvas-selection.js';
 import { detailImageEditorState, detailViewerState, setDetailMediaCanvasColorSnapshot } from '../asset-manager.js';
 import { renderDetailImageEditor } from './preview-image-editor.js';
 import { renderDetailViewer } from './preview-inspector-render.js';
@@ -101,27 +98,3 @@ document.addEventListener('pointerup', endDetailMediaCanvasLibraryResize);
 document.addEventListener('pointercancel', endDetailMediaCanvasPan);
 
 document.addEventListener('pointercancel', endDetailMediaCanvasLibraryResize);
-
-if (!GW_DEFERRED['media-canvas']) {
-    GW_DEFERRED['media-canvas'] = {
-        activateDetailMediaCanvasItem,
-        refreshDetailMediaCanvasSidebarDetail,
-        closeDetailMediaCanvasContextMenu,
-        copyDetailMediaCanvasSelectionToClipboard,
-        cycleDetailMediaCanvasItem,
-        deleteDetailMediaCanvasSelection,
-        groupDetailMediaCanvasSelection,
-        handleCoverflowChange,
-        handleCoverflowAddToReferenceCanvas,
-        buildDetailMediaProgressiveMarkup,
-        captureDetailMediaCanvasNaturalSize,
-        hydrateDetailMediaCanvasProgressive,
-        cancelDetailMediaProgressiveUpgrades,
-        selectDetailMediaCanvasLibraryItem,
-        setDetailMediaCanvasLibraryWidth,
-        setDetailMediaCanvasSelection,
-        syncDetailMediaCanvasSelectionDom,
-        undoDetailMediaCanvas,
-        ungroupDetailMediaCanvasSelection,
-    };
-}

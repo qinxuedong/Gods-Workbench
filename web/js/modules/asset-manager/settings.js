@@ -15,7 +15,8 @@
  */
 
 import { addWorkspaceMapping, applyWorkspaceSnapshot, loadWorkspaceSnapshot, renderWorkspaceSettingsBody, selectWorkspaceTarget, switchWorkspace, validateServerResourceDirectory, verifyWorkspaceMapping } from './settings-roots.js';
-import { applyAllowedRootSettingsData, pickClientDirectoryNative, pickServerDirectoryNative, registerAllowedRootPath, saveAssetAiSettings, saveAssetEdit, saveAssetInlineName, saveDetailTextEdit, saveDetailTextVersionEdit, saveDirectoryPath, saveLocalLibrarySettings, saveRegistryViewSettings } from './settings-roots-render.js';
+import { applyAllowedRootSettingsData, pickClientDirectoryNative, pickServerDirectoryNative, registerAllowedRootPath, saveAssetAiSettings, saveAssetEdit, saveAssetInlineName, saveDetailTextVersionEdit, saveDirectoryPath, saveLocalLibrarySettings, saveRegistryViewSettings } from './settings-roots-render.js';
+import { saveDetailTextEdit } from './preview-document.js';
 import { applyStorageSettingsData, closeStorageSettings, loadServerDirectoryBrowser, openStorageSettings, renderGlobalDirectorySettings, renderServerDirectoryBrowserHost, renderStorageSettingsModal, syncStorageSettingsInputsToState } from './settings-directory-browser.js';
 import { applyThumbnailCacheDirectoryField, applyThumbnailSettingsSnapshot, cancelJxlLosslessTranscode, cancelThumbnailCacheSwitch, commitThumbnailSettingsChange, confirmThumbnailCacheSwitch, loadJxlTranscodeScan, persistThumbnailStorageSettings, startJxlLosslessTranscode, updateThumbnailCacheExclusionHint } from './settings-thumbnails.js';
 import { archiveProjectDirectoryTemplate, closeProjectDirectoryTemplateManagerSheet, openProjectDirectoryTemplateManagerSheet, renderProjectDirectoryTemplateManagerSheet, requestProjectDirectoryTemplatePendingAction, runProjectDirectoryTemplatePendingAction, saveProjectDirectoryTemplate, setProjectDirectoryTemplateDefault } from './settings-templates.js';
@@ -121,7 +122,8 @@ export { applyStorageSettingsData, closeStorageSettings, renderServerDirectoryBr
 export { loadDirectoryConcurrencySettings, renderIndexConcurrencySettings, saveIndexConcurrencySettings, selectIndexConcurrencyMode } from './settings-index-jobs-render.js';
 export { ensureAssetRackDirectoryIndex, renderAvatarSection, renderClassificationChips, resetAssetRackDirectoryIndex } from './settings-index-jobs.js';
 export { normalizeLocalCaptionSettings, renderLocalCaptionTools, saveDetailVideoBlobToPath, saveDetailViewerName, signalFlowAccentColor } from './settings-preferences.js';
-export { applyAllowedRootSettingsData, detailWritableStorageRoots, saveDetailImageEditorAs, saveDetailImageEditorVersion, saveDetailTextEdit, saveDetailTextVersionEdit, saveLocalLibrarySettings, saveRegistryCustomGroups, saveRegistryViewSettings } from './settings-roots-render.js';
+export { applyAllowedRootSettingsData, detailWritableStorageRoots, saveDetailImageEditorAs, saveDetailImageEditorVersion, saveDetailTextVersionEdit, saveLocalLibrarySettings, saveRegistryCustomGroups, saveRegistryViewSettings } from './settings-roots-render.js';
+export { saveDetailTextEdit } from './preview-document.js';
 export { addWorkspaceMapping, applyWorkspaceSnapshot, assetPathWithinAllowedRoot, confirmRootAliasSuggestion, consumeAllowedRootRestoreCancelled, describeResourceFolderPathRejection, ensureCreateLibraryPathAllowedRoot, isAbsoluteDirectoryPath, loadWorkspaceSnapshot, renderWorkspaceSettingsBody, selectWorkspaceTarget, storageNewExtraId, switchWorkspace, validateServerResourceDirectory, verifyWorkspaceMapping } from './settings-roots.js';
 export { clearAssetRackFolder, loadAssetRackDiskFolders, loadAssetRackRegisteredFolders, saveAssetRackExpandedFolders } from './settings-storage.js';
 export { syncProjectDirectoryTemplateDraft } from './settings-templates.js';

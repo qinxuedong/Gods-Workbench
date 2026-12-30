@@ -23,7 +23,6 @@ import { exportDetailMediaCanvas, saveDetailMediaCanvasImage } from './media-can
 import { canvasAssetsData, detailActiveImageItem, detailImageVersionAssetId, detailMediaCanvasAnnotationSnapshot, detailMediaCanvasAnnotations, detailMediaCanvasDrawings, detailMediaCanvasItems, detailMediaCanvasSelectedIds, detailMediaCanvasSelectionObjectId, detailViewerState, detailViewerType, escapeAttr, escapeHtml, setDetailMediaCanvasAnnotationSnapshot, setStatus } from '../asset-manager.js';
 import { detailCurrentImageVersion, detailImageVersionActions, detailImageVersionLabel, detailImageVersionPreviewUrl, detailImageVersionSwitchStatus } from './preview-image.js';
 import { showDetailPreview } from './preview-inspector-actions.js';
-import './media-canvas-events.js';
 import { renderDetailViewer } from './preview-inspector-render.js';
 import { positionDetailMediaVideoDock } from './preview-video.js';
 import { formatDate } from './formatters.js';
