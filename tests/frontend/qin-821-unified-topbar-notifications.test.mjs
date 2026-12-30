@@ -392,7 +392,10 @@ test('AC1/AC5/AC6 静态门禁：旧浮窗 DOM/CSS 与 9 处原生 alert 已清�
   assert.doesNotMatch(workflowHtml, /id="toastBanner"/);
   assert.doesNotMatch(assetsHtml, /class="asset-organize-toast"/);
 
-  const projectsCtrl = read('web/js/controllers/projects-controller.js');
+  const projectsCtrl = [
+    'web/js/modules/projects/shared.js',
+    'web/js/controllers/projects-controller.js',
+  ].map(read).join('\n');
   assert.match(projectsCtrl, /window\.GWTopbarStatus/);
   assert.match(projectsCtrl, /bus\.announce\(text, \{ phase: 'done', tone, durationMs: 3600 \}\)/);
   assert.match(projectsCtrl, /\bshowToast\s*[,}]/, '保留 projects-controller.js 的 showToast 导出');
@@ -781,7 +784,7 @@ test('AC3/B1/B4 真实运行：assets-controller showShellOrganizeToast（纯撤
 
 test('AC1/AC4/B3 真实运行：projects-controller / task-center / governance 顶栏桥接与 403/409/500 失败态 danger 播报', () => {
   // 1. projects-controller.js showToast 真实运行
-  const projSrc = read('web/js/controllers/projects-controller.js');
+  const projSrc = read('web/js/modules/projects/shared.js');
   const projToastSrc = extractFunctionSource(projSrc, 'showToast');
   const projCalls = [];
   const projWin = {

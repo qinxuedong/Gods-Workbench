@@ -403,7 +403,15 @@ test('QIN-784 静态契约：L0～S6 唯一舞台壳层完备，彻底清理假�
 
   // AC4: 全站用户入口不再指向 workshop.html
   const homeJs = readText('web/js/controllers/home-controller.js');
-  const projectsJs = readText('web/js/controllers/projects-controller.js');
+  const projectsJs = [
+    'web/js/modules/projects/shared.js',
+    'web/js/modules/projects/render.js',
+    'web/js/modules/projects/create-modal.js',
+    'web/js/modules/projects/actions.js',
+    'web/js/modules/projects/global-trash.js',
+    'web/js/modules/projects/archive-io.js',
+    'web/js/controllers/projects-controller.js',
+  ].map(readText).join('\n');
   const episodePipelineJs = readText('web/js/modules/episode-pipeline.js');
   assert.doesNotMatch(homeJs, /\/static\/pages\/workshop\.html|workshop\.html\?/, 'home-controller.js 不得保留 workshop.html 导航链接');
   assert.doesNotMatch(projectsJs, /\/static\/pages\/workshop\.html|workshop\.html\?/, 'projects-controller.js 不得保留 workshop.html 导航链接');

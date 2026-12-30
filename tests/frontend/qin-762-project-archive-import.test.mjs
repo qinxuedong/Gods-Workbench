@@ -8,7 +8,15 @@ const repoRoot = process.cwd();
 const htmlPath = path.join(repoRoot, 'web', 'pages', 'projects.html');
 const controllerPath = path.join(repoRoot, 'web', 'js', 'controllers', 'projects-controller.js');
 const html = fs.readFileSync(htmlPath, 'utf8');
-const controllerSource = fs.readFileSync(controllerPath, 'utf8');
+const controllerSource = [
+  'web/js/modules/projects/shared.js',
+  'web/js/modules/projects/render.js',
+  'web/js/modules/projects/create-modal.js',
+  'web/js/modules/projects/actions.js',
+  'web/js/modules/projects/global-trash.js',
+  'web/js/modules/projects/archive-io.js',
+  'web/js/controllers/projects-controller.js',
+].map(rel => fs.readFileSync(path.join(repoRoot, rel), 'utf8')).join('\n');
 
 function makeElement(id = '', tag = 'div') {
   const classes = new Set();

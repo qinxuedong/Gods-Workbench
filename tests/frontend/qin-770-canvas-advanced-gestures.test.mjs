@@ -579,6 +579,14 @@ function createDomHost(fetchImpl, stageRectOverride = null) {
     'web/js/modules/canvas-node-cards.js',
     'web/js/modules/canvas-node-menu.js',
     'web/js/modules/canvas-gestures.js',
+    'web/js/modules/canvas-workspace/shared.js',
+    'web/js/modules/canvas-workspace/catalog-load.js',
+    'web/js/modules/canvas-workspace/wiring.js',
+    'web/js/modules/canvas-workspace/port-order.js',
+    'web/js/modules/canvas-workspace/persistence-jobs.js',
+    'web/js/modules/canvas-workspace/render.js',
+    'web/js/modules/canvas-workspace/interactions.js',
+    'web/js/modules/canvas-workspace/integrations.js',
     'web/js/modules/canvas-workspace.js',
   ];
   for (const rel of scripts) {
