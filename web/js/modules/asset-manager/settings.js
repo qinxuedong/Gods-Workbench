@@ -230,7 +230,7 @@ import {
 import { GW_DEFERRED } from './state.js';
 
 function signalFlowAccentColor(){
-    const color = getComputedStyle(document.documentElement).getPropertyValue('--sf-cyan').trim();
+    const color = getComputedStyle(document.documentElement).getPropertyValue('--gold-primary').trim();
     return /^#[0-9a-f]{6}$/i.test(color) ? color : SIGNAL_FLOW_ACCENT_FALLBACK;
 }
 function writeLocalCaptionSettings(){

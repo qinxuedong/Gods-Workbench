@@ -154,9 +154,9 @@
         max-width: min(320px, calc(100vw - 24px));
         padding: 6px;
         border-radius: 10px;
-        border: 1px solid var(--sf-border-gold, rgb(212 181 108 / 0.42));
-        background: var(--gw-surface-overlay, var(--sf-surface-elevated, rgb(22 25 32 / 0.96)));
-        color: var(--text-main, var(--sf-text-primary, rgb(238 240 244)));
+        border: 1px solid var(--gw-border-gold, rgb(212 181 108 / 0.42));
+        background: var(--gw-surface-overlay, var(--gw-surface-raised, rgb(22 25 32 / 0.96)));
+        color: var(--text-main, var(--gw-text, rgb(238 240 244)));
         box-shadow: 0 12px 28px rgb(0 0 0 / 0.34);
         backdrop-filter: blur(10px);
         font-family: var(--font-sans, "Source Han Sans CN", sans-serif);

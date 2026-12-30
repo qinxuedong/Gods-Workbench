@@ -45,7 +45,7 @@
 
 ## 3. 设计 Token 映射契约
 
-所有样式必须完全消费 `web/css/base/hardware-tokens.css` 与 `web/css/base/theme.css` 定义的 CSS 自定义属性，严禁在组件样式或调用方出现未授权的硬编码 hex 颜色。
+所有样式必须完全消费 `web/css/base/hardware-tokens.css` 定义的 CSS 自定义属性，严禁在组件样式或调用方出现未授权的硬编码 hex 颜色。
 
 | 视觉属性 | 深色主题 (Dark / Default) | 浅色主题 (Light) | 规范 Token |
 |---|---|---|---|

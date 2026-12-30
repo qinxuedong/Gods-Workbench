@@ -10,24 +10,12 @@ html:has(> body.gw-page--asset-manager) {
   --line:var(--gw-border); --line-2:var(--gold-glow); --line-gold:var(--gold-glow); --line-gold-bright:var(--gold-glow);
   --strong:var(--gold-primary); --strong-text:var(--gw-engraved-text); --danger:var(--gw-error); --ok:var(--gw-success);
   --shadow:rgb(0 0 0 / .24); --gold-bright:var(--gold-flare);
-  --sf-bg:var(--page); --sf-sidebar:var(--panel); --sf-content:var(--panel); --sf-surface:var(--card); --sf-raised:var(--soft);
-  --sf-text:var(--text); --sf-muted:var(--muted); --sf-faint:var(--faint); --sf-line:var(--line); --sf-line-strong:var(--line-2);
-  --sf-cyan:var(--gold-primary); --sf-cyan-hover:var(--gold-flare); --sf-cyan-soft:var(--gold-dim); --sf-cyan-soft-subtle:var(--gold-dim); --sf-focus:var(--gold-primary);
-  --sf-mint:var(--gw-success); --sf-amber:var(--gw-warning); --sf-coral:var(--gw-error); --sf-on-accent:var(--gw-engraved-text);
-  --sf-radius-panel:8px; --sf-radius-control:6px; --sf-radius-tight:4px; --sf-ease:cubic-bezier(.3,0,0,1);
-  --sf-font-ui:var(--gw-font-body); --sf-font-mono:var(--gw-font-mono); --sf-fs-display:var(--gw-type-headline-md); --sf-fs-title:var(--gw-type-headline-sm); --sf-fs-heading:var(--gw-type-headline-sm); --sf-fs-body:var(--gw-type-body-md); --sf-fs-secondary:var(--gw-type-body-sm); --sf-fs-caption:var(--gw-type-body-sm); --sf-fs-micro:var(--gw-type-body-sm);
-  --sf-fw-regular:400; --sf-fw-medium:500; --sf-fw-semibold:700; --sf-fw-bold:700;
-
 }
-/* 明色偏好原已存在：全页及弹层共享同一组变量，避免只给资产网格换色。 */
+/* 明色偏好继承 hardware-tokens.css 唯一 --gw-* 亮色真源，此处仅保留页内额外回退。 */
 html[data-theme="light"]:has(> body.gw-page--asset-manager) {
   color-scheme:light;
-  --gw-surface-bg:#f1f2f4; --gw-surface-panel:#e8eaee; --gw-surface-card:#ffffff; --gw-surface-card-end:#e8eaee; --gw-control-bg:#ffffff;
-  --gw-text:#25282e; --gw-text-muted:#515d6f; --gw-border:#c3c9d2;
-  --gold-primary:#775617; --gold-flare:#eddab3; --gold-light:var(--gold-primary); --gold-glow:rgb(119 86 23 / .4);
-  --gw-error:#8c0000; --gw-success:#16753e;
-  --chassis-bg:var(--gw-surface-bg); --panel-dark:var(--gw-surface-panel);
-  --card-start:var(--gw-surface-card); --card-end:var(--gw-surface-card-end);
+  --gold-flare:#eddab3;
+  --gold-glow:rgb(119 86 23 / .4);
 }
 body.gw-page--asset-manager { background:var(--page); color:var(--text); background-image:none; }
 /* 详情与编辑器保留html直属portal，避免受body手动缩放影响。 */

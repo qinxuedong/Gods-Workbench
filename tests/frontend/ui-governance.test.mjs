@@ -134,7 +134,7 @@ test('键帽金属色与主题强调色分离，点火键与通电内胆刻字�
   const theme=read('web/css/pages/asset-hardware-theme.css');
   assert.match(tokens,/--gw-keycap-gold:\s*#dfc384/i);
   assert.match(tokens,/--gw-keycap-flare:\s*#fae2c8/i);
-  assert.match(theme,/--gold-primary:#775617/,'浅色主题语义强调色保持独立');
+  assert.match(tokens,/html\[data-theme="light"\][\s\S]*--gold-primary:\s*rgb\(117,\s*85,\s*28\)/,'浅色主题语义强调色保持独立');
   const engraved=tokens.match(/--gw-engraved-text:\s*(#[\da-f]{6})/i)?.[1];
   assert.ok(engraved,'键帽刻字色必须来自共享 token');
   for(const surface of ['#dfc384','#b89354','#fff3dc','#fae2c8'])
@@ -212,7 +212,7 @@ test('资产内嵌文档只加载硬件主题，所有弹层继承根级语义�
   assert.match(entry,/asset-hardware-theme\.css/);assert.doesNotMatch(entry,/base\/(?:theme|signal-flow)\.css/);
   assert.match(entry,/js\/core\/theme\.js/,'明暗与缩放偏好仍保留');
   const theme=read('web/css/pages/asset-hardware-theme.css');
-  assert.match(theme,/--sf-cyan:var\(--gold-primary\)/);assert.match(theme,/--panel-bg:var\(--gw-surface-panel\)/);assert.match(theme,/html\[data-theme="light"\]/);
+  assert.doesNotMatch(theme,/--sf-/);assert.match(theme,/--panel-bg:var\(--gw-surface-panel\)/);assert.match(theme,/html\[data-theme="light"\]/);
   const review=read('web/js/modules/asset-review.js');assert.match(review,/aria-label="关闭登录"/);assert.match(review,/hw-btn hw-btn-gold review-primary/);
 });
 
@@ -276,8 +276,8 @@ test('首批复核修补覆盖顶栏微球、禁用材质、资产主题与审�
   assert.match(vault,/html\[data-theme="light"\]/);
   assert.match(vault,/assetManagerRoot:not\(\.asset-manager-root-registry\)/);
   assert.match(vault,/project-directory-template-sheet/);
-  const lightTheme=theme.match(/html\[data-theme="light"\]:has\(> body\.gw-page--asset-manager\)\s*\{([^}]+)\}/)?.[1]||'';
-  assert.match(lightTheme,/--gold-light:var\(--gold-primary\)/,'浅色主题的金色文字需维持可读对比');
+  const lightTokens=read('web/css/base/hardware-tokens.css').match(/html\[data-theme="light"\],\s*\r?\nhtml\[data-theme="light"\] body\s*\{([\s\S]*?)\}/)?.[1]||'';
+  assert.match(lightTokens,/--gold-light:\s*var\(--gold-primary\)/,'浅色主题的金色文字需维持可读对比');
 
   const review=read('web/js/modules/asset-review.js');
   const closeButtons=[...review.matchAll(/<button\b[^>]*data-review-close[^>]*>/g)].map(m=>m[0]);

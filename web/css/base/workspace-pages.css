@@ -727,7 +727,7 @@ body:has(.observability-content) { background: var(--paper); }
 .asset-volume-columns span:last-child { text-align: right; }
 .asset-volume-list { display: grid; gap: 1px; margin: 0; padding: 0; background: var(--line-soft); }
 .asset-volume-list > .asset-volume-row { min-width: 0; background: var(--paper-2); }
-.asset-volume-row { --asset-type-color: var(--sf-cyan); width: 100%; min-width: 0; min-height: 44px; display: grid; grid-template-columns: minmax(150px,.56fr) minmax(160px,1fr) minmax(150px,.38fr); align-items: center; gap: 12px; border: 0; background: var(--paper-2); color: var(--ink); padding: 9px 10px; text-align: left; }
+.asset-volume-row { --asset-type-color: var(--gw-accent); width: 100%; min-width: 0; min-height: 44px; display: grid; grid-template-columns: minmax(150px,.56fr) minmax(160px,1fr) minmax(150px,.38fr); align-items: center; gap: 12px; border: 0; background: var(--paper-2); color: var(--ink); padding: 9px 10px; text-align: left; }
 .asset-volume-head { min-width: 0; display: flex; align-items: center; gap: 7px; }
 .asset-type-swatch { width: 8px; height: 8px; flex: 0 0 auto; background: var(--asset-type-color); }
 .asset-volume-fill { background: var(--asset-type-color); }
@@ -748,7 +748,7 @@ body:has(.observability-content) { background: var(--paper); }
 .asset-volume-meta { min-width: 0; display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
 .asset-volume-meta span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--gw-type-label-md); }
 .asset-volume-meta strong { flex: 0 0 auto; color: var(--ink); font: 750 var(--gw-type-label-md)/1 var(--gw-font-mono); white-space: nowrap; }
-.asset-volume-value { min-width: 4.5ch; padding: 4px 6px; border: 1px solid var(--asset-type-color); border-radius: var(--sf-radius-tight); color: var(--asset-type-color) !important; text-align: center; }
+.asset-volume-value { min-width: 4.5ch; padding: 4px 6px; border: 1px solid var(--asset-type-color); border-radius: var(--gw-radius-tight); color: var(--asset-type-color) !important; text-align: center; }
 .load-more-row { min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 12px; border-top: 1px solid var(--ink); padding: 9px 12px; }
 .load-more-row .btn { display: inline-flex; align-items: center; gap: 6px; }
 .load-more-row svg { width: 14px; height: 14px; }

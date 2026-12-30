@@ -10,7 +10,7 @@ const settingsHtml = read('web/pages/settings.html');
 const indexHtml = read('web/pages/index.html');
 const settingsJsSource = read('web/js/controllers/settings.js');
 const homeControllerJsSource = read('web/js/controllers/home-controller.js');
-const themeCss = read('web/css/base/theme.css');
+const themeCss = read('web/css/base/hardware-tokens.css');
 const workspacePagesCss = read('web/css/base/workspace-pages.css');
 const hardwareButtonsCss = read('web/css/base/hardware-buttons.css');
 
@@ -572,10 +572,10 @@ test('AC11 & AC12: 彻底删除自建「减少动态效果」产品控件与逻�
 });
 
 test('AC13: 四宽（724/900/1440/1920）双主题对比度与开关视觉反差计算实测', () => {
-  // 验证 theme.css 规则
-  assert.match(themeCss, /html\[data-theme="light"\]/, 'theme.css 必须提供 light 模式选择器');
-  assert.match(themeCss, /color-scheme:\s*light/, 'theme.css 在 light 模式声明 color-scheme: light');
-  assert.match(themeCss, /background:\s*rgb\(241,\s*242,\s*245\)/i, 'theme.css 在 light 模式提供浅灰背景');
+  // 验证唯一亮色真源 hardware-tokens.css 规则（原 theme.css 已物理退役）
+  assert.match(themeCss, /html\[data-theme="light"\]/, 'hardware-tokens.css 必须提供 light 模式选择器');
+  assert.match(themeCss, /color-scheme:\s*light/, 'hardware-tokens.css 在 light 模式声明 color-scheme: light');
+  assert.match(themeCss, /--gw-surface-bg:\s*rgb\(234,\s*232,\s*226\)/i, 'hardware-tokens.css 在 light 模式提供暖灰铝基底背景');
 
   // 计算对比度辅助函数（遵循 WCAG 2.1 相对亮度与对比度公式）
   function srgbLuminance(r, g, b) {

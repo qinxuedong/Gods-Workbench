@@ -268,16 +268,10 @@ test('QIN-645：文档标记只出现在五个目标页，范围外页面不得�
   );
 });
 
-test('QIN-645：canvas-list 不再引用已删除的 canvasLegacySignal', () => {
+test('QIN-645：canvas-list 不再引用已删除的 canvasLegacySignal 与 theme.css', () => {
   const html = read('web/embeds/canvas-list.html');
   assert.doesNotMatch(html, /canvasLegacySignal/, '悬空引用会在 overview 布局下抛空指针');
-  // 同段的 legacy theme 链接属本票范围外，须保留并带存在性判空。
-  assert.match(html, /id="canvasLegacyTheme"/, 'theme.css 链接应保持不变');
-  assert.match(
-    html,
-    /var legacyTheme = document\.getElementById\('canvasLegacyTheme'\);\s*if \(legacyTheme\) legacyTheme\.disabled = true;/,
-    'legacy theme 关闭逻辑需判空',
-  );
+  assert.doesNotMatch(html, /id="canvasLegacyTheme"|base\/theme\.css/, 'theme.css 与旧禁用脚本已退役');
 });
 
 test('QIN-645：公共层每条选择器都被 .gw-legacy-signal 门控', () => {
@@ -408,27 +402,28 @@ test('QIN-645：组件圆角层的 html 前缀不得被去掉或叠加', () => {
     /^html body\.gw-signal:where\(\.gw-legacy-signal\):not\(\.gw-page--home\):not\(:where\(\.gw-shell\)\) /,
     '6px 圆角层的前缀形态被改动：它会重新输给后加载的 8px 面板圆角',
   );
-  assert.match(rule, /border-radius: var\(--sf-radius-control\) !important/, '6px 取值丢失');
+  assert.match(rule, /border-radius: var\(--gw-radius-control\) !important/, '6px 取值丢失');
 });
 
 test('QIN-645：公共层承接暗色与明色两套语义变量', () => {
   const block = layerSource();
-  // 暗色实值块：非首页路由在暗色下的真实取值。
+  // 暗色块：非首页路由继承唯一 --gw-* 暗色语义真源。
   assert.match(
     block,
-    /body\.gw-signal[^{]*:not\(\.gw-page--home\):not\(\[data-theme="light"\]\):not\(\.theme-light\)[^{]*\{[^}]*--sf-content:\s*#111b23\s*!important/s,
+    /body\.gw-signal[^{]*:not\(\.gw-page--home\):not\(\[data-theme="light"\]\):not\(\.theme-light\)[^{]*\{[^}]*background:\s*var\(--gw-surface-bg\)\s*!important/s,
     '缺少暗色语义变量实值块',
   );
-  assert.match(block, /--sf-faint:\s*#71808a\s*!important/, '缺少暗色 faint 取值');
+  assert.match(block, /color:\s*var\(--gw-text\)\s*!important/, '缺少暗色前景取值');
   // 明色块：整套变量切浅色，且带 color-scheme。
   assert.match(block, /html body\.gw-signal[^{]*\[data-theme="light"\]/, '缺少明色变量块');
-  assert.match(block, /--sf-bg:\s*#f1f0ec\s*!important/, '缺少明色背景取值');
+  assert.match(block, /--page:\s*var\(--gw-surface-bg\)\s*!important/, '缺少明色背景映射');
   assert.match(block, /color-scheme:\s*light\s*!important/, '明色缺少 color-scheme');
 });
 
 test('QIN-645：公共层承接控件基础层', () => {
   const block = layerSource();
-  assert.match(block, /--sf-radius-control:\s*6px/, '缺少控件圆角令牌');
+  const tokens = read('web/css/base/hardware-tokens.css');
+  assert.match(tokens, /--gw-radius-control:\s*6px/, '缺少控件圆角令牌');
   assert.match(
     block,
     /:is\(select, textarea, input:not\(\[type="color"\]\)[^{]*\{[^}]*min-height:\s*40px/s,
@@ -436,5 +431,5 @@ test('QIN-645：公共层承接控件基础层', () => {
   );
   assert.match(block, /min-height:\s*36px/, '缺少非硬件按钮控件最小高度');
   assert.match(block, /:focus-visible/, '缺少焦点可见样式');
-  assert.match(block, /--sf-font-mono/, '缺少等宽字体令牌');
+  assert.match(block, /--gw-font-mono/, '缺少等宽字体令牌');
 });
