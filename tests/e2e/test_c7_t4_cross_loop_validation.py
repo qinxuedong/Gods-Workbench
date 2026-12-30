@@ -76,7 +76,7 @@ def _child_env(*, evidence: Path, text: bool) -> dict[str, str]:
 
 
 def _run_child(node: str, *, env: Mapping[str, str]) -> str:
-    completed = subprocess.run(
+    completed = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-m", "pytest", node, "-q", "-rs"],
         cwd=REPO_ROOT,
         env=dict(env),

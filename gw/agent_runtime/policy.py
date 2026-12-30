@@ -45,7 +45,7 @@ STAGE_INDEX = {stage.value: index for index, stage in enumerate(STAGE_ORDER)}
 
 
 class ReviewGate(StrEnum):
-    pass_ = "pass"
+    pass_ = "pass"  # noqa: S105  # 审阅门禁枚举值，非凭据或密码
     revise = "revise"
     block = "block"
 

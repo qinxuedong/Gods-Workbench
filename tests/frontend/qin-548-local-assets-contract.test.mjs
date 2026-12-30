@@ -1,10 +1,9 @@
 /** QIN-548：上传、目录树与文件夹改名的前后端调用契约。 */
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const MANAGER = readAssetManagerAggregate();
+const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/upload.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function functionSource(name){
     let start = MANAGER.indexOf(`function ${name}(`);

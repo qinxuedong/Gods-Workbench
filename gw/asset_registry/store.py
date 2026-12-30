@@ -40,9 +40,10 @@ import json
 import os
 import sqlite3
 import threading
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Any
 
 from gw.core import storage
 
@@ -84,7 +85,7 @@ def db_path_for_registry(registry_path: Path) -> Path:
     return Path(registry_path).parent / REGISTRY_DB_FILENAME
 
 
-def file_signature(path: Path) -> Tuple[str, int, int, int]:
+def file_signature(path: Path) -> tuple[str, int, int, int]:
     """与 ``repository._registry_snapshot_signature`` 同口径；只经 ``os.stat``。"""
     try:
         info = os.stat(path)
@@ -98,15 +99,15 @@ def file_signature(path: Path) -> Tuple[str, int, int, int]:
     )
 
 
-def _signature_is_absent(signature: Tuple[str, int, int, int]) -> bool:
+def _signature_is_absent(signature: tuple[str, int, int, int]) -> bool:
     return not signature[0] and not signature[1] and not signature[2]
 
 
-def _signature_to_meta(signature: Tuple[str, int, int, int]) -> List[Any]:
+def _signature_to_meta(signature: tuple[str, int, int, int]) -> list[Any]:
     return [signature[0], int(signature[1]), int(signature[2]), int(signature[3])]
 
 
-def _signature_from_meta(value: Any) -> Optional[Tuple[str, int, int, int]]:
+def _signature_from_meta(value: Any) -> tuple[str, int, int, int] | None:
     if not isinstance(value, (list, tuple)) or len(value) != 4:
         return None
     try:
@@ -115,7 +116,7 @@ def _signature_from_meta(value: Any) -> Optional[Tuple[str, int, int, int]]:
         return None
 
 
-def _asset_identity_columns(record: Any) -> Tuple[Optional[str], Optional[str]]:
+def _asset_identity_columns(record: Any) -> tuple[str | None, str | None]:
     """资产行的身份索引列：root_id 与 canonical_relpath（缺失时由 display_path 推导）。"""
     if not isinstance(record, dict):
         return None, None
@@ -151,7 +152,7 @@ def _connect(db_path: Path, *, check_same_thread: bool = True) -> sqlite3.Connec
         isolation_level=None,
         check_same_thread=check_same_thread,
     )
-    conn.execute("PRAGMA busy_timeout=%d" % int(_BUSY_TIMEOUT_SECONDS * 1000))
+    conn.execute(f"PRAGMA busy_timeout={int(_BUSY_TIMEOUT_SECONDS * 1000)}")
     conn.execute("PRAGMA synchronous=NORMAL")
     return conn
 
@@ -171,7 +172,7 @@ def _connect_reader(db_path: Path) -> sqlite3.Connection:
         conn = sqlite3.connect(
             uri, uri=True, timeout=_BUSY_TIMEOUT_SECONDS, isolation_level=None
         )
-    conn.execute("PRAGMA busy_timeout=%d" % int(_BUSY_TIMEOUT_SECONDS * 1000))
+    conn.execute(f"PRAGMA busy_timeout={int(_BUSY_TIMEOUT_SECONDS * 1000)}")
     conn.execute("PRAGMA query_only=ON")
     return conn
 
@@ -207,13 +208,11 @@ def commit_registry_transaction(conn: sqlite3.Connection) -> None:
     conn.execute("COMMIT")
 
 
-def _rollback_quietly(conn: Optional[sqlite3.Connection]) -> None:
+def _rollback_quietly(conn: sqlite3.Connection | None) -> None:
     if conn is None:
         return
-    try:
+    with contextlib.suppress(sqlite3.Error):
         conn.execute("ROLLBACK")
-    except sqlite3.Error:
-        pass
 
 
 def _remove_inactive_db_files(db_path: Path) -> None:
@@ -232,7 +231,7 @@ def _remove_inactive_db_files(db_path: Path) -> None:
             continue
 
 
-def _read_conn_meta(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
+def _read_conn_meta(conn: sqlite3.Connection) -> dict[str, Any] | None:
     try:
         rows = conn.execute("SELECT key, value FROM registry_meta").fetchall()
     except sqlite3.ProgrammingError:
@@ -240,7 +239,7 @@ def _read_conn_meta(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
         raise
     except sqlite3.Error:
         return None
-    result: Dict[str, Any] = {}
+    result: dict[str, Any] = {}
     for key, value in rows:
         try:
             result[str(key)] = json.loads(value)
@@ -251,8 +250,8 @@ def _read_conn_meta(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
 
 _WRITER_CACHE_LOCK = threading.Lock()
 # QIN-730：缓存写连接记录创建线程归属 (owner_thread_id, conn)，禁止跨线程复用。
-_WRITER_CACHE: Dict[str, Tuple[int, sqlite3.Connection]] = {}
-_WRITER_CACHE_ORDER: List[str] = []
+_WRITER_CACHE: dict[str, tuple[int, sqlite3.Connection]] = {}
+_WRITER_CACHE_ORDER: list[str] = []
 _MAX_CACHED_WRITERS = 8
 
 
@@ -260,15 +259,13 @@ def _writer_cache_key(db_path: Path) -> str:
     return os.path.normcase(os.path.abspath(str(db_path)))
 
 
-def _take_cached_writer(db_path: Path) -> Optional[sqlite3.Connection]:
+def _take_cached_writer(db_path: Path) -> sqlite3.Connection | None:
     key = _writer_cache_key(db_path)
     with _WRITER_CACHE_LOCK:
         entry = _WRITER_CACHE.pop(key, None)
         if entry is not None:
-            try:
+            with contextlib.suppress(ValueError):
                 _WRITER_CACHE_ORDER.remove(key)
-            except ValueError:
-                pass
     if entry is None:
         return None
     owner_tid, conn = entry
@@ -291,14 +288,12 @@ def evict_cached_writer(db_path: Path) -> None:
 def _store_cached_writer(db_path: Path, conn: sqlite3.Connection) -> None:
     key = _writer_cache_key(db_path)
     entry = (threading.get_ident(), conn)
-    evicted: List[sqlite3.Connection] = []
+    evicted: list[sqlite3.Connection] = []
     with _WRITER_CACHE_LOCK:
         if key in _WRITER_CACHE:
             evicted.append(_WRITER_CACHE.pop(key)[1])
-            try:
+            with contextlib.suppress(ValueError):
                 _WRITER_CACHE_ORDER.remove(key)
-            except ValueError:
-                pass
         _WRITER_CACHE[key] = entry
         _WRITER_CACHE_ORDER.append(key)
         while len(_WRITER_CACHE_ORDER) > _MAX_CACHED_WRITERS:
@@ -310,13 +305,11 @@ def _store_cached_writer(db_path: Path, conn: sqlite3.Connection) -> None:
         _discard_writer(old_conn)
 
 
-def _discard_writer(conn: Optional[sqlite3.Connection]) -> None:
+def _discard_writer(conn: sqlite3.Connection | None) -> None:
     if conn is None:
         return
-    try:
+    with contextlib.suppress(sqlite3.Error):
         conn.close()
-    except sqlite3.Error:
-        pass
 
 
 def close_cached_writers() -> None:
@@ -329,12 +322,12 @@ def close_cached_writers() -> None:
         _discard_writer(conn)
 
 
-def _read_meta_rows(db_path: Path) -> Optional[Dict[str, Any]]:
+def _read_meta_rows(db_path: Path) -> dict[str, Any] | None:
     try:
         os.stat(db_path)
     except OSError:
         return None
-    conn: Optional[sqlite3.Connection] = None
+    conn: sqlite3.Connection | None = None
     try:
         conn = _connect_reader(db_path)
         rows = conn.execute("SELECT key, value FROM registry_meta").fetchall()
@@ -343,7 +336,7 @@ def _read_meta_rows(db_path: Path) -> Optional[Dict[str, Any]]:
     finally:
         if conn is not None:
             conn.close()
-    result: Dict[str, Any] = {}
+    result: dict[str, Any] = {}
     for key, value in rows:
         try:
             result[str(key)] = json.loads(value)
@@ -352,7 +345,7 @@ def _read_meta_rows(db_path: Path) -> Optional[Dict[str, Any]]:
     return result
 
 
-def _meta_is_active(meta: Optional[Dict[str, Any]]) -> bool:
+def _meta_is_active(meta: dict[str, Any] | None) -> bool:
     return bool(meta) and meta.get("schema_version") == SCHEMA_VERSION and isinstance(
         meta.get("change_seq"), int
     )
@@ -363,7 +356,7 @@ def db_is_active(db_path: Path) -> bool:
     return _meta_is_active(_read_meta_rows(db_path))
 
 
-def read_change_seq(db_path: Path) -> Optional[int]:
+def read_change_seq(db_path: Path) -> int | None:
     meta = _read_meta_rows(db_path)
     if not meta or meta.get("schema_version") != SCHEMA_VERSION:
         return None
@@ -371,7 +364,7 @@ def read_change_seq(db_path: Path) -> Optional[int]:
     return seq if isinstance(seq, int) else None
 
 
-def read_roots_revision(db_path: Path) -> Optional[int]:
+def read_roots_revision(db_path: Path) -> int | None:
     """QIN-775：读取根配置版本；库未激活返回 None（回退旧 JSON 语义）。
 
     库已激活但从未写过根配置时返回 ``0``——此时根配置确实没变，缓存键稳定
@@ -385,8 +378,8 @@ def read_roots_revision(db_path: Path) -> Optional[int]:
 
 
 def read_roots_sections(
-    db_path: Path, names: Optional[Iterable[str]] = None
-) -> Dict[str, Any]:
+    db_path: Path, names: Iterable[str] | None = None
+) -> dict[str, Any]:
     """QIN-775：轻量只读根相关 section，不加载、不冻结任何资产行。"""
     return read_sections(db_path, ROOT_SECTIONS if names is None else names)
 
@@ -476,7 +469,7 @@ class RegistryTransaction:
         if bump_roots and str(name) in ROOT_SECTIONS:
             self.bump_roots_revision()
 
-    def iter_section_payloads(self) -> List[Tuple[str, str]]:
+    def iter_section_payloads(self) -> list[tuple[str, str]]:
         return [
             (str(name), payload)
             for name, payload in self._conn.execute(
@@ -485,7 +478,7 @@ class RegistryTransaction:
         ]
 
     # assets --------------------------------------------------------------
-    def get_asset(self, asset_id: str) -> Optional[Dict[str, Any]]:
+    def get_asset(self, asset_id: str) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT payload FROM registry_assets WHERE asset_id=?",
             (str(asset_id),),
@@ -495,8 +488,8 @@ class RegistryTransaction:
         return _loads(row[0])
 
     def find_asset_by_identity(
-        self, root_id: Optional[str], canonical_relpath: Optional[str]
-    ) -> Optional[Tuple[str, Dict[str, Any]]]:
+        self, root_id: str | None, canonical_relpath: str | None
+    ) -> tuple[str, dict[str, Any]] | None:
         """按 (root_id, canonical_relpath) 定位既有资产；同身份多行时取插入序最后一条（与旧 dict 覆盖语义一致）。"""
         if not root_id or not canonical_relpath:
             return None
@@ -510,8 +503,8 @@ class RegistryTransaction:
         return str(row[0]), _loads(row[1])
 
     def find_assets_by_relpath(
-        self, canonical_relpath: Optional[str]
-    ) -> List[Tuple[str, Dict[str, Any]]]:
+        self, canonical_relpath: str | None
+    ) -> list[tuple[str, dict[str, Any]]]:
         if not canonical_relpath:
             return []
         rows = self._conn.execute(
@@ -522,8 +515,8 @@ class RegistryTransaction:
         return [(str(asset_id), _loads(payload)) for asset_id, payload in rows]
 
     def find_unidentified_asset_by_relpath(
-        self, canonical_relpath: Optional[str]
-    ) -> Optional[Tuple[str, Dict[str, Any]]]:
+        self, canonical_relpath: str | None
+    ) -> tuple[str, dict[str, Any]] | None:
         """查找缺少 root_id 的旧资产（同 relpath 多行时取插入序最后一条）。"""
         if not canonical_relpath:
             return None
@@ -557,7 +550,7 @@ class RegistryTransaction:
             "DELETE FROM registry_assets WHERE asset_id=?", (str(asset_id),)
         )
 
-    def iter_asset_payloads(self) -> List[Tuple[str, str]]:
+    def iter_asset_payloads(self) -> list[tuple[str, str]]:
         return [
             (str(asset_id), payload)
             for asset_id, payload in self._conn.execute(
@@ -571,7 +564,7 @@ class RegistryTransaction:
 
 
 def _write_full_payload_in_tx(
-    tx: RegistryTransaction, payload: Dict[str, Any], *, bump_roots: bool = True
+    tx: RegistryTransaction, payload: dict[str, Any], *, bump_roots: bool = True
 ) -> None:
     tx.clear_all()
     for name, value in payload.items():
@@ -592,11 +585,11 @@ def _write_full_payload_in_tx(
 # ---------------------------------------------------------------------------
 
 
-def read_full_with_seq(db_path: Path) -> Optional[Tuple[Dict[str, Any], int]]:
+def read_full_with_seq(db_path: Path) -> tuple[dict[str, Any], int] | None:
     """单个只读事务内同取 ``change_seq`` 与全量状态，保证签名与内容一致。"""
     if not db_is_active(db_path):
         return None
-    conn: Optional[sqlite3.Connection] = None
+    conn: sqlite3.Connection | None = None
     try:
         conn = _connect_reader(db_path)
         conn.execute("BEGIN")
@@ -609,12 +602,12 @@ def read_full_with_seq(db_path: Path) -> Optional[Tuple[Dict[str, Any], int]]:
                 _rollback_quietly(conn)
                 return None
             seq = int(json.loads(seq_raw))
-            sections: Dict[str, Any] = {}
+            sections: dict[str, Any] = {}
             for name, payload in conn.execute(
                 "SELECT name, payload FROM registry_sections"
             ):
                 sections[str(name)] = _loads(payload)
-            assets: Dict[str, Any] = {}
+            assets: dict[str, Any] = {}
             for asset_id, payload in conn.execute(
                 "SELECT asset_id, payload FROM registry_assets ORDER BY rowid"
             ):
@@ -632,23 +625,22 @@ def read_full_with_seq(db_path: Path) -> Optional[Tuple[Dict[str, Any], int]]:
     return sections, seq
 
 
-def load_full(db_path: Path) -> Optional[Dict[str, Any]]:
+def load_full(db_path: Path) -> dict[str, Any] | None:
     pair = read_full_with_seq(db_path)
     return pair[0] if pair is not None else None
 
 
-def read_sections(db_path: Path, names: Iterable[str]) -> Dict[str, Any]:
+def read_sections(db_path: Path, names: Iterable[str]) -> dict[str, Any]:
     """只读指定顶层 section；库不存在/未激活/读取失败返回空表。"""
     name_list = [str(name) for name in names]
     if not name_list:
         return {}
-    conn: Optional[sqlite3.Connection] = None
+    conn: sqlite3.Connection | None = None
     try:
         conn = _connect_reader(db_path)
         placeholders = ",".join("?" for _ in name_list)
         rows = conn.execute(
-            "SELECT name, payload FROM registry_sections WHERE name IN (%s)"  # noqa: S608 - 仅由参数化占位符拼接
-            % placeholders,
+            f"SELECT name, payload FROM registry_sections WHERE name IN ({placeholders})",  # noqa: S608  # 占位符仅由固定 '?' 拼接，实参均经参数绑定传入
             name_list,
         ).fetchall()
     except sqlite3.Error:
@@ -656,7 +648,7 @@ def read_sections(db_path: Path, names: Iterable[str]) -> Dict[str, Any]:
     finally:
         if conn is not None:
             conn.close()
-    result: Dict[str, Any] = {}
+    result: dict[str, Any] = {}
     for name, payload in rows:
         try:
             result[str(name)] = _loads(payload)
@@ -666,7 +658,7 @@ def read_sections(db_path: Path, names: Iterable[str]) -> Dict[str, Any]:
 
 
 def has_section(db_path: Path, name: str) -> bool:
-    conn: Optional[sqlite3.Connection] = None
+    conn: sqlite3.Connection | None = None
     try:
         conn = _connect_reader(db_path)
         row = conn.execute(
@@ -682,9 +674,9 @@ def has_section(db_path: Path, name: str) -> bool:
 
 def replace_full(
     db_path: Path,
-    payload: Dict[str, Any],
+    payload: dict[str, Any],
     *,
-    legacy_signature: Optional[Tuple[str, int, int, int]],
+    legacy_signature: tuple[str, int, int, int] | None,
 ) -> int:
     """单事务整库替换；返回新的 change_seq。
 
@@ -750,7 +742,7 @@ def sync_external_json_locked(
     strict: bool = False,
     legacy_state: Any = None,
     global_storage: bool = True,
-    _preloaded_meta: Optional[Dict[str, Any]] = None,
+    _preloaded_meta: dict[str, Any] | None = None,
 ) -> bool:
     """检测并导入外部新写入的 ``asset_registry.json``（调用方须持有注册表锁）。
 
@@ -844,7 +836,7 @@ class RegistryState:
             return self._default_factory()
         return value
 
-    def _read_legacy_for_migration(self) -> Dict[str, Any]:
+    def _read_legacy_for_migration(self) -> dict[str, Any]:
         """迁移读：JSON 损坏/格式非法一律 fail closed，绝不覆盖旧文件。"""
         if self._global_storage:
             value, ok = storage.load_with_status(self._namespace, None)
@@ -861,7 +853,7 @@ class RegistryState:
         return value
 
     def _sync_external_locked(
-        self, *, strict: bool, _preloaded_meta: Optional[Dict[str, Any]] = None
+        self, *, strict: bool, _preloaded_meta: dict[str, Any] | None = None
     ) -> bool:
         return sync_external_json_locked(
             self._json_path(),
@@ -928,7 +920,7 @@ class RegistryState:
             storage.guard_write()
             db_path = self._db_path()
             if not db_is_active(db_path):
-                def mutate(raw: Dict[str, Any]) -> Any:
+                def mutate(raw: dict[str, Any]) -> Any:
                     base = raw.get(name)
                     if base is None:
                         base = {}
@@ -958,7 +950,7 @@ class RegistryState:
             return result
 
     @contextmanager
-    def asset_batch_transaction(self) -> Iterator[Optional[RegistryTransaction]]:
+    def asset_batch_transaction(self) -> Iterator[RegistryTransaction | None]:
         """富化热路径写事务：不加载全库；SQLite 未激活时 yield None 供调用方回退。
 
         QIN-722：命中已激活 SQLite 后复用缓存的写连接，避免每个富化批次为
@@ -1057,10 +1049,10 @@ class RegistryState:
                 raise
         finally:
             reader.close()
-        raw: Dict[str, Any] = {}
+        raw: dict[str, Any] = {}
         for name, payload in section_payloads.items():
             raw[name] = _loads(payload)
-        assets: Dict[str, Any] = {}
+        assets: dict[str, Any] = {}
         for asset_id, payload in asset_payloads.items():
             assets[asset_id] = _loads(payload)
         raw["assets"] = assets
@@ -1088,13 +1080,13 @@ class RegistryState:
     @staticmethod
     def _persist_diff_in_tx(
         tx: RegistryTransaction,
-        raw: Dict[str, Any],
-        original_sections: Dict[str, str],
-        original_assets: Dict[str, str],
+        raw: dict[str, Any],
+        original_sections: dict[str, str],
+        original_assets: dict[str, str],
     ) -> bool:
         """只写与原始行/节不同的部分；返回是否有任何变更。"""
         changed = False
-        new_sections: Dict[str, str] = {}
+        new_sections: dict[str, str] = {}
         for name, value in raw.items():
             if name == "assets":
                 continue

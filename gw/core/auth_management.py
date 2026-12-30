@@ -872,9 +872,7 @@ class AuthManagementStore:
                     and approval.owner_subject == actor_subject
                     and approval.owner_domain == identity_domain
                 )
-                if self._is_governor(actor_role) or owns_approval:
-                    visible.append(approval)
-                elif (
+                if self._is_governor(actor_role) or owns_approval or (
                     actor
                     and approval.team_id
                     and approval.team_id in self.teams

@@ -48,7 +48,7 @@ def test_auth_boundary():
             u = real(p)
             payload = {} if m == "POST" else None
             r = c.request(m, u, json=payload) if payload is not None else c.request(m, u)
-            assert r.status_code == 401, "{} {}".format(m, u)
+            assert r.status_code == 401, f"{m} {u}"
             if m == "POST":
                 assert c.request(m, u, headers=R, json=payload).status_code == 403
 
@@ -57,7 +57,7 @@ def _create(c, project_id="proj-01"):
     res = c.post("/api/episode-pipelines", headers=A, json={
         "project_id": project_id, "title": "T", "seed": "s",
         "prompt_library_id": "episode",
-        "prompt_item_ids": {key: "p-{}".format(key) for key in STAGES},
+        "prompt_item_ids": {key: f"p-{key}" for key in STAGES},
     })
     assert res.status_code == 201
     return res.json()
@@ -80,7 +80,7 @@ def test_create_list_read_and_stage_order():
         assert any(item["pipeline_id"] == pid for item in listed["pipelines"])
         assert listed["data_gaps"] == []
 
-        detail = c.get("/api/episode-pipelines/{}".format(pid), headers=A).json()
+        detail = c.get(f"/api/episode-pipelines/{pid}", headers=A).json()
         assert detail["pipeline"]["pipeline_id"] == pid
         assert len(detail["pipeline"]["stages"]) == 4
 
@@ -91,29 +91,29 @@ def test_stage_state_machine_and_cas():
         pid = _create(c)["pipeline_id"]
 
         # 未启动直接完成 -> 409
-        assert c.post("/api/episode-pipelines/{}/stages/script/complete".format(pid),
+        assert c.post(f"/api/episode-pipelines/{pid}/stages/script/complete",
                       headers=A, json={"expected_version": 1}).status_code == 409
 
-        missing_start = c.post("/api/episode-pipelines/{}/stages/script/start".format(pid), headers=A, json={})
+        missing_start = c.post(f"/api/episode-pipelines/{pid}/stages/script/start", headers=A, json={})
         assert missing_start.status_code == 400
-        started = c.post("/api/episode-pipelines/{}/stages/script/start".format(pid), headers=A,
+        started = c.post(f"/api/episode-pipelines/{pid}/stages/script/start", headers=A,
                          json={"expected_version": 1})
         assert started.status_code == 200 and started.json()["stage"]["status"] == "running"
         version = started.json()["stage"]["version"]
 
         # 重复启动 -> 409
-        assert c.post("/api/episode-pipelines/{}/stages/script/start".format(pid),
+        assert c.post(f"/api/episode-pipelines/{pid}/stages/script/start",
                       headers=A, json={"expected_version": version}).status_code == 409
 
         # CAS 冲突 -> 409
-        conflict = c.post("/api/episode-pipelines/{}/stages/script/cancel".format(pid), headers=A,
+        conflict = c.post(f"/api/episode-pipelines/{pid}/stages/script/cancel", headers=A,
                           json={"expected_version": version + 5})
         assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "VERSION_CONFLICT"
 
-        missing_complete = c.post("/api/episode-pipelines/{}/stages/script/complete".format(pid), headers=A, json={})
+        missing_complete = c.post(f"/api/episode-pipelines/{pid}/stages/script/complete", headers=A, json={})
         assert missing_complete.status_code == 400
 
-        done = c.post("/api/episode-pipelines/{}/stages/script/complete".format(pid), headers=A, json={
+        done = c.post(f"/api/episode-pipelines/{pid}/stages/script/complete", headers=A, json={
             "status": "completed", "output_text": "剧本文本", "output_asset_ids": ["ast_0001"],
             "message": "完成", "expected_version": version,
         })
@@ -124,10 +124,10 @@ def test_stage_state_machine_and_cas():
         assert stage["result"]["output_asset_ids"] == ["ast_0001"]
 
         # 终态再操作 -> 409
-        assert c.post("/api/episode-pipelines/{}/stages/script/start".format(pid),
+        assert c.post(f"/api/episode-pipelines/{pid}/stages/script/start",
                       headers=A, json={"expected_version": stage["version"]}).status_code == 409
         # 写后读回
-        after = c.get("/api/episode-pipelines/{}".format(pid), headers=A).json()["pipeline"]
+        after = c.get(f"/api/episode-pipelines/{pid}", headers=A).json()["pipeline"]
         assert after["stages"][0]["status"] == "completed"
 
 
@@ -135,12 +135,12 @@ def test_cancel_stage_is_terminal_and_visible():
     """取消后状态可读回，且不能再次启动（终态 409）。"""
     with TestClient(create_app()) as c:
         pid = _create(c)["pipeline_id"]
-        cancelled = c.post("/api/episode-pipelines/{}/stages/assets/cancel".format(pid), headers=A,
+        cancelled = c.post(f"/api/episode-pipelines/{pid}/stages/assets/cancel", headers=A,
                            json={"message": "用户取消", "expected_version": 1})
         assert cancelled.status_code == 200 and cancelled.json()["stage"]["status"] == "cancelled"
-        after = c.get("/api/episode-pipelines/{}".format(pid), headers=A).json()["pipeline"]
+        after = c.get(f"/api/episode-pipelines/{pid}", headers=A).json()["pipeline"]
         assert [s for s in after["stages"] if s["stage"] == "assets"][0]["status"] == "cancelled"
-        assert c.post("/api/episode-pipelines/{}/stages/assets/start".format(pid),
+        assert c.post(f"/api/episode-pipelines/{pid}/stages/assets/start",
                       headers=A, json={"expected_version": 2}).status_code == 409
 
 
@@ -171,5 +171,5 @@ def test_not_found_semantics():
     with TestClient(create_app()) as c:
         assert c.get("/api/episode-pipelines/ep-9999", headers=A).status_code == 404
         pid = _create(c)["pipeline_id"]
-        assert c.post("/api/episode-pipelines/{}/stages/stg-9999/start".format(pid),
+        assert c.post(f"/api/episode-pipelines/{pid}/stages/stg-9999/start",
                       headers=A, json={}).status_code == 404

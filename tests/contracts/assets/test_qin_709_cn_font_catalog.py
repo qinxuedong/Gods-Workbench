@@ -10,7 +10,7 @@ import http.server
 import json
 import threading
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -29,7 +29,7 @@ LANGUAGES = [
 
 
 class _MockHandler(http.server.BaseHTTPRequestHandler):
-    paths: List[str] = []
+    paths: list[str] = []
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 约定
         path = self.path.split("?", 1)[0]
@@ -64,7 +64,7 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _direct_family(name: str, *language_ids: int) -> Dict[str, Any]:
+def _direct_family(name: str, *language_ids: int) -> dict[str, Any]:
     return {
         "family": name,
         "source": "cn-fonts",
@@ -103,7 +103,7 @@ def _direct_family(name: str, *language_ids: int) -> Dict[str, Any]:
     }
 
 
-def _guide_family(name: str, *language_ids: int) -> Dict[str, Any]:
+def _guide_family(name: str, *language_ids: int) -> dict[str, Any]:
     return {
         "family": name,
         "source": "cn-fonts",
@@ -176,7 +176,7 @@ def _write_index(directory: Path, base: str) -> Path:
     return sources_path
 
 
-def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base: str) -> Dict[str, Path]:
+def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base: str) -> dict[str, Path]:
     data = tmp_path / "data"
     data.mkdir()
     roots = tmp_path / "roots"

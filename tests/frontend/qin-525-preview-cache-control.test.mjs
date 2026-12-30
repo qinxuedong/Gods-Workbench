@@ -8,11 +8,10 @@
  * - 取消终态给出「已取消」提示并刷新缓存统计。
  */
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const MANAGER = readAssetManagerAggregate();
+const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/preview.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function functionSource(name){
     const start = MANAGER.indexOf(`function ${name}(`);

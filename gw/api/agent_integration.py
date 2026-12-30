@@ -19,6 +19,11 @@ from gw.agent_episode.gates import GateKind, GateState, GateStore
 from gw.agent_episode.runtime_bridge import EpisodeRuntimeBridge
 from gw.agent_episode.scoring import SCORING_RULE_VERSION, STAGE_WEIGHTS
 from gw.agent_runtime.adapters.artifacts import SQLiteArtifactRepository
+from gw.agent_runtime.adapters.global_scoped_tools import (
+    GlobalPlanStore,
+    GlobalScopedToolService,
+    register_default_global_tool_handlers,
+)
 from gw.agent_runtime.adapters.invocation import SafeInvocationDispatcher
 from gw.agent_runtime.adapters.pipeline_tools import (
     PipelineToolServices,
@@ -71,11 +76,6 @@ from gw.core.errors import CleanroomException, ForbiddenException, UnauthorizedE
 from gw.core.runtime_paths import RuntimePaths, resolve_runtime_paths
 from gw.core.storage import next_sequence
 from gw.projects_hub import service as projects_service_module
-from gw.agent_runtime.adapters.global_scoped_tools import (
-    GlobalPlanStore,
-    GlobalScopedToolService,
-    register_default_global_tool_handlers,
-)
 from gw.projects_hub.service import ProjectsService, owner_key_for_context
 from gw.settings import chat as chat_runtime
 from gw.settings.execution_config import (

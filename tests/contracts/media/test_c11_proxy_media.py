@@ -178,7 +178,7 @@ def test_proxy_video_uses_real_ffmpeg_when_available(
     if not ffmpeg:
         pytest.skip("ffmpeg 未安装")
     source = tmp_path / "media" / "source.mp4"
-    generated = subprocess.run(
+    generated = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffmpeg,
             "-y",

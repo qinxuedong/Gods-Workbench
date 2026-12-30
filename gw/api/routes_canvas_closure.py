@@ -62,8 +62,8 @@ from gw.canvas_closure.service import (
 from gw.canvas_closure.service import (
     default_shared_folder_service as shared_folders,
 )
-from gw.core.auth import require_authenticated, require_edit_access
 from gw.core.asset_visibility import asset_request_scope
+from gw.core.auth import require_authenticated, require_edit_access
 from gw.core.errors import CleanroomException
 from gw.projects_hub.service import owner_key_for_context
 

@@ -184,6 +184,6 @@ def test_ac3_round_trip_keeps_hash_identity(api_client):
 
 def test_ac4_hash_mode_vocabulary_matches_index_jobs():
     """AC4：导入侧词表与索引侧常量同值，防止两处漂移。"""
-    assert repo._IMPORT_HASH_MODES == frozenset(
+    assert frozenset(
         {jobs.HASH_MODE_FULL, jobs.HASH_MODE_SAMPLED}
-    )
+    ) == repo._IMPORT_HASH_MODES

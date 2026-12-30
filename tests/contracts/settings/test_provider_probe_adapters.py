@@ -3,7 +3,7 @@
 import json
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -46,10 +46,8 @@ def upstream(*, status=200, body=None, raw=None, pages=None, delay=0):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
-            try:
+            with suppress(BrokenPipeError, ConnectionResetError):
                 self.wfile.write(data)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -131,7 +129,7 @@ def test_native_gemini_rejects_unsafe_or_repeated_pagination(page_token):
         assert result.json()["detail"]["code"] == "PROVIDER_PROBE_FAILED"
         assert "synthetic-pagination-key" not in result.text
         assert "all" not in result.json()
-        assert len(hits) == (2 if page_token == "repeat" else 1)
+        assert len(hits) == (2 if page_token == "repeat" else 1)  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 @pytest.mark.parametrize("path", PATHS)

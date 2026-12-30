@@ -266,7 +266,7 @@ def _run_meta_step_script(
             "GITHUB_OUTPUT": str(out_file),
         }
     )
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script],
         cwd=_REPO_ROOT,
         env=env,
@@ -410,7 +410,7 @@ def test_release_workflow_smoke_container_check_invocation_and_behavior(tmp_path
     )
     assert "--read-only" in flags
     assert "--user" in flags and flags[flags.index("--user") + 1] == "10001:10001"
-    assert "--tmpfs" in flags and flags[flags.index("--tmpfs") + 1] == "/tmp"
+    assert "--tmpfs" in flags and flags[flags.index("--tmpfs") + 1] == "/tmp"  # noqa: S108  # 断言 Docker 只读容器 tmpfs 挂载参数
     assert container_cmd == ["python", "-"], (
         f"容器内必须以 `python -` 从 stdin 读取 heredoc 脚本：{container_cmd}"
     )
@@ -512,7 +512,7 @@ def test_release_workflow_smoke_sigterm_exit_code_gate(
             "smoke_root": smoke_root.as_posix(),
         }
     )
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [_find_bash(), "-s"],
         input=harness,
         cwd=_REPO_ROOT,
@@ -633,7 +633,7 @@ def test_release_workflow_summary_script_writes_manifest_and_step_summary(tmp_pa
             "GITHUB_STEP_SUMMARY": str(summary_file),
         }
     )
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script],
         cwd=tmp_path,
         env=env,

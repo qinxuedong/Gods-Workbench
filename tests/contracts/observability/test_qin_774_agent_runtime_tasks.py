@@ -113,9 +113,7 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             return False
         if project_id == "prj-owned":
             return owner_key == owner_key_expected
-        if project_id == "prj-private":
-            return False
-        return True
+        return project_id != "prj-private"
 
     monkeypatch.setattr(default_projects_service, "can_read_project", _can_read)
     monkeypatch.setattr(obs_service_mod.default_projects_service, "can_read_project", _can_read)
@@ -165,7 +163,8 @@ def test_agent_runtime_runs_projection_mapping_filter_and_acl(isolated_env):
     """AC1: 投影活跃与历史 agent_runtime 运行任务，状态映射、脱敏、source/project_id 过滤与 ACL 生效。"""
     client, data_root = isolated_env
     now = datetime.now(UTC)
-    iso = lambda delta_sec: (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
+    def iso(delta_sec: float) -> str:
+        return (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
 
     _seed_runtime_db(
         data_root,
@@ -394,7 +393,8 @@ def test_agent_runtime_window_sorting_acl_and_job_id_beyond_101_rows(isolated_en
     """P1-1 回归：先按 updated_at/created_at 排序并完成 ACL/条件过滤，再在已授权结果集截断。"""
     client, data_root = isolated_env
     now = datetime.now(UTC)
-    iso = lambda delta_sec: (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
+    def iso(delta_sec: float) -> str:
+        return (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
 
     rows: list[tuple[str, str, int, dict, dict]] = [
         # 最早插入（rowid 最小），但刚刚更新（updated_at 最新）
@@ -502,7 +502,8 @@ def test_agent_runtime_acl_fail_closed_on_owner_key_error_and_empty_project_id(
     """P2-1 回归：owner_key 解析失败必须 fail-closed 降级，缺失 project_id 的记录不得泄露。"""
     client, data_root = isolated_env
     now = datetime.now(UTC)
-    iso = lambda delta_sec: (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
+    def iso(delta_sec: float) -> str:
+        return (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
 
     _seed_runtime_db(
         data_root,
@@ -558,7 +559,8 @@ def test_agent_runtime_projects_pipeline_id_from_host_orchestrations(isolated_en
     """QA Blocker 1 回归：从 host_episode_orchestrations 投影最新 pipeline_id，支持精准跳转指定剧集。"""
     client, data_root = isolated_env
     now = datetime.now(UTC)
-    iso = lambda delta_sec: (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
+    def iso(delta_sec: float) -> str:
+        return (now - timedelta(seconds=delta_sec)).isoformat().replace("+00:00", "Z")
 
     db_path = _seed_runtime_db(
         data_root,

@@ -36,7 +36,7 @@ import json
 import sys
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 INDEX_DIR = ROOT / "gw" / "fonts" / "indexes"
@@ -126,7 +126,7 @@ def _face(
     weight: int,
     postscript: str,
     style: str = "normal",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     return {
         "path": path,
         "size": size,
@@ -145,17 +145,17 @@ def _direct_family(
     family: str,
     repo: str,
     ref: str,
-    license_file: Dict[str, Any],
+    license_file: dict[str, Any],
     designer: str,
     designer_zh: str,
     category: str,
-    languages: List[int],
-    scripts: List[str],
-    tags: List[str],
-    files: List[Dict[str, Any]],
+    languages: list[int],
+    scripts: list[str],
+    tags: list[str],
+    files: list[dict[str, Any]],
     sample_text: str,
     copyright_text: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     return {
         "family": family,
         "source": "cn-fonts",
@@ -192,15 +192,15 @@ def _guide_family(
     designer: str,
     designer_zh: str,
     category: str,
-    languages: List[int],
-    scripts: List[str],
-    tags: List[str],
+    languages: list[int],
+    scripts: list[str],
+    tags: list[str],
     official_url: str,
     note: str,
     sample_text: str,
     copyright_text: str,
-    archive: Dict[str, Any] | None = None,
-) -> Dict[str, Any]:
+    archive: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     payload = {
         "family": family,
         "source": "cn-fonts",
@@ -231,8 +231,8 @@ def _guide_family(
     return payload
 
 
-def build_families() -> List[Dict[str, Any]]:
-    families: List[Dict[str, Any]] = []
+def build_families() -> list[dict[str, Any]]:
+    families: list[dict[str, Any]] = []
 
     families.append(
         _direct_family(
@@ -603,7 +603,7 @@ def build_families() -> List[Dict[str, Any]]:
     return families
 
 
-def build_payload() -> Dict[str, Any]:
+def build_payload() -> dict[str, Any]:
     families = build_families()
     return {
         "schema": 1,
@@ -616,7 +616,7 @@ def build_payload() -> Dict[str, Any]:
     }
 
 
-def _dumps(payload: Dict[str, Any]) -> bytes:
+def _dumps(payload: dict[str, Any]) -> bytes:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
@@ -624,7 +624,7 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def write_index() -> Dict[str, Any]:
+def write_index() -> dict[str, Any]:
     payload = build_payload()
     raw = _dumps(payload) + b"\n"
     INDEX_PATH.write_bytes(raw)
@@ -647,7 +647,7 @@ def write_index() -> Dict[str, Any]:
     }
 
 
-def update_sources(entry: Dict[str, Any]) -> Dict[str, Any]:
+def update_sources(entry: dict[str, Any]) -> dict[str, Any]:
     payload = json.loads(SOURCES_PATH.read_text(encoding="utf-8"))
     payload["version"] = "1.3"
     indexes = [item for item in payload.get("indexes") or [] if item.get("source") != "cn-fonts"]
@@ -701,7 +701,7 @@ def verify_families() -> int:
     return failures
 
 
-def main(argv: List[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="构建 QIN-709 国内开源中文字体索引")
     parser.add_argument("--verify", action="store_true", help="用 GitHub API 复核发行物大小与摘要")
     args = parser.parse_args(argv)

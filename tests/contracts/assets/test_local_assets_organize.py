@@ -40,6 +40,7 @@ from gw.asset_library import repository as asset_lib_repo
 from gw.asset_registry import repository as asset_reg_repo
 from gw.core import storage
 
+
 def _v(client: TestClient) -> int:
     return client.get('/api/local-assets/organize/version', headers=AUTH).json()['version']
 
@@ -1647,8 +1648,10 @@ def test_error_messages_contain_no_internal_paths_or_exc(organize_env):
 
 def test_organize_sync_cleanroom_403_resilience(organize_env):
     """验证 organize_sync 监听器在遇到越界路径 CleanroomException(403) 时被安全捕获并记录日志。"""
-    from gw.asset_registry.organize_sync import AssetRegistryOrganizeListener
-    from gw.asset_registry.organize_sync import _matches_root
+    from gw.asset_registry.organize_sync import (
+        AssetRegistryOrganizeListener,
+        _matches_root,
+    )
 
     listener = AssetRegistryOrganizeListener()
 
@@ -1885,8 +1888,9 @@ def test_lifespan_initializes_organize_version_file(tmp_path, monkeypatch):
     assert not vfile.exists(), "测试前提：版本文件不应存在"
 
     # 通过 TestClient 触发 lifespan
-    from gw.api.app import create_app
     from starlette.testclient import TestClient
+
+    from gw.api.app import create_app
     with TestClient(create_app()):
         # lifespan yield 之前版本文件已被初始化
         assert vfile.exists(), "lifespan 应在启动时创建版本文件"

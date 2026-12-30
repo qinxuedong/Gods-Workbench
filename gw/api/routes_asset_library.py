@@ -39,18 +39,34 @@ from gw.asset_library.models import (
 )
 from gw.asset_library.route_helpers import (
     content_asset_id as _content_asset_id,
+)
+from gw.asset_library.route_helpers import (
     extract_string_ids as _ids,
+)
+from gw.asset_library.route_helpers import (
     optional_expected_versions as _expected_versions,
+)
+from gw.asset_library.route_helpers import (
     optional_positive_int as _optional_int,
+)
+from gw.asset_library.route_helpers import (
     read_json_body as _body,
+)
+from gw.asset_library.route_helpers import (
     required_payload_version as _required_payload_version,
+)
+from gw.asset_library.route_helpers import (
     required_query_param as _required,
+)
+from gw.asset_library.route_helpers import (
     required_query_version as _required_query_version,
 )
 from gw.asset_library.service import default_asset_library_service
 from gw.core.asset_visibility import asset_request_scope
 from gw.core.auth import (
     require_authenticated as _read,
+)
+from gw.core.auth import (
     require_edit_access as _write,
 )
 from gw.core.errors import CleanroomException

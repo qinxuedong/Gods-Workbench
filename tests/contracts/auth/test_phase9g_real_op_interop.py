@@ -597,7 +597,7 @@ def real_op(tmp_path):
         # 最后执行：只有应用线程、OP 进程和 reader 线程都确认回收后才恢复 GW_*。
         cleanup.callback(_finish_application_environment, cleanup_state)
         node_states = []
-        process = subprocess.Popen(
+        process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [
                 node_executable,
                 str(script),

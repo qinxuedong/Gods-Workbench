@@ -74,7 +74,7 @@ def _make_image(root: Path, name: str, color: tuple[int, int, int]) -> Path:
 
 def _make_video(root: Path, name: str, *, seconds: int = 3, color: str = "green") -> Path:
     target = root / name
-    subprocess.run(
+    subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             _require_ffmpeg(),
             "-v",

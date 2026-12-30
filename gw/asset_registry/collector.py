@@ -14,12 +14,10 @@
 
 """网络素材收集：对远程地址和来源执行失败关闭校验。"""
 
-from ipaddress import ip_address
 import hashlib
 import http.client
 import json
 import os
-from pathlib import Path
 import re
 import select
 import shutil
@@ -29,6 +27,8 @@ import ssl
 import subprocess
 import tempfile
 import threading
+from ipaddress import ip_address
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from gw.asset_registry import repository
@@ -141,7 +141,7 @@ def download_with_ytdlp(url: str, *, timeout: int = 120, max_bytes: int = 64 * 1
                 "--proxy", f"http://127.0.0.1:{proxy.server_address[1]}", "--downloader", "native",
                 "--max-filesize", str(max_bytes), "--print", "after_move:%(title)j", "--output", output, "--", url]
         try:
-            result = subprocess.run(args, capture_output=True, timeout=timeout, check=False)
+            result = subprocess.run(args, capture_output=True, timeout=timeout, check=False)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         except subprocess.TimeoutExpired as exc:
             raise CollectError("ytdlp_timeout", "素材下载超时") from exc
         except OSError as exc:
@@ -368,10 +368,10 @@ def store_content(data: bytes, name: str, source_url: str = "", title: str = "",
         duration = None
         detail_fields: dict = {}
         if kind == "video":
-            from gw.asset_registry.index_jobs import _video_index_data, video_detail_fields
-            video_metadata, duration = _video_index_data(path)
+            from gw.asset_registry import index_jobs
+            video_metadata, duration = index_jobs._video_index_data(path)
             metadata.update(video_metadata)
-            detail_fields = video_detail_fields(metadata)
+            detail_fields = index_jobs.video_detail_fields(metadata)
         elif kind == "image" and suffix == ".jxl":
             from gw.asset_registry.media_probe import probe_jxl_metadata
 

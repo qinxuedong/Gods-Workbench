@@ -55,7 +55,7 @@ def _write_json(path: Path, payload: object) -> None:
 
 def _git_sha() -> str:
     result = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
+        ["git", "rev-parse", "HEAD"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,

@@ -111,7 +111,7 @@ def probe_version(provider: str) -> dict[str, Any]:
         options: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "shell": False}
         if os.name == "nt":
             options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        process = subprocess.Popen(argv, **options)
+        process = subprocess.Popen(argv, **options)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         code, output, reason = run_limited_process(process, 20, max_bytes=8192)
     except OSError:
         return {"provider": provider, "state": "failed", "version": None}

@@ -35,12 +35,12 @@ from gw.core import storage
 from gw.core.errors import CleanroomException
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
 
-VIDEO_SUFFIXES = frozenset(".mp4 .mov .mkv .avi .webm .m4v .flv .wmv".split())
+VIDEO_SUFFIXES = frozenset([".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".flv", ".wmv"])
 IMAGE_PROBE_SUFFIXES = frozenset(
-    ".jpg .jpeg .png .gif .webp .bmp .tif .tiff .heic .heif .avif .jxl .psd .hdr .exr .ico".split()
+    [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif", ".jxl", ".psd", ".hdr", ".exr", ".ico"]
 )
 AUDIO_PROBE_SUFFIXES = frozenset(
-    ".mp3 .wav .flac .aac .ogg .m4a .aiff .aif .wma .opus".split()
+    [".mp3", ".wav", ".flac", ".aac", ".ogg", ".m4a", ".aiff", ".aif", ".wma", ".opus"]
 )
 IMAGE_HEADER_READ_BYTES = 64 * 1024
 _JPEG_MAX_MARKERS = 256
@@ -84,7 +84,7 @@ def _ffmpeg(name: str) -> str:
         repo._unavailable(
             "/api/asset-registry",
             "FFMPEG_NOT_AVAILABLE",
-            "未找到 %s，媒体处理能力不可用" % name,
+            f"未找到 {name}，媒体处理能力不可用",
         )
     return path
 
@@ -111,7 +111,7 @@ def _local_video(asset_id: str) -> Path:
 def _run(args: list[str]) -> subprocess.CompletedProcess:
     """执行媒体子进程；失败一律转 503，不泄漏原始命令输出到响应体。"""
     try:
-        return subprocess.run(
+        return subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             args, capture_output=True, timeout=FFMPEG_TIMEOUT, check=False
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -318,7 +318,7 @@ def _parse_jxl_header(data: bytes) -> dict[str, Any] | None:
                 color_space_code = reader.read_u32((0, 1, (2, 4), (18, 6)))
 
         profile_color_space = _JXL_COLOR_SPACES.get(
-            color_space_code, "UNKNOWN:%d" % color_space_code
+            color_space_code, f"UNKNOWN:{color_space_code}"
         )
         color_space = "XYB" if xyb_encoded else profile_color_space
         color_channels = 1 if profile_color_space == "GRAY" else 3
@@ -347,7 +347,7 @@ def _probe_jxl_ffprobe(path: Path) -> dict[str, Any] | None:
     if not ffprobe:
         return None
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [
                 ffprobe,
                 "-v",
@@ -641,7 +641,7 @@ def _probe_image_ffprobe(path: Path) -> tuple[dict[str, Any] | None, str | None]
     if not ffprobe:
         return None, "FFPROBE_NOT_AVAILABLE"
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [
                 ffprobe,
                 "-v",
@@ -692,7 +692,7 @@ def _probe_image_ffprobe(path: Path) -> tuple[dict[str, Any] | None, str | None]
 
 
 _PILLOW_NATIVE_IMAGE_SUFFIXES = frozenset(
-    ".jpg .jpeg .png .gif .webp .bmp .tif .tiff .ico".split()
+    [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".ico"]
 )
 
 
@@ -830,7 +830,7 @@ def _probe_audio_ffprobe(path: Path) -> tuple[dict[str, Any] | None, str | None]
     if not ffprobe:
         return None, "FFPROBE_NOT_AVAILABLE"
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [
                 ffprobe,
                 "-v",
@@ -954,7 +954,7 @@ def storyboard_relative(
         return root + "/" + asset_id
     # 版本桶：同一资产不同版本走独立目录，避免复用旧帧。
     digest = hashlib.sha256(str(version).encode("utf-8")).hexdigest()[:12]
-    return "%s/%s/v-%s" % (root, asset_id, digest)
+    return f"{root}/{asset_id}/v-{digest}"
 
 
 def storyboard_directory(
@@ -1009,7 +1009,7 @@ def _extract_frame(
         else _output_dir(asset_id)
     )
     directory.mkdir(parents=True, exist_ok=True)
-    out = directory / ("frame_%.3f.png" % float(at)).replace(".", "_", 1)
+    out = directory / (f"frame_{float(at):.3f}.png").replace(".", "_", 1)
     if storyboard_cache:
         if not is_storyboard_cache_name(out.name):
             raise CleanroomException(
@@ -1023,12 +1023,12 @@ def _extract_frame(
         ffmpeg,
         "-y",
         "-ss",
-        "%.3f" % float(at),
+        f"{float(at):.3f}",
         "-i",
         str(video),
     ]
     if scale_width:
-        command += ["-vf", "scale=%d:-2" % int(scale_width)]
+        command += ["-vf", f"scale={int(scale_width)}:-2"]
     command += ["-frames:v", "1", str(partial)]
     try:
         completed = _run(command)
@@ -1053,7 +1053,7 @@ def _extract_frame(
 
 def storyboard_frame_name(at: float) -> str:
     """分镜帧文件名：与 is_storyboard_cache_name 共享同一精确规则。"""
-    return ("frame_%.3f.png" % float(at)).replace(".", "_", 1)
+    return (f"frame_{float(at):.3f}.png").replace(".", "_", 1)
 
 
 def _reusable_frame(
@@ -1664,7 +1664,7 @@ def clip(
         )
     out_dir = _output_dir(asset_id)
     out = out_dir / (
-        "clip_%s_%s.mp4" % ("%.3f" % float(start), "%.3f" % float(end))
+        "clip_{}_{}.mp4".format(f"{float(start):.3f}", f"{float(end):.3f}")
     ).replace(".", "_", 1)
     partial = out.parent / (out.stem + ".part" + out.suffix)
 
@@ -1678,9 +1678,9 @@ def clip(
                     ffmpeg,
                     "-y",
                     "-ss",
-                    "%.3f" % float(start),
+                    f"{float(start):.3f}",
                     "-to",
-                    "%.3f" % float(end),
+                    f"{float(end):.3f}",
                     "-i",
                     str(video),
                     "-c",

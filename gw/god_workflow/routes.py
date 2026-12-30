@@ -3592,11 +3592,8 @@ async def open_in_comfy(
     if not comfy_url:
         # 未配置不是服务不可用（503），而是需要操作者先补配置的前置条件（409）。
         raise CleanroomException(
-            409,
-            "COMFY_HOST_NOT_CONFIGURED",
-            "请先在设置中配置本地 ComfyUI 服务地址",
-            {"settings_path": COMFY_SETTINGS_PATH},
-            {"settings_path"},
+            409, "COMFY_HOST_NOT_CONFIGURED", "请先在设置中配置本地 ComfyUI 服务地址",
+            {"settings_path": COMFY_SETTINGS_PATH}, {"settings_path"},
         )
     comfy_root = (
         settings.get("comfy_root_dir") or os.environ.get("GW_COMFYUI_ROOT_DIR") or ""
@@ -3656,35 +3653,37 @@ async def open_in_comfy(
         graph_hash = hashlib.sha256(graph_text.encode()).hexdigest()[:16]
         safe_filename = f"GW_{principal}_{workflow_id}_{graph_hash}.json"
 
-        if effective_root and Path(effective_root).exists():
-            base_p = Path(effective_root)
-            candidates = [
-                base_p / "ComfyUI" / "user" / "default" / "workflows",
-                base_p / "user" / "default" / "workflows",
-                base_p / "ComfyUI" / "my_workflows",
-                base_p / "my_workflows",
-            ]
-            wf_dir = next(
-                (p for p in candidates if p.exists()),
-                candidates[1] if not (base_p / "ComfyUI").exists() else candidates[0],
-            )
-            try:
-                target = (wf_dir / safe_filename).resolve()
-                if (
-                    not target.is_relative_to(base_p.resolve())
-                    or not base_p.is_absolute()
-                ):
-                    raise OSError("外部工作流路径越界")
-                target.parent.mkdir(parents=True, exist_ok=True)
+        if effective_root:
+            def _write_comfy_wf() -> tuple[str, str | None]:
+                base_p = Path(effective_root)
+                if not base_p.exists():
+                    return "", None
+                candidates = [
+                    base_p / "ComfyUI" / "user" / "default" / "workflows",
+                    base_p / "user" / "default" / "workflows",
+                    base_p / "ComfyUI" / "my_workflows",
+                    base_p / "my_workflows",
+                ]
+                wf_dir = next(
+                    (p for p in candidates if p.exists()),
+                    candidates[1] if not (base_p / "ComfyUI").exists() else candidates[0],
+                )
                 try:
-                    with target.open("x", encoding="utf-8") as stream:
-                        stream.write(graph_text)
-                except FileExistsError:
-                    if target.read_text(encoding="utf-8") != graph_text:
-                        raise OSError("同名宿主文件已被修改，禁止覆盖") from None
-                saved_path_str = str(target)
-            except OSError:
-                write_error = "COMFY_WORKFLOW_WRITE_FAILED"
+                    target = (wf_dir / safe_filename).resolve()
+                    if not target.is_relative_to(base_p.resolve()) or not base_p.is_absolute():
+                        raise OSError("外部工作流路径越界")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        with target.open("x", encoding="utf-8") as stream:
+                            stream.write(graph_text)
+                    except FileExistsError:
+                        if target.read_text(encoding="utf-8") != graph_text:
+                            raise OSError("同名宿主文件已被修改，禁止覆盖") from None
+                    return str(target), None
+                except OSError:
+                    return "", "COMFY_WORKFLOW_WRITE_FAILED"
+
+            saved_path_str, write_error = await asyncio.to_thread(_write_comfy_wf)
 
         global _PENDING_COMFY_COMMAND
         comfy_uuid = str(document.get("metadata", {}).get("comfy_uuid") or workflow_id)
@@ -4887,9 +4886,8 @@ async def browse_directory(
 
     # 降级尝试 PowerShell FolderBrowserDialog（原生 Windows 支持）
     if not selected and os.name == "nt":
-        try:
+        def _pick_folder_ps() -> str:
             import subprocess
-
             escaped_title = str(title).replace("'", "''")
             ps_script = (
                 "Add-Type -AssemblyName System.Windows.Forms; "
@@ -4899,19 +4897,15 @@ async def browse_directory(
             if initial_dir and os.path.exists(initial_dir):
                 escaped_init = str(initial_dir).replace("'", "''")
                 ps_script += f"$f.SelectedPath = '{escaped_init}'; "
-            ps_script += (
-                "if ($f.ShowDialog() -eq 'OK') { [Console]::Write($f.SelectedPath) }"
+            ps_script += "if ($f.ShowDialog() -eq 'OK') { [Console]::Write($f.SelectedPath) }"
+            res = subprocess.run(  # noqa: S603,S607  # 仅在 Windows 本地调用固定系统 powershell 目录选择器
+                ["powershell", "-Sta", "-Command", ps_script],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
             )
-            res = subprocess.run(
-                ["powershell", "-Sta", "-Command", ps_script],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-            )
-            if res.returncode == 0 and res.stdout.strip():
-                selected = res.stdout.strip()
+            return res.stdout.strip() if res.returncode == 0 and res.stdout.strip() else ""
+
+        try:
+            selected = await asyncio.to_thread(_pick_folder_ps)
         except Exception as exc:
             logger.debug("PowerShell 目录选择器执行失败: %s", exc)
 

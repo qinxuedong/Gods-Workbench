@@ -191,7 +191,7 @@ def test_new_process_quarantines_recovery_when_project_source_cannot_be_trusted(
         child_env = os.environ.copy()
         child_env["PYTHONPATH"] = str(repo_root)
         child_env["PYTHONIOENCODING"] = "utf-8"
-        child = subprocess.run(
+        child = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [
                 sys.executable,
                 "-c",

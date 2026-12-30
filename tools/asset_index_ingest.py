@@ -11,7 +11,8 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from datetime import UTC, datetime, time as day_time, timedelta
+from datetime import UTC, datetime, timedelta
+from datetime import time as day_time
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -180,14 +181,14 @@ def _api_request(
         body = json.dumps(payload).encode("utf-8")
     if idempotency_key:
         headers["Idempotency-Key"] = idempotency_key
-    request = urllib.request.Request(
+    request = urllib.request.Request(  # noqa: S310  # CLI 仅访问受控本地或配置 HTTP(S) 服务地址
         base_url.rstrip("/") + path,
         data=body,
         headers=headers,
         method=method.upper(),
     )
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
+        with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310  # CLI 仅访问受控 HTTP(S) 服务地址
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         try:

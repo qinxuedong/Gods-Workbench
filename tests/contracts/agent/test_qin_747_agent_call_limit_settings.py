@@ -351,7 +351,11 @@ def test_hot_read_config_and_budget_without_restart(agent_host):
     assert hot["capabilities"]["max_model_calls_per_run"] == 2
     assert hot["capabilities"]["model_call_limit_source"] == "settings"
 
-    from gw.agent_runtime.models import BudgetReservationRequest, BudgetState, Identifier
+    from gw.agent_runtime.models import (
+        BudgetReservationRequest,
+        BudgetState,
+        Identifier,
+    )
     from gw.settings.execution_config import resolve_effective_model_call_limit
 
     budget = integration.service.invocation_dispatcher.budget

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
-from dataclasses import dataclass
-from difflib import SequenceMatcher
 import re
 import unicodedata
-from typing import Iterable, TypeAlias
-
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+from typing import TypeAlias
 
 FileRecordInput: TypeAlias = tuple[str, int, str]
 

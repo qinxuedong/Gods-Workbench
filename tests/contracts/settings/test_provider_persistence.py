@@ -136,7 +136,7 @@ assert service.credential('synthetic') == 'synthetic-process-secret'
 print('protected_configuration_restored')
 """
     environment = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[3])}
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-P", "-c", script],
         env=environment,
         capture_output=True,

@@ -34,7 +34,7 @@ def test_explicit_lan_is_provider_only_opt_in(url):
 
 
 @pytest.mark.parametrize(
-    "host", ("169.254.169.254", "0.0.0.0", "224.0.0.1", "240.0.0.1", "[fe80::1]")
+    "host", ("169.254.169.254", "0.0.0.0", "224.0.0.1", "240.0.0.1", "[fe80::1]")  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
 )
 def test_dangerous_networks_stay_blocked_with_lan_enabled(host):
     with pytest.raises(CleanroomException) as denied:

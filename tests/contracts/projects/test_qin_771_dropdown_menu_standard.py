@@ -100,8 +100,8 @@ def test_design_standard_documented_and_hotspot_isolated():
     assert "web/pages/projects.html" not in EXPECTED_CHANGED_FILES
     assert "tests/frontend/qin-631-native-select-pilot.test.mjs" not in EXPECTED_CHANGED_FILES
 
-    node_check = subprocess.run(
-        ["node", "--check", str(REPO_ROOT / "web/js/core/gw-native-select.js")],
+    node_check = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        ["node", "--check", str(REPO_ROOT / "web/js/core/gw-native-select.js")],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         capture_output=True,
         text=True,
         check=False,
@@ -679,7 +679,7 @@ def test_browser_dropdown_four_widths_two_themes_matrix():
 
     assert len(rows) == 8
     for row in rows:
-        assert 0 <= row["left"] and row["right"] <= row["width"], f"菜单越出视口: {row}"
+        assert row["left"] >= 0 and row["right"] <= row["width"], f"菜单越出视口: {row}"
         assert row["radius"] == "10px", row
         assert row["hasSelected"] and row["hasHighlight"], f"选中与高亮并行态丢失: {row}"
         assert row["ariaSelected"] == "true" and row["triggerExpanded"] == "true", row

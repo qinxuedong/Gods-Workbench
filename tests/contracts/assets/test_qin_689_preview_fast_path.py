@@ -10,12 +10,12 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from playwright_support import launch_chromium, open_playwright
 
 from gw.api.app import create_app
 from gw.asset_registry import repository as asset_repo
 from gw.core import storage
 from gw.media import repository as media_repo
-from playwright_support import launch_chromium, open_playwright
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 

@@ -1,6 +1,8 @@
 import pytest
+
 from gw.core.errors import CleanroomException
 from gw.media.subtitle_align import generate_webvtt
+
 
 def test_generate_webvtt_header_and_styling():
     words = [

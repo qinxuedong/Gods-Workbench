@@ -90,7 +90,7 @@ def test_real_ffmpeg_detects_scene_and_writes_webp_keyframes_and_sprite(tmp_path
         pytest.skip("ffmpeg/ffprobe 未安装")
 
     video = tmp_path / "hard-cut.mp4"
-    generated = subprocess.run(
+    generated = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffmpeg,
             "-y",

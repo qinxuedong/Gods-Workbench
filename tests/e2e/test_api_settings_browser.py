@@ -1,9 +1,9 @@
 """API设置页浏览器回归：隔离本地账户，不访问真实Provider或个人浏览器。"""
 
 import contextlib
-import json
 import hashlib
 import io
+import json
 import socket
 import sys
 import tarfile
@@ -3436,6 +3436,7 @@ def test_qin_826_kling_cli_real_backend_full_flow(monkeypatch, tmp_path):
     import io
     import shutil
     import tarfile
+
     from gw.core import cli_kling, cli_profiles, storage
 
     node_bin = shutil.which("node")

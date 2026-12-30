@@ -30,13 +30,13 @@ from pathlib import Path
 from typing import Any
 
 from gw.asset_library import repository as asset_lib_repo
-from gw.core import storage
-from gw.core.errors import CleanroomException
 from gw.asset_library.naming import (
     _handle_os_path_error,
     validate_folder_component_name,
     validate_target_path,
 )
+from gw.core import storage
+from gw.core.errors import CleanroomException
 from gw.settings.service import default_storage_settings_service
 
 logger = logging.getLogger(__name__)
@@ -202,9 +202,7 @@ def check_root_writable(root: Path, root_id: str | None = None, resolved_target:
         )
 
         is_match = False
-        if lib_rid and (lib_rid == rid or storage.coerce_root_id(lib_rid) == storage.coerce_root_id(rid)):
-            is_match = True
-        elif lib_id and (lib_id == rid or storage.coerce_root_id(lib_id) == storage.coerce_root_id(rid)):
+        if lib_rid and (lib_rid == rid or storage.coerce_root_id(lib_rid) == storage.coerce_root_id(rid)) or lib_id and (lib_id == rid or storage.coerce_root_id(lib_id) == storage.coerce_root_id(rid)):
             is_match = True
         elif lib_path:
             try:

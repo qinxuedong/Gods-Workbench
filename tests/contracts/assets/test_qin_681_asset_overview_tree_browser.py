@@ -18,7 +18,11 @@ from urllib.parse import urlsplit
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from playwright_support import browser_channel_available, launch_chromium, open_playwright
+from playwright_support import (
+    browser_channel_available,
+    launch_chromium,
+    open_playwright,
+)
 
 from gw.api.app import app
 

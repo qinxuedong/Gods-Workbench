@@ -8,10 +8,10 @@ from fastapi.testclient import TestClient
 
 from gw.api import routes_projects
 
-OWNER_TOKEN = "c4-l3-owner-token"
-OTHER_TOKEN = "c4-l3-other-token"
-GOV_TOKEN = "c4-l3-governor-token"
-ADMIN_TOKEN = "c4-l3-admin-token"
+OWNER_TOKEN = "c4-l3-owner-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+OTHER_TOKEN = "c4-l3-other-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+GOV_TOKEN = "c4-l3-governor-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+ADMIN_TOKEN = "c4-l3-admin-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 OWNER = {"Authorization": f"Bearer {OWNER_TOKEN}", "X-User-Role": "editor"}
 OTHER = {"Authorization": f"Bearer {OTHER_TOKEN}", "X-User-Role": "editor"}

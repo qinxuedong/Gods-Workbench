@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -312,10 +313,8 @@ def _write_probe(target: Path) -> None:
     except OSError:
         _fail(400, "NOT_WRITABLE", "目标目录不可写")
     finally:
-        try:
+        with contextlib.suppress(OSError):
             probe.unlink()
-        except OSError:
-            pass
 
 
 # ---------------------------------------------------------------------------
@@ -556,10 +555,8 @@ def _write_json_exclusive(path: Path, payload: dict[str, Any]) -> None:
             handle.flush()
             os.fsync(handle.fileno())
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             path.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
 
 
@@ -688,16 +685,12 @@ def _copy_file_exclusive(
         ):
             raise CleanroomException(409, "SWITCH_FAILED", "目标文件复制校验不一致")
     except CleanroomException:
-        try:
+        with contextlib.suppress(OSError):
             destination.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
     except OSError:
-        try:
+        with contextlib.suppress(OSError):
             destination.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise CleanroomException(409, "SWITCH_FAILED", "目标文件无法复制") from None
     finally:
         if descriptor is not None:
@@ -782,11 +775,9 @@ def _promote(stage: Path, target: Path, manifest: dict[str, Any]) -> Path:
                 _move_file_exclusive(child, destination, entry, receipt, child.name)
             else:
                 raise CleanroomException(409, "SWITCH_FAILED", "stage 包含特殊文件")
-        try:
+        # stage 里仍有归属清单；成功提交后由收尾步骤删除。
+        with contextlib.suppress(OSError):
             stage.rmdir()
-        except OSError:
-            # stage 里仍有归属清单；成功提交后由收尾步骤删除。
-            pass
         receipt.close()
     except Exception:
         receipt.abandon()
@@ -1149,10 +1140,8 @@ def _remove_owned_by_receipt(
         path = _safe_owned_path(root, entry["path"])
         if path is None or not _identity_matches(root, entry):
             continue
-        try:
+        with contextlib.suppress(OSError):
             path.rmdir()
-        except OSError:
-            pass
     return result
 
 
@@ -1282,10 +1271,8 @@ def _prune_empty_stage(stage: Path) -> None:
         current = Path(current_text)
         if current == stage:
             continue
-        try:
+        with contextlib.suppress(OSError):
             current.rmdir()
-        except OSError:
-            pass
 
 
 def _clean_stage(stage: Path, manifest: dict[str, Any]) -> dict[str, int]:
@@ -1294,10 +1281,8 @@ def _clean_stage(stage: Path, manifest: dict[str, Any]) -> dict[str, int]:
     result = _remove_owned_from_root(stage, manifest)
     _remove_manifest_from_root(stage, manifest["migration_id"])
     _prune_empty_stage(stage)
-    try:
+    with contextlib.suppress(OSError):
         stage.rmdir()
-    except OSError:
-        pass
     return result
 
 
@@ -1507,7 +1492,7 @@ def check_target(target: str, categories: list[str] | None = None) -> dict[str, 
         _fail(
             507,
             "INSUFFICIENT_SPACE",
-            "目标空间不足，需要至少 %d 字节可用" % required,
+            f"目标空间不足，需要至少 {required} 字节可用",
         )
     _write_probe(resolved)
     return {
@@ -1559,7 +1544,7 @@ def start_migration(
     required = int(total * SPACE_HEADROOM_RATIO) + SPACE_HEADROOM_BYTES
     free = _anchored_free_bytes(resolved)
     if free < required:
-        _fail(507, "INSUFFICIENT_SPACE", "目标空间不足，需要至少 %d 字节可用" % required)
+        _fail(507, "INSUFFICIENT_SPACE", f"目标空间不足，需要至少 {required} 字节可用")
     _write_probe(resolved)
 
     migration_id = uuid.uuid4().hex
@@ -2145,7 +2130,7 @@ def installer_init_data_location(
         _fail(
             507,
             "INSUFFICIENT_SPACE",
-            "目标空间不足，需要至少 %d 字节可用" % SPACE_HEADROOM_BYTES,
+            f"目标空间不足，需要至少 {SPACE_HEADROOM_BYTES} 字节可用",
         )
     _write_probe(resolved)
     try:

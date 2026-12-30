@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 def test_coverage_matrix_records_real_routes_but_never_auto_accepts(tmp_path):
     output = tmp_path / "matrix"
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             sys.executable,
             str(ROOT / "tools/phase12_coverage_matrix.py"),
@@ -54,7 +54,7 @@ def test_coverage_matrix_records_real_routes_but_never_auto_accepts(tmp_path):
 
 
 def test_coverage_output_refuses_repository_path():
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             sys.executable,
             str(ROOT / "tools/phase12_coverage_matrix.py"),

@@ -11,8 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.asset_registry import repository as asset_repository
-from gw.entities import repository as entity_repository
 from gw.core import storage
+from gw.entities import repository as entity_repository
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 PATH = "/api/asset-registry/assets"

@@ -1,16 +1,17 @@
 """审核覆盖补齐：受控HTTP、真实文件和写后读回，不调用付费服务。"""
-from contextlib import contextmanager
 import hashlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
-from pathlib import Path
 import threading
 import zipfile
-import pytest
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+
 from gw.api.app import create_app
 from gw.core import storage
 from gw.media import repository as media_repo
@@ -209,6 +210,7 @@ def test_local_caption_folder_and_storage_readback(tmp_path, monkeypatch):
 
 def test_remote_url_rejects_loopback_prefix_spoofing_and_credentials(monkeypatch):
     import socket
+
     from gw.settings import probes
     monkeypatch.setattr(probes.socket, "getaddrinfo", lambda *a, **k: [
         (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.9", 80))])
@@ -236,6 +238,7 @@ def test_remote_head_does_not_follow_redirects_or_claim_success():
 def test_real_ffmpeg_registered_frame_storyboard_clip_and_transcode(tmp_path, monkeypatch):
     import shutil
     import subprocess
+
     from PIL import Image
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
@@ -243,7 +246,7 @@ def test_real_ffmpeg_registered_frame_storyboard_clip_and_transcode(tmp_path, mo
     root = tmp_path / "media"
     root.mkdir()
     source = root / "source.mp4"
-    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=160x120:r=10",
+    subprocess.run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=160x120:r=10",  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                     "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(source)],
                    check=True, capture_output=True, timeout=30)
     monkeypatch.setenv("GW_ALLOWED_ROOTS", str(root))
@@ -283,7 +286,7 @@ def test_real_ffmpeg_registered_frame_storyboard_clip_and_transcode(tmp_path, mo
         output.write_bytes(transcoded.content)
         assert len(transcoded.content) == int(transcoded.headers["X-Transcoded-Bytes"])
         for target, maximum in ((clip_path, 1.5), (output, 2.2)):
-            probe = subprocess.run([ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(target)],
+            probe = subprocess.run([ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(target)],  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                                    check=True, capture_output=True, text=True, timeout=30)
             metadata = json.loads(probe.stdout)
             assert metadata["streams"][0]["codec_name"] == "h264"

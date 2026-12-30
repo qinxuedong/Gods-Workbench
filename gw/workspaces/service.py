@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -183,11 +183,11 @@ class WorkspaceService:
         try:
             expires = datetime.strptime(
                 str(guard.get("lease_expires_at", "")), "%Y-%m-%dT%H:%M:%SZ"
-            ).replace(tzinfo=timezone.utc)
+            ).replace(tzinfo=UTC)
         except (TypeError, ValueError):
             state["writer_guard"] = None
             return
-        if expires <= datetime.now(timezone.utc):
+        if expires <= datetime.now(UTC):
             state["writer_guard"] = None
             return
         if guard.get("client_instance_id") != client_instance_id:
@@ -311,7 +311,7 @@ class WorkspaceService:
                     )
             state["active_workspace_id"] = target_id
             if payload.client_instance_id:
-                expires = datetime.now(timezone.utc) + timedelta(seconds=model.LEASE_SECONDS)
+                expires = datetime.now(UTC) + timedelta(seconds=model.LEASE_SECONDS)
                 state["writer_guard"] = {
                     "client_instance_id": payload.client_instance_id,
                     "lease_expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),

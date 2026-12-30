@@ -2,11 +2,10 @@
  * QIN-635：安装包 JXL 缩略图兼容、扩展名准入、回退重试与慢请求超时守卫。
  */
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const ASSET_MANAGER = readAssetManagerAggregate();
+const ASSET_MANAGER = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
 const PREVIEW_JS = readFileSync(
   new URL('../../web/js/modules/asset-manager/preview.js', import.meta.url),
   'utf8'

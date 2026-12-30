@@ -16,6 +16,8 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Any
 
+from gw.agent_runtime.errors import DomainError
+from gw.agent_runtime.events import make_event
 from gw.agent_runtime.gates import (
     GateKind,
     GateRecord,
@@ -23,8 +25,6 @@ from gw.agent_runtime.gates import (
     GateStore,
     is_transition_allowed,
 )
-from gw.agent_runtime.errors import DomainError
-from gw.agent_runtime.events import make_event
 from gw.agent_runtime.graph import LangGraphRuntimeExecutor
 from gw.agent_runtime.models import (
     AgentRun,
@@ -59,9 +59,9 @@ from gw.agent_runtime.models import (
     RunStatus,
     StageAttempt,
     StageId,
+    TextExportFormat,
     ToolCostState,
     ToolRiskLevel,
-    TextExportFormat,
     UtcDateTime,
 )
 from gw.agent_runtime.policy import (
@@ -287,10 +287,8 @@ class _LeaseSession:
         self._stopping.set()
         if self._task is not None:
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._task
-            except asyncio.CancelledError:
-                pass
 
     async def _heartbeat(self) -> None:
         try:
@@ -2472,14 +2470,14 @@ class AgentRuntimeService:
                         runtime_state=state,
                         attempts=[attempt],
                     )
+            # A new caller may resume a previously accepted attempt only when it presents its current CAS version.
             elif (
                 state.get("pending_attempt_fingerprint")
                 not in (None, operation_fingerprint)
                 and queued_replay is None
+                and expected_version != run.version.root
             ):
-                # A new caller may resume a previously accepted attempt only when it presents its current CAS version.
-                if expected_version != run.version.root:
-                    raise self._revision_conflict(idempotency_key)
+                raise self._revision_conflict(idempotency_key)
 
             stage = run.current_stage
             if attempt.stage is not stage or attempt.status not in {

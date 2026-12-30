@@ -348,9 +348,12 @@ def decide_write(method: str, path: str, state: str) -> tuple[str, str, int | No
         return None
     if method == "POST" and path == _DATA_LOCATION_MIGRATION_START:
         return _blocked_response(state)
-    if method == "POST" and _CANCEL_PATTERN.match(path):
-        if state in (STATE_QUIESCING, STATE_FROZEN, STATE_SWITCHING):
-            return None
+    if (
+        method == "POST"
+        and _CANCEL_PATTERN.match(path)
+        and state in (STATE_QUIESCING, STATE_FROZEN, STATE_SWITCHING)
+    ):
+        return None
     if method == "POST" and path == _DATA_LOCATION_ROLLBACK and state == STATE_READ_ONLY:
         return None
     return _blocked_response(state)

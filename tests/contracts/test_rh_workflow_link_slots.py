@@ -41,7 +41,7 @@ def api_prompt() -> dict:
     return json.loads(API_PROMPT.read_text(encoding="utf-8"))
 
 
-def _headers(token="test-token"):
+def _headers(token="test-token"):  # noqa: S107  # 测试辅助函数默认占位凭据，非真实密钥
     return {
         "Authorization": f"Bearer {token}",
         "X-User-Role": "editor",

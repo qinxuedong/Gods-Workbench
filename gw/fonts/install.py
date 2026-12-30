@@ -23,8 +23,9 @@ from __future__ import annotations
 
 import contextlib
 import threading
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 
 from gw.asset_registry import repository as repo
 from gw.core import storage
@@ -37,7 +38,7 @@ INSTALLED_NAMESPACE = "asset_fonts_installed"
 OS_LEDGER_NAMESPACE = "asset_fonts_os_ledger"
 
 _LOCK = threading.Lock()
-_reconcile_state: Dict[str, bool] = {}
+_reconcile_state: dict[str, bool] = {}
 
 
 def reset_reconcile_state() -> None:
@@ -55,14 +56,14 @@ def _os_state() -> storage.JsonState:
     return storage.JsonState(OS_LEDGER_NAMESPACE, lambda: {"revision": 1, "entries": []})
 
 
-def _ledger() -> Dict[str, Any]:
+def _ledger() -> dict[str, Any]:
     payload = _installed_state().read()
     if not isinstance(payload, dict) or not isinstance(payload.get("entries"), list):
         return {"revision": 1, "entries": []}
     return payload
 
 
-def _os_ledger() -> Dict[str, Any]:
+def _os_ledger() -> dict[str, Any]:
     payload = _os_state().read()
     if not isinstance(payload, dict) or not isinstance(payload.get("entries"), list):
         return {"revision": 1, "entries": []}
@@ -81,7 +82,7 @@ def _license_path(sha256: str) -> Path:
     return font_cache.licenses_dir() / f"{str(sha256 or '').lower()}.txt"
 
 
-def reconcile(*, force: bool = False) -> Dict[str, Any]:
+def reconcile(*, force: bool = False) -> dict[str, Any]:
     """进程内只执行一次的崩溃恢复对账；返回概要。"""
     root = str(font_cache.fonts_root())
     with _LOCK:
@@ -89,7 +90,7 @@ def reconcile(*, force: bool = False) -> Dict[str, Any]:
             return {"cleaned_parts": 0, "skipped": True}
     cleaned = font_cache.cleanup_partials()
     ledger = _ledger()
-    missing: List[str] = []
+    missing: list[str] = []
     for entry in ledger["entries"]:
         path = managed_path(str(entry.get("sha256") or ""), str(entry.get("format") or ""))
         try:
@@ -100,20 +101,18 @@ def reconcile(*, force: bool = False) -> Dict[str, Any]:
             missing.append(str(entry.get("entry_id") or ""))
     os_ledger = _os_ledger()
     installed_ids = {str(entry.get("entry_id") or "") for entry in ledger["entries"]}
-    orphaned: List[str] = []
-    partial: List[str] = []
+    orphaned: list[str] = []
+    partial: list[str] = []
     for entry in os_ledger["entries"]:
         entry_id = str(entry.get("entry_id") or "")
         if entry_id not in installed_ids:
             # 「OS 账本有、托管账本无」＝上次安装未提交的孤儿，必须先清掉不可见副作用。
             orphaned.append(entry_id)
-            try:
+            with contextlib.suppress(CleanroomException):
                 os_fonts.remove_file(
                     os_file_name=str(entry.get("os_file_name") or ""),
                     registry_value_name=str(entry.get("registry_value_name") or ""),
                 )
-            except CleanroomException:
-                pass
             continue
         state = os_fonts.inspect(
             os_file_name=str(entry.get("os_file_name") or ""),
@@ -124,7 +123,7 @@ def reconcile(*, force: bool = False) -> Dict[str, Any]:
     if orphaned:
         drop = set(orphaned)
 
-        def drop_mutator(state: Dict[str, Any]) -> Dict[str, Any]:
+        def drop_mutator(state: dict[str, Any]) -> dict[str, Any]:
             state["entries"] = [
                 item
                 for item in state.get("entries", [])
@@ -145,13 +144,13 @@ def reconcile(*, force: bool = False) -> Dict[str, Any]:
     }
 
 
-def list_installed() -> Dict[str, Any]:
+def list_installed() -> dict[str, Any]:
     reconcile()
     ledger = _ledger()
     os_entries = {
         str(item.get("entry_id") or ""): item for item in _os_ledger()["entries"]
     }
-    entries: List[Dict[str, Any]] = []
+    entries: list[dict[str, Any]] = []
     for entry in ledger["entries"]:
         sha256 = str(entry.get("sha256") or "")
         path = managed_path(sha256, str(entry.get("format") or ""))
@@ -179,14 +178,14 @@ def list_installed() -> Dict[str, Any]:
     }
 
 
-def installed_families() -> List[Dict[str, Any]]:
+def installed_families() -> list[dict[str, Any]]:
     """把账本条目按家族聚合为统一 family 结构（供 /library 与 /catalog 合并）。"""
     reconcile()
     ledger = _ledger()
     os_entries = {
         str(item.get("entry_id") or ""): item for item in _os_ledger()["entries"]
     }
-    grouped: Dict[str, Dict[str, Any]] = {}
+    grouped: dict[str, dict[str, Any]] = {}
     for entry in ledger["entries"]:
         sha256 = str(entry.get("sha256") or "")
         fmt = str(entry.get("format") or "")
@@ -264,7 +263,7 @@ def installed_families() -> List[Dict[str, Any]]:
     return families
 
 
-def _resolve_local_source(face: Dict[str, Any]) -> Optional[Path]:
+def _resolve_local_source(face: dict[str, Any]) -> Path | None:
     asset_id = str(face.get("asset_id") or "")
     if not asset_id:
         return None
@@ -273,7 +272,7 @@ def _resolve_local_source(face: Dict[str, Any]) -> Optional[Path]:
     return Path(path) if path else None
 
 
-def _ensure_license(family: Dict[str, Any], bases: Dict[str, str]) -> Tuple[str, Optional[Path]]:
+def _ensure_license(family: dict[str, Any], bases: dict[str, str]) -> tuple[str, Path | None]:
     """下载并校验许可证原文；声明存在但获取失败时直接拒绝安装，绝不静默放行。"""
     license_file = family.get("license_file")
     if not isinstance(license_file, dict):
@@ -301,7 +300,7 @@ def _ensure_license(family: Dict[str, Any], bases: Dict[str, str]) -> Tuple[str,
     return sha256, downloaded
 
 
-def _rollback(files: Iterable[Path], os_entry_ids: Iterable[str], license_path: Optional[Path]) -> None:
+def _rollback(files: Iterable[Path], os_entry_ids: Iterable[str], license_path: Path | None) -> None:
     """撤销本轮已写入的系统副本、OS 账本条目与新建托管文件（尽力而为，不掩盖原始异常）。"""
     for entry_id in reversed(list(os_entry_ids)):
         existing = next(
@@ -313,13 +312,11 @@ def _rollback(files: Iterable[Path], os_entry_ids: Iterable[str], license_path: 
             None,
         )
         if existing:
-            try:
+            with contextlib.suppress(CleanroomException):
                 os_fonts.remove_file(
                     os_file_name=str(existing.get("os_file_name") or ""),
                     registry_value_name=str(existing.get("registry_value_name") or ""),
                 )
-            except CleanroomException:
-                pass
         with contextlib.suppress(Exception):  # 回滚阶段清理系统字体登记不得再抛
             _remove_os_entry(entry_id)
     for path in files:
@@ -337,22 +334,22 @@ def _rollback(files: Iterable[Path], os_entry_ids: Iterable[str], license_path: 
 
 
 def install_faces(
-    family: Dict[str, Any],
-    faces: Iterable[Dict[str, Any]],
+    family: dict[str, Any],
+    faces: Iterable[dict[str, Any]],
     *,
     system: bool,
-    bases: Dict[str, str],
-    license_bases: Optional[Dict[str, str]] = None,
-) -> Dict[str, Any]:
+    bases: dict[str, str],
+    license_bases: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """全或无安装：逐面下载/复制 + 校验后落盘，任一失败回滚本轮副作用。"""
     selected = [face for face in faces if isinstance(face, dict)]
     if not selected:
         raise CleanroomException(400, "FONT_FACE_NOT_FOUND", "未选择任何字面")
-    created: List[Dict[str, Any]] = []
-    created_files: List[Path] = []
-    os_entry_ids: List[str] = []
+    created: list[dict[str, Any]] = []
+    created_files: list[Path] = []
+    os_entry_ids: list[str] = []
     license_sha = ""
-    license_path: Optional[Path] = None
+    license_path: Path | None = None
     try:
         if family.get("origin") == "catalog":
             license_sha, license_path = _ensure_license(family, license_bases or bases)
@@ -382,7 +379,7 @@ def install_faces(
                     )
                 created_files.append(target)
             entry_id = entry_id_for(sha256)
-            os_entry: Dict[str, Any] = {}
+            os_entry: dict[str, Any] = {}
             os_new = False
             if system:
                 # 仅本轮新写入的 OS 副本才纳入回滚：既有系统副本不得被失败回滚误删。
@@ -417,7 +414,7 @@ def install_faces(
                 if os_new:
                     os_entry_ids.append(entry_id)
 
-        def mutator(state: Dict[str, Any]) -> Dict[str, Any]:
+        def mutator(state: dict[str, Any]) -> dict[str, Any]:
             entries = state.setdefault("entries", [])
             by_id = {str(item.get("entry_id") or ""): item for item in entries if isinstance(item, dict)}
             for entry in created:
@@ -433,8 +430,8 @@ def install_faces(
     return {"data_status": "ok", "entries": created, "total": len(created)}
 
 
-def _upsert_os_entry(entry_id: str, entry: Dict[str, Any], os_entry: Dict[str, Any]) -> None:
-    def mutator(state: Dict[str, Any]) -> Dict[str, Any]:
+def _upsert_os_entry(entry_id: str, entry: dict[str, Any], os_entry: dict[str, Any]) -> None:
+    def mutator(state: dict[str, Any]) -> dict[str, Any]:
         entries = [
             item
             for item in state.get("entries", [])
@@ -459,7 +456,7 @@ def _upsert_os_entry(entry_id: str, entry: Dict[str, Any], os_entry: Dict[str, A
 
 
 def _remove_os_entry(entry_id: str) -> None:
-    def mutator(state: Dict[str, Any]) -> Dict[str, Any]:
+    def mutator(state: dict[str, Any]) -> dict[str, Any]:
         state["entries"] = [
             item
             for item in state.get("entries", [])
@@ -471,14 +468,14 @@ def _remove_os_entry(entry_id: str) -> None:
     _os_state().mutate(mutator)
 
 
-def _find_entry(entry_id: str) -> Optional[Dict[str, Any]]:
+def _find_entry(entry_id: str) -> dict[str, Any] | None:
     for entry in _ledger()["entries"]:
         if str(entry.get("entry_id") or "") == entry_id:
             return entry
     return None
 
 
-def set_system(entry_id: str, system: bool) -> Dict[str, Any]:
+def set_system(entry_id: str, system: bool) -> dict[str, Any]:
     entry = _find_entry(entry_id)
     if entry is None:
         raise CleanroomException(404, "FONT_ENTRY_NOT_FOUND", "字体安装记录不存在")
@@ -502,7 +499,7 @@ def set_system(entry_id: str, system: bool) -> Dict[str, Any]:
             )
             _remove_os_entry(entry_id)
 
-    def mutator(state: Dict[str, Any]) -> Dict[str, Any]:
+    def mutator(state: dict[str, Any]) -> dict[str, Any]:
         for item in state.get("entries", []):
             if str(item.get("entry_id") or "") == entry_id:
                 item["system"] = bool(system)
@@ -513,7 +510,7 @@ def set_system(entry_id: str, system: bool) -> Dict[str, Any]:
     return {"data_status": "ok", "entry_id": entry_id, "system": bool(system)}
 
 
-def uninstall(entry_id: str) -> Dict[str, Any]:
+def uninstall(entry_id: str) -> dict[str, Any]:
     entry = _find_entry(entry_id)
     if entry is None:
         raise CleanroomException(404, "FONT_ENTRY_NOT_FOUND", "字体安装记录不存在")
@@ -535,7 +532,7 @@ def uninstall(entry_id: str) -> Dict[str, Any]:
     except OSError as exc:
         raise CleanroomException(503, "FONT_UNINSTALL_FAILED", "删除托管字体失败") from exc
 
-    def mutator(state: Dict[str, Any]) -> Dict[str, Any]:
+    def mutator(state: dict[str, Any]) -> dict[str, Any]:
         state["entries"] = [
             item
             for item in state.get("entries", [])

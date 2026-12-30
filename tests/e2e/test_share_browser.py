@@ -44,7 +44,7 @@ def test_share_guest_media_comment_approval_download_and_reload(monkeypatch, tmp
             client, asset_id, "tiny.png", payload, tmp_path / "media", monkeypatch
         )
         token, _ = helpers._share(
-            client, [asset_id], password="visitor-test", can_download=True
+            client, [asset_id], password="visitor-test", can_download=True  # noqa: S106  # 测试用例传入占位凭据参数，非真实密钥
         )
         landing = client.get("/share/" + token)
         assert landing.status_code == 200
@@ -263,7 +263,7 @@ def _share_browser_fixture(monkeypatch, tmp_path):
             client, asset_id, "tiny.png", payload, media_root, monkeypatch
         )
         token, _ = helpers._share(
-            client, [asset_id], password="visitor-test", can_download=True
+            client, [asset_id], password="visitor-test", can_download=True  # noqa: S106  # 测试用例传入占位凭据参数，非真实密钥
         )
         landing = client.get("/share/" + token)
         assert landing.status_code == 200

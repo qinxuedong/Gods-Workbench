@@ -32,11 +32,11 @@ from gw.asset_library import inbox, organize, reveal
 from gw.asset_library import repository as repo
 from gw.asset_registry.organize_sync import AssetRegistryOrganizeListener
 from gw.core import storage
-from gw.core.auth import require_authenticated, require_edit_access
 from gw.core.asset_visibility import asset_request_scope
+from gw.core.auth import require_authenticated, require_edit_access
 from gw.core.errors import CleanroomException, ForbiddenException
-organize.register_sync_listener(AssetRegistryOrganizeListener())
 
+organize.register_sync_listener(AssetRegistryOrganizeListener())
 router = APIRouter(tags=["local-assets-b4"])
 
 

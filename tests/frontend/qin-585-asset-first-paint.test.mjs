@@ -22,7 +22,6 @@
 // 会漏检：把同步请求插回调用点后，字符窗口照样成立、行为已经退化。
 
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -32,7 +31,7 @@ const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'ut
 const SHELL_PAGE = read('web/pages/assets.html');
 const EMBED_PAGE = read('web/embeds/asset-manager.html');
 const UTILITIES = read('web/css/base/tailwind-utilities.css');
-const MANAGER = readAssetManagerAggregate();
+const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/inbox.js', '../../web/js/modules/asset-manager/governance.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 // 外壳页自己的脚本同样依赖这份快照：去掉运行时后，脚本里动态加的工具类
 // （登录弹层禁用态、团队面板布局等）也必须能在快照里找到，否则只是「静态 HTML 好看」。

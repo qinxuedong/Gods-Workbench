@@ -232,7 +232,7 @@ def pick_directory(
         run_kwargs: dict[str, object] = {}
         if sys.platform == "win32":
             run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [
                 sys.executable,
                 "-c",

@@ -76,7 +76,7 @@ t=s.get_topology('cv-0001');j=s.get_job('job-0001')
 c=s.create_canvas(CanvasCreateRequest(project_id='prj-0001',title='第二张'))
 print(json.dumps({'version':t.version,'kind':t.nodes[0].kind,'port':t.nodes[0].ports[0].data_type,'job':j.state,'new_id':c.canvas_id,'archived':bool(s.ensure_lifecycle('cv-0001')['archived_at']),'sub_canvas':s.get_canvas('cv-0001').sub_canvas_type}))
 """
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", code],
         cwd=Path(__file__).resolve().parents[3],
         env=os.environ.copy(),
@@ -318,7 +318,7 @@ def persistent_http(monkeypatch, tmp_path):
     monkeypatch.setattr(
         routes_canvas_closure, "closure", CanvasClosureService(canvas_service=canvas)
     )
-    password = "CanvasPersistence2026"
+    password = "CanvasPersistence2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     with TestClient(
         app,
         base_url="http://localhost",

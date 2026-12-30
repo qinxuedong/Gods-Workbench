@@ -4,22 +4,26 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import json
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.asset_registry import index_jobs, repository as registry_repo
+from gw.asset_registry import index_jobs
+from gw.asset_registry import repository as registry_repo
 from gw.core import storage
 from gw.core.errors import CleanroomException
-from gw.settings.service import default_storage_allowed_roots_service, default_storage_settings_service
+from gw.settings.service import (
+    default_storage_allowed_roots_service,
+    default_storage_settings_service,
+)
 
 BASE = "/api/asset-registry"
 ADMIN_AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "admin"}

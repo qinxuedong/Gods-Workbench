@@ -6,9 +6,7 @@ import json
 from typing import Any
 
 import pytest
-
 from workflow_support import goto_ready, settings_browser
-
 
 IMAGE_ASSET_ID = "dir-t4-image-fixture"
 WORKFLOW_ASSET_ID = "dir-t4-workflow-fixture"

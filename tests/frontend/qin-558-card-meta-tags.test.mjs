@@ -14,9 +14,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 
-const MANAGER = readAssetManagerAggregate();
+const MANAGER = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
 const CARD_CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 const VAULT_CSS = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import hashlib
 import json
 import mimetypes
@@ -42,12 +43,12 @@ import threading
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from gw.core import storage
-from gw.core.errors import CleanroomException
 from gw.asset_library.naming import (
     validate_folder_component_name,
     validate_target_path,
 )
+from gw.core import storage
+from gw.core.errors import CleanroomException
 
 NS_CLASSIFY_PROMPT = "asset_classify_prompt"
 NS_CLASSIFY_JOBS = "asset_classify_jobs"
@@ -83,7 +84,7 @@ DEFAULT_CLASSIFY_PROMPT = (
     "无法判定时归入「未分类」，禁止猜测内容语义。"
 )
 
-IMAGE_SUFFIXES = frozenset(".png .jpg .jpeg .webp .bmp .gif .tif .tiff .jxl".split())
+IMAGE_SUFFIXES = frozenset([".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".jxl"])
 UNSUPPORTED_IMAGE_PROBE_SUFFIXES = frozenset({".avif", ".heic"})
 
 
@@ -136,7 +137,7 @@ def record_classification_job(
 
     def mutate(raw: dict[str, Any]) -> Any:
         raw["sequence"] = int(raw.get("sequence", 0)) + 1
-        job_id = "acjob_%04d" % raw["sequence"]
+        job_id = f"acjob_{raw['sequence']:04d}"
         raw.setdefault("jobs", {})[job_id] = {
             "job_id": job_id,
             "state": "completed",
@@ -154,7 +155,7 @@ def record_classification_job(
         "state": job["state"],
         "results": job["results"],
         "classified": job["classified"],
-        "poll_hint": "/api/asset-classification/jobs/%s" % job["job_id"],
+        "poll_hint": "/api/asset-classification/jobs/{}".format(job["job_id"]),
     }
 
 
@@ -284,7 +285,7 @@ _RTF_SKIP_DESTINATIONS = frozenset({
 def _extract_rtf_text(source: str) -> str:
     """从 RTF 控制流中提取正文文本，不尝试还原版式。"""
     codepage_match = re.search(r"\\ansicpg(\d+)", source)
-    codepage = "cp%s" % codepage_match.group(1) if codepage_match else "cp1252"
+    codepage = f"cp{codepage_match.group(1)}" if codepage_match else "cp1252"
     try:
         "".encode(codepage)
     except LookupError:
@@ -457,7 +458,7 @@ def _append_history_snapshot(
     doc: dict[str, Any], asset_id: str, content: str, created_at: str, version_id: str | None = None
 ) -> str:
     doc["sequence"] = int(doc.get("sequence") or 0) + 1
-    identifier = version_id or "ver_%s_%04d" % (asset_id, doc["sequence"])
+    identifier = version_id or f"ver_{asset_id}_{doc['sequence']:04d}"
     doc["versions"].append({
         "version_id": identifier,
         "content": content,
@@ -557,10 +558,8 @@ def _atomic_replace_document(path: Path, raw: bytes) -> None:
         raise CleanroomException(503, "FILE_WRITE_FAILED", "素材保存失败，原文件未确认写入") from exc
     finally:
         if temp_path:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(temp_path)
-            except OSError:
-                pass
 
 
 def get_content(
@@ -622,7 +621,7 @@ def set_content(
         state = _content_state().read()
         doc = state.get("documents", {}).get(asset_id) or {}
         sequence = int(doc.get("sequence") or 0) + 1
-        history_version_id = "ver_%s_%04d" % (asset_id, sequence)
+        history_version_id = f"ver_{asset_id}_{sequence:04d}"
         operation_id = hashlib.sha256(
             (asset_id + previous_fingerprint + new_fingerprint + storage.now_iso()).encode("utf-8")
         ).hexdigest()
@@ -1002,10 +1001,8 @@ def _write_upload_stage(
             os.fsync(output.fileno())
         return stage
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             stage.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
 
 
@@ -1077,10 +1074,8 @@ def upload_and_index_local_asset(
             finally:
                 for temporary_path in (stage, restore_stage):
                     if temporary_path is not None:
-                        try:
+                        with contextlib.suppress(OSError):
                             temporary_path.unlink(missing_ok=True)
-                        except OSError:
-                            pass
 
         return {
             "display_path": display_path,
@@ -1371,7 +1366,7 @@ def _local_root_identity(path: Path) -> str:
 
 
 def _local_entry_key(root_identity: str, display_path: str) -> str:
-    return "%s:%s" % (root_identity, storage.canonical_relpath(display_path))
+    return f"{root_identity}:{storage.canonical_relpath(display_path)}"
 
 
 def _find_local_index_entry(
@@ -1446,7 +1441,7 @@ def _local_sequence(raw: dict[str, Any]) -> int:
 def _next_local_asset_id(raw: dict[str, Any]) -> str:
     sequence = _local_sequence(raw) + 1
     raw["sequence"] = sequence
-    return "local_%04d" % sequence
+    return f"local_{sequence:04d}"
 
 
 def _duplicate_local_asset_ids(raw: dict[str, Any]) -> list[str]:
@@ -1737,7 +1732,7 @@ def caption_local_entries(asset_ids: list[str]) -> dict[str, Any]:
             if asset_ids and entry.get("asset_id") not in asset_ids:
                 continue
             name = str(entry.get("name") or "")
-            caption = "%s（%s，%s 字节）" % (
+            caption = "{}（{}，{} 字节）".format(
                 name,
                 classify_name(name),
                 entry.get("size_bytes", 0),

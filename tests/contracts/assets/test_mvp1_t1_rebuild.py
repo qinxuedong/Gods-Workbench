@@ -257,11 +257,11 @@ def test_rebuild_creates_distinct_shot_hashes_per_material():
     records = []
     for index in range(9):
         record = _asset_record(
-            "ast_%04d" % (index + 1),
-            "mvp1t7素材%02d" % index,
+            f"ast_{index + 1:04d}",
+            f"mvp1t7素材{index:02d}",
             metadata={"video_segments": segments},
         )
-        record["sha256"] = "%064d" % index
+        record["sha256"] = f"{index:064d}"
         records.append(record)
     _write_assets(records)
 

@@ -20,18 +20,19 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
-from pathlib import Path
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.asset_registry import collector, dedup_confirm, index_jobs, repository as repo
+from gw.asset_registry import collector, dedup_confirm, index_jobs
+from gw.asset_registry import repository as repo
 from gw.core import storage
 
 ADMIN = {"Authorization": "Bearer qin619-admin", "X-User-Role": "admin"}

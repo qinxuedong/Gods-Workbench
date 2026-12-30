@@ -12,15 +12,14 @@ from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
 from gw.core.errors import CleanroomException
-from gw.settings import chat
-from gw.settings import execution_config
+from gw.settings import chat, execution_config
 from gw.settings.service import (
     ChatGenerationSettingsService,
     default_chat_generation_settings_service,
 )
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
-SECRET = "qin758-chat-secret-test-only"
+SECRET = "qin758-chat-secret-test-only"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 @pytest.fixture()

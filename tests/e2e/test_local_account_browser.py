@@ -95,7 +95,7 @@ def start_owned_server(command, env, log, port):
     log_path = Path(log.name)
     log_offset = log_path.stat().st_size
     listener_message = f"Uvicorn running on http://127.0.0.1:{port} ".encode()
-    child = subprocess.Popen(
+    child = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         command,
         env=env,
         cwd=ROOT,
@@ -231,7 +231,7 @@ def test_local_account_browser_setup_login_restart_logout(tmp_path):
             page.goto(base + "/static/pages/projects.html")
             page.wait_for_selector("#localUsername")
             page.screenshot(path=str(tmp_path / "local-account-setup.png"))
-            password = "Test2026"
+            password = "Test2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
             page.fill("#localUsername", "browser_owner")
             page.fill("#localPassword", password)
             page.fill("#localPasswordConfirm", password)

@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
 import uuid
-import asyncio
 from pathlib import Path
 
-from PIL import Image
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 AUTH = {"Authorization": "Bearer qin629-task-owner", "X-User-Role": "editor"}
 OTHER = {"Authorization": "Bearer qin629-task-other", "X-User-Role": "editor"}
@@ -138,7 +138,8 @@ def test_task_execution_requires_receipt_and_uploads_one_copy_for_repeated_asset
     expected_bytes = client.get(
         f"/api/god_workflow/assets/{asset['asset_id']}/content", headers=AUTH
     ).content
-    from gw.god_workflow import comfy_executor, routes as workflow_routes
+    from gw.god_workflow import comfy_executor
+    from gw.god_workflow import routes as workflow_routes
 
     upload_calls: list[tuple[bytes, str]] = []
 
@@ -298,7 +299,8 @@ def test_comfy_collection_retry_returns_registered_asset_without_registering_twi
 
     from gw.core.asset_visibility import asset_owner_key
     from gw.core.auth import require_authenticated
-    from gw.god_workflow import asset_hub_bridge, registry, routes as workflow_routes
+    from gw.god_workflow import asset_hub_bridge, registry
+    from gw.god_workflow import routes as workflow_routes
     from gw.transfer.service import default_transfer_service
 
     auth_context = require_authenticated(AUTH["Authorization"], "editor")

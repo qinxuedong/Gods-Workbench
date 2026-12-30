@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import subprocess
@@ -89,7 +90,7 @@ class ProcessBackend:
         argv.extend(
             ["--disable-auto-launch", "--listen", "127.0.0.1", "--port", str(port)]
         )
-        process = subprocess.Popen(
+        process = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             argv,
             cwd=str(main.parent),
             stdin=subprocess.DEVNULL,
@@ -209,10 +210,8 @@ class ComfyControl:
         port = local_endpoint(url)
         online = self.probe(url)
         identity = None
-        try:
+        with contextlib.suppress(psutil.Error, OSError, ValueError):
             identity = self.backend.listener(port) if online else None
-        except (psutil.Error, OSError, ValueError):
-            pass
         managed = (
             identity is not None and identity == self.owned and principal == self.owner
         )

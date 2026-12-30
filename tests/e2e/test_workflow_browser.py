@@ -511,10 +511,10 @@ def test_embedded_png_workflow_uses_real_metadata_without_opening_host(monkeypat
     with settings_browser(monkeypatch, tmp_path) as (page, base, errors, _):
         if entry == 'clipboard':
             # 隔离系统剪贴板，实际控制器读到含原始元数据的ClipboardItem。
-            page.add_init_script('''Object.defineProperty(navigator, 'clipboard', {{value: {{
+            page.add_init_script(f'''Object.defineProperty(navigator, 'clipboard', {{value: {{
               readText: async()=>'', read: async()=>[{{types:['image/png'], getType: async()=>
-              new Blob([Uint8Array.from(atob('{0}'), c=>c.charCodeAt(0))], {{type:'image/png'}})}}]
-            }}}});'''.format(encoded))
+              new Blob([Uint8Array.from(atob('{encoded}'), c=>c.charCodeAt(0))], {{type:'image/png'}})}}]
+            }}}});''')
         goto_ready(page, base + '/static/pages/workflow.html')
         if entry == 'upload':
             image = tmp_path / 'embedded.png'

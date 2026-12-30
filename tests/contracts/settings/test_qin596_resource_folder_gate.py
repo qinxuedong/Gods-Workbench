@@ -13,7 +13,10 @@ from gw.api import routes_asset_registry
 from gw.api.app import create_app
 from gw.core import storage
 from gw.core.errors import CleanroomException
-from gw.settings.models import StorageAllowedRootDeleteRequest, StorageAllowedRootRequest
+from gw.settings.models import (
+    StorageAllowedRootDeleteRequest,
+    StorageAllowedRootRequest,
+)
 from gw.settings.service import (
     StorageAllowedRootsService,
     StorageSettingsService,

@@ -8,12 +8,17 @@ from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from playwright_support import browser_channel_available, launch_chromium, open_playwright
+from playwright_support import (
+    browser_channel_available,
+    launch_chromium,
+    open_playwright,
+)
 
 from gw.api import routes_canvas_closure as routes
 from gw.api import routes_god_canvas
 from gw.api.app import create_app
-from gw.asset_registry import index_jobs, repository as asset_repo
+from gw.asset_registry import index_jobs
+from gw.asset_registry import repository as asset_repo
 from gw.canvas_closure.service import CanvasClosureService, SharedFolderService
 from gw.core import storage
 from gw.god_canvas.models import CanvasCreateRequest, CanvasTopologyUpdateRequest

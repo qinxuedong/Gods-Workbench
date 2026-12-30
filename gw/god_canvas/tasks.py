@@ -18,13 +18,13 @@
 受理响应必须携带稳定 job_id 与 poll_hint，终态查询时 poll_hint 清空为 None。
 """
 
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class SmartCanvasRunMode(str, Enum):
+class SmartCanvasRunMode(StrEnum):
     """智能画布任务执行模式。"""
 
     SINGLE = "single"
@@ -46,7 +46,7 @@ class SmartCanvasTaskRequest(BaseModel):
     inputs: dict[str, Any] = Field(default_factory=dict, description="执行输入载荷")
 
 
-class TaskStatus(str, Enum):
+class TaskStatus(StrEnum):
     """任务状态。"""
 
     ACCEPTED = "accepted"
