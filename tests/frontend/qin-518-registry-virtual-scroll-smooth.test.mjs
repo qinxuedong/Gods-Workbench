@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-518：素材库跨虚拟化阈值原地升级、预览视口提前量与悬浮提示条。
  *
@@ -13,7 +12,10 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const MANAGER = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const MANAGER_CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const MANAGER_CSS = readFileSync(
+    new URL('../../web/css/pages/asset-manager.css', import.meta.url),
+    'utf8'
+);
 
 function functionSource(name){
     const start = MANAGER.indexOf(`function ${name}(`);

@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-541（GitHub #593）：资产库标准卡片信息层级重排。
  *
@@ -17,7 +16,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const MANAGER = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const CARD_CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const CARD_CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 const SHARD = new URL('../hygiene/fixtures/admissions/issue-593.json', import.meta.url);
 
@@ -320,7 +319,7 @@ test('AC7 方形、简洁、列表视图保持原样', () => {
 
 test('AC7 简洁模式正文隐藏，标准模式勾选框按需显现，测试登记自证', () => {
     assert.ok(CARD_CSS.includes('.registry-simple .registry-card .asset-card-body { display:none; }'), '简洁模式正文隐藏保留');
-    assert.ok(CARD_CSS.includes('.registry-simple .registry-card .asset-card-body { display:none; }'), '简洁模式正文隐藏版本保留');
+    assert.ok(CARD_CSS.includes('.registry-simple .registry-card .asset-card-body { display:none !important; }'), '简洁模式正文隐藏 !important 版本保留');
     assert.ok(CARD_CSS.includes('.registry-card.active .registry-card-subline'), '选中态高亮第二行 subline');
     assert.ok(CARD_CSS.includes('.registry-card.active .asset-card-meta'), '方形模式选中态继续高亮 meta 行');
     // 勾选框默认隐藏，悬停/键盘聚焦/已选中时显现。

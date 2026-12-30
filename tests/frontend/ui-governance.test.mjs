@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
@@ -6,7 +5,7 @@ import path from 'node:path';
 // UI 治理门禁：按钮契约、虹彩微球真源、左侧总线结构、表面 token。
 // 与排版门禁 (typography-governance.test.mjs) 并存，互不覆盖。
 const root=path.resolve(import.meta.dirname,'../..');
-const read=p=>p.endsWith('.css')?readCssAggregate(p,root):readFileSync(path.join(root,p),'utf8');
+const read=p=>readFileSync(path.join(root,p),'utf8');
 const walk=p=>readdirSync(p,{withFileTypes:true}).flatMap(x=>x.isDirectory()?(x.name==='vendor'?[]:walk(path.join(p,x.name))):[path.join(p,x.name)]);
 const pages=['index.html','projects.html','production.html','agents.html','storyboard.html','assets.html','collab.html','workflow.html','settings.html'].map(n=>'web/pages/'+n);
 const relativeLuminance=hex=>{
@@ -22,8 +21,8 @@ const contrastRatio=(foreground,background)=>{
 test('顶栏9导航钮采用新规LG40，保持链接与各页原业务入口',()=>{
   const sys=read('web/css/base/hardware-design-system.css');
   const block=sys.match(/\.topbar-master-deck \.nav-pill-btn \{([^}]+)\}/)?.[1]||'';
-  assert.match(block,/height:40px;\s*min-height:40px;/);
-  assert.match(block,/font-size:var\(--gw-type-button-md\); font-weight:700/);
+  assert.match(block,/height:40px !important;\s*min-height:40px !important;/);
+  assert.match(block,/font-size:var\(--gw-type-button-md\) !important; font-weight:700/);
   for(const p of pages){
     const links=[...read(p).matchAll(/<(?:a|button)\b[^>]*class="([^"]*\bnav-pill-btn\b[^"]*)"[^>]*>/g)];
     assert.equal(links.length,9,'全站移除独立工坊入口后每个主页面顶栏必须恰有9个导航按钮：'+p);

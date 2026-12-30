@@ -1,11 +1,10 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 // QIN-544: 资产库左侧单栏树重构——系统/我的切换、去中间栏、项目层级、管线样式
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/upload.js', '../../web/js/modules/asset-manager/canvas-bridge.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const styles = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
 function functionSource(name){
     const marker = `function ${name}(`;

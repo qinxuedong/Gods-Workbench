@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-524（GitHub #563）：统一资产库中栏重构 —— 双模紧凑机架。
  *
@@ -14,7 +13,10 @@ import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/legacy-pages.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const CSS = readFileSync(
+    new URL('../../web/css/pages/asset-manager.css', import.meta.url),
+    'utf8'
+);
 const NODE_FILES = readFileSync(
     new URL('./node-files.txt', import.meta.url),
     'utf8'
@@ -178,7 +180,7 @@ test('AC4: 中栏 240px、只用黑金令牌', () => {
     const rackCssStart = CSS.indexOf('.asset-rack {');
     assert.ok(rackCssStart > 0, '缺少机架样式段');
     const rackCss = CSS.slice(rackCssStart);
-    assert.match(rackCss, /#dfc384|var\(--gw-keycap-gold\)/, '选中态必须使用香槟钛金');
+    assert.ok(rackCss.includes('#dfc384'), '选中态必须使用香槟钛金');
     assert.doesNotMatch(rackCss, /https?:\/\//, '机架样式不得引入外部 CDN');
     assert.doesNotMatch(rackCss, /@import/, '机架样式不得新增 @import');
     assert.doesNotMatch(MANAGER, /<script[^>]+src="https?:/, '禁止外部脚本');

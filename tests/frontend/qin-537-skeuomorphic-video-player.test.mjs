@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -7,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 // QIN-537（GitHub #589）：拟物视频播放器重构
 // 按 Stitch 原型实现黑金硬件机箱、高光时间线与触感按键
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => String(relativePath).endsWith('.css') ? readCssAggregate(path.join(root, relativePath)) : readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
 
 const js = ['../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/media-canvas.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const managerCss = read('web/css/pages/asset-manager.css');
@@ -57,8 +56,8 @@ assert.match(js, /class="scrubber-fill" data-detail-video-fill/, '进度条必�
 assert.match(managerCss, /\.transport-bar-trough/, '样式表必须定义沉降式金属凹槽');
 assert.match(
     managerCss,
-    /linear-gradient\(90deg,\s*#c9ad6e\s*0%,\s*(?:#dfc384|var\(--gw-keycap-gold\))\s*60%,\s*(?:#fae2c8|var\(--gw-keycap-flare\))\s*100%\)/,
-    '进度条必须采用渐变高光填充 linear-gradient(90deg, #c9ad6e, (?:#dfc384|var\(--gw-keycap-gold\)), (?:#fae2c8|var\(--gw-keycap-flare\)))'
+    /linear-gradient\(90deg,\s*#c9ad6e\s*0%,\s*#dfc384\s*60%,\s*#fae2c8\s*100%\)/,
+    '进度条必须采用渐变高光填充 linear-gradient(90deg, #c9ad6e, #dfc384, #fae2c8)'
 );
 assert.match(managerCss, /\.asset-detail-video-progress::-webkit-slider-thumb/, '滑块必须升级为拟物金属旋钮');
 assert.match(js, /const fill = controls\.querySelector\('\[data-detail-video-fill\]'\);/, '播放同步逻辑必须驱动 scrubber-fill 宽度');
@@ -122,7 +121,7 @@ assert.doesNotMatch(managerCss, /\.asset-detail-video-dock\.player-chassis\s*\{[
 //    `body.studio-theme-dark input{background:var(--soft)!important}` 会盖住自绘轨与高光填充。
 assert.match(
     managerCss,
-    /\.studio-theme-dark\s+\.asset-detail-video-dock\s+input\.asset-detail-video-progress[^{]*\{[^}]*background:\s*transparent(?:\s*!important)?/s,
+    /\.studio-theme-dark\s+\.asset-detail-video-dock\s+input\.asset-detail-video-progress[^{]*\{[^}]*background:\s*transparent\s*!important/s,
     '走带滑块必须按容器作用域覆盖为透明底，保证 scrubber 轨与高光填充可见'
 );
 

@@ -32,7 +32,18 @@ SHARE_HTML = REPO_ROOT / "web" / "asset-share.html"
 
 
 def _read(path: Path) -> str:
-    return path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    if path == STATIC_JS / "controllers" / "production-controller.js":
+        sub_dir = STATIC_JS / "modules" / "production"
+        if sub_dir.is_dir():
+            parts = [p.read_text(encoding="utf-8") for p in sorted(sub_dir.glob("*.js"))]
+            return "\n".join([*parts, text])
+    if path == STATIC_JS / "modules" / "episode-pipeline.js":
+        sub_dir = STATIC_JS / "modules" / "episode-pipeline"
+        if sub_dir.is_dir():
+            parts = [p.read_text(encoding="utf-8") for p in sorted(sub_dir.glob("*.js"))]
+            return "\n".join([*parts, text])
+    return text
 
 
 def test_asset_share_direct_open_shows_missing_token_hint():

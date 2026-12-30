@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-709（GitHub #943）：国内开源中文字体索引、授权分级与大体积预览前端护栏。
  *
@@ -13,7 +12,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const FONTS = readFileSync(new URL('../../web/js/modules/asset-manager/fonts.js', import.meta.url), 'utf8');
-const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 const CATALOG = readFileSync(new URL('../../gw/fonts/indexes/cn-fonts.json', import.meta.url), 'utf8');
 

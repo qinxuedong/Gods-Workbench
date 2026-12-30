@@ -303,8 +303,13 @@ test('theme.js 真实运行：唯一 window.GW 桥接、单飞防重（loader �
     assert.equal(sandbox.__gwContextProviderQueue[0][0], 'after-delete');
 });
 
+import {
+    PRODUCTION_CONTROLLER_SCRIPT_PATHS,
+    readEpisodePipelineBundle,
+} from './production-bundle-harness.mjs';
+
 test('静态护栏：episode-pipeline 零 qin* 残留、已迁移文件零旧根写入/裸 global.fetch 与 defaultApiClient 挂载', () => {
-    const epSrc = fs.readFileSync(path.join(ROOT, 'web/js/modules/episode-pipeline.js'), 'utf8');
+    const epSrc = readEpisodePipelineBundle(ROOT);
     assert.doesNotMatch(epSrc, /\bqin(?:777|811)[A-Za-z0-9_]*\b/, 'episode-pipeline.js 不得残留 qin777/qin811 函数名');
     assert.match(epSrc, /function formatStageStatusText\(/);
     assert.match(epSrc, /async function runEpisodeAssetGenerate\(/);
@@ -322,7 +327,7 @@ test('静态护栏：episode-pipeline 零 qin* 残留、已迁移文件零旧根
         ['web/js/modules/task-center.js', /window\.__taskCenterPrincipal\b/],
         ['web/js/controllers/home-controller.js', /window\.__gwContextProviderQueue\b/],
         ['web/js/controllers/projects-controller.js', /window\.__gwContextProviderQueue\b/],
-        ['web/js/controllers/production-controller.js', /window\.__gwContextProviderQueue\b/],
+        ...PRODUCTION_CONTROLLER_SCRIPT_PATHS.map(p => [p, /window\.__gwContextProviderQueue\b/]),
         ['web/js/controllers/settings.js', /window\.__gwContextProviderQueue\b/],
     ];
     for (const [relPath, forbidden] of checks) {

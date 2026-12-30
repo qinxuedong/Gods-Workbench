@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -7,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 // QIN-531（GitHub #577）：统一资产库顶栏概览卡片双行紧凑化、画布全量整合、
 // 排序/分组一体化下拉胶囊。静态契约：断言渲染模板与生效样式表的结构事实。
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => String(relativePath).endsWith('.css') ? readCssAggregate(path.join(root, relativePath)) : readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
 
 const js = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
 const managerCss = read('web/css/pages/asset-manager.css');
@@ -20,7 +19,7 @@ assert.ok(statBlock, 'asset-vault.css 必须定义概览卡片布局块');
 assert.match(statBlock[1], /grid-template-rows:\s*auto auto;/, '概览卡片应为 2 行网格');
 assert.match(
   statBlock[1],
-  /min-height:\s*(4[2-6])px(?: !important)?;/,
+  /min-height:\s*(4[2-6])px !important;/,
   '概览卡片 min-height 应落在 42px~46px 区间'
 );
 assert.doesNotMatch(statBlock[1], /grid-template-rows:\s*14px 25px 4px;/, '旧的 3 行堆叠必须移除');
@@ -99,12 +98,12 @@ assert.match(js, /toggleRegistrySelectMenu\(/, '点击胶囊应由自绘菜单�
 assert.doesNotMatch(js, /showPicker/, '不得再调起原生选择菜单');
 assert.match(
   managerCss,
-  /\.registry-toolbar-select \{[\s\S]*?border: 1px solid var\(--vault-line\)(?: !important)?;[\s\S]*?border-radius: 7px(?: !important)?;[\s\S]*?background: linear-gradient\(180deg,var\(--vault-top\),var\(--vault-bottom\)\)(?: !important)?;/,
+  /\.registry-toolbar-select \{[\s\S]*?border: 1px solid var\(--vault-line\) !important;[\s\S]*?border-radius: 7px !important;[\s\S]*?background: linear-gradient\(180deg,var\(--vault-top\),var\(--vault-bottom\)\) !important;/,
   '胶囊应与工具栏其它按钮同用扁平底板（与概览卡材质对调）'
 );
 assert.match(
   managerCss,
-  /\.registry-toolbar-select \.registry-select-trigger \{[\s\S]*?border: 0(?: !important)?;[\s\S]*?background: transparent(?: !important)?;/,
+  /\.registry-toolbar-select \.registry-select-trigger \{[\s\S]*?border: 0 !important;[\s\S]*?background: transparent !important;/,
   '触发器必须去框透明，视觉上并入胶囊'
 );
 assert.match(
@@ -114,22 +113,22 @@ assert.match(
 );
 assert.match(
   managerCss,
-  /\.registry-select-option:is\(:hover,:focus-visible\) \{\s*background: rgb\(223 195 132 \/ \.14\)(?: !important)?;/,
+  /\.registry-select-option:is\(:hover,:focus-visible\) \{\s*background: rgb\(223 195 132 \/ \.14\) !important;/,
   '选项悬浮应为淡金底，不得出现系统蓝'
 );
 assert.match(
   managerCss,
-  /:is\(\.registry-select-trigger,\.registry-select-option\):is\(:focus,:focus-visible\) \{[\s\S]*?outline: none(?: !important)?;/,
+  /:is\(\.registry-select-trigger,\.registry-select-option\):is\(:focus,:focus-visible\) \{[\s\S]*?outline: none !important;/,
   '触发器与选项不得出现焦点方框'
 );
 assert.doesNotMatch(managerCss, /registry-select-caret/, '三角箭头样式必须移除');
 
 // AC7：概览卡与工具栏按钮互换材质——卡片接管键帽（上亮下暗 + 顶部高光 + 落影），
 // 工具栏按钮与下拉胶囊接管卡片原本的扁平底板（细边框 + 单像素内高光 + 极轻落影）。
-assert.match(statBlock[1], /border-top-color: rgb\(255 255 255 \/ \.18\)(?: !important)?;/, '概览卡应带键帽顶部高光边');
+assert.match(statBlock[1], /border-top-color: rgb\(255 255 255 \/ \.18\) !important;/, '概览卡应带键帽顶部高光边');
 assert.match(
   statBlock[1],
-  /background: linear-gradient\(180deg,#1e222d 0%,#11131a 100%\)(?: !important)?;/,
+  /background: linear-gradient\(180deg,#1e222d 0%,#11131a 100%\) !important;/,
   '概览卡应使用键帽上亮下暗渐变'
 );
 assert.match(
@@ -144,17 +143,17 @@ assert.doesNotMatch(
 );
 const toolbarButtonBlock = vaultCss.match(/\.registry-toolbar \.hw-btn:not\(\.btn-segmented-item\) \{([\s\S]*?)\n\}/);
 assert.ok(toolbarButtonBlock, 'asset-vault.css 必须定义工具栏按钮的扁平底板');
-assert.match(toolbarButtonBlock[1], /border: 1px solid var\(--vault-line\)(?: !important)?;/, '工具栏按钮应用细边框');
+assert.match(toolbarButtonBlock[1], /border: 1px solid var\(--vault-line\) !important;/, '工具栏按钮应用细边框');
 assert.match(
   toolbarButtonBlock[1],
-  /background: linear-gradient\(180deg,var\(--vault-top\),var\(--vault-bottom\)\)(?: !important)?;/,
+  /background: linear-gradient\(180deg,var\(--vault-top\),var\(--vault-bottom\)\) !important;/,
   '工具栏按钮应使用概览卡原本的扁平渐变底'
 );
 assert.match(toolbarButtonBlock[1], /box-shadow: inset 0 1px rgb\(255 255 255 \/ \.045\), 0 1px 2px/, '工具栏按钮应保留单像素内高光与轻落影');
 assert.doesNotMatch(toolbarButtonBlock[1], /#1e222d/, '工具栏按钮不得再使用键帽渐变（已与概览卡对调）');
 assert.match(
   vaultCss,
-  /html\[data-theme="light"\] body\.gw-signal\.gw-page--asset-manager \.registry-stat-card \{\n\s*border: 1px solid rgb\(31 41 55 \/ \.26\)(?: !important)?;/,
+  /html\[data-theme="light"\] body\.gw-signal\.gw-page--asset-manager \.registry-stat-card \{\n\s*border: 1px solid rgb\(31 41 55 \/ \.26\) !important;/,
   '浅色主题下概览卡应同样换成有边界的立体卡面'
 );
 
@@ -191,7 +190,7 @@ assert.doesNotMatch(vaultCss, /--registry-stat-gap-count:\s*3;/, '不得再把�
 assert.doesNotMatch(vaultCss, /--registry-stat-gap-count:\s*1;/, '不得再把统计条折成 2 列');
 
 // QIN-538：选中描边、淡底使用类型色，数字和标签保持中性。
-assert.match(vaultCss, /\.registry-stat-card\.active \{\s*border-color: var\(--stat-type-color\)(?: !important)?;/);
+assert.match(vaultCss, /\.registry-stat-card\.active \{\s*border-color: var\(--stat-type-color\) !important;/);
 assert.match(vaultCss, /\.registry-stat-card\.is-empty \{ opacity: \.5; \}/);
 assert.match(js, /Number\(stat\.value \|\| 0\) === 0 \? 'is-empty'/);
 const kinds = ['image','video','audio','font','model','text','document','workflow','project_file','other'];
@@ -212,15 +211,15 @@ const toolbarActive = vaultCss.match(
   /body\.gw-signal\.gw-page--asset-manager \.registry-toolbar \.hw-btn:not\(\.btn-segmented-item\):is\(\.is-active,\.engaged,\[aria-pressed="true"\]\) \{([\s\S]*?)\n\}/
 );
 assert.ok(toolbarActive, 'asset-vault.css 必须定义工具栏按钮的常驻激活态');
-assert.match(toolbarActive[1], /border-color: var\(--vault-accent\)(?: !important)?;/, '激活态应把描边转金');
-assert.match(toolbarActive[1], /color: var\(--vault-gold\)(?: !important)?;/, '激活态应把文字与图标转金');
+assert.match(toolbarActive[1], /border-color: var\(--vault-accent\) !important;/, '激活态应把描边转金');
+assert.match(toolbarActive[1], /color: var\(--vault-gold\) !important;/, '激活态应把文字与图标转金');
 assert.doesNotMatch(toolbarActive[1], /background/, '激活态只高亮描边与文字图标，不得整块改底色');
 const lightToolbarActive = vaultCss.match(
   /html\[data-theme="light"\][^{]*\.registry-toolbar \.hw-btn:not\(\.btn-segmented-item\):is\(\.is-active,\.engaged,\[aria-pressed="true"\]\) \{([\s\S]*?)\n\}/
 );
 assert.ok(lightToolbarActive, '浅色主题下工具栏按钮也必须有常驻激活态');
-assert.match(lightToolbarActive[1], /border-color: var\(--vault-gold\)(?: !important)?;/, '浅色主题激活态应把描边转金');
-assert.match(lightToolbarActive[1], /color: var\(--vault-gold\)(?: !important)?;/, '浅色主题激活态应把文字与图标转金');
+assert.match(lightToolbarActive[1], /border-color: var\(--vault-gold\) !important;/, '浅色主题激活态应把描边转金');
+assert.match(lightToolbarActive[1], /color: var\(--vault-gold\) !important;/, '浅色主题激活态应把文字与图标转金');
 assert.doesNotMatch(lightToolbarActive[1], /background/, '浅色主题激活态同样不得整块改底色');
 assert.ok(
   vaultCss.indexOf('.hw-btn:not(.btn-segmented-item):is(.is-active') >

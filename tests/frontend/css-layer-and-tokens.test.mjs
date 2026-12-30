@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -128,7 +127,7 @@ test('AC1: hardware-tokens.css 声明唯一原生 @layer 顺序、完整明暗 -
   assert.ok(contrastRatio(lightText, lightBg) >= 4.5, '亮色正文对比度必须 >= 4.5:1');
   assert.ok(contrastRatio(lightMuted, lightBg) >= 4.5, '亮色次级文字对比度必须 >= 4.5:1');
 
-  const designSystem = stripCssComments(readCssAggregate('web/css/base/hardware-design-system.css', REPO_ROOT));
+  const designSystem = stripCssComments(readRepo('web/css/base/hardware-design-system.css'));
   assert.doesNotMatch(designSystem, /@import\s+url\(['"]?\.\/hardware-tokens\.css['"]?\)/, 'hardware-design-system.css 不得重复 @import hardware-tokens.css');
   assert.match(designSystem, /@layer\s+gw-reset\s*\{/, 'hardware-design-system.css 全局 reset 必须纳入 @layer gw-reset');
 });

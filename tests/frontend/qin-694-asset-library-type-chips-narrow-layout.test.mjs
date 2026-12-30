@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * Copyright 2026 qinxuedong (Gods-Workbench Authors)
  * SPDX-License-Identifier: FSL-1.1-Apache-2.0
@@ -29,7 +28,7 @@ import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => String(relativePath).endsWith('.css') ? readCssAggregate(path.join(ROOT, relativePath)) : readFileSync(path.join(ROOT, relativePath), 'utf8');
+const read = relativePath => readFileSync(path.join(ROOT, relativePath), 'utf8');
 
 const vaultCss = read('web/css/pages/asset-vault.css');
 const managerCss = read('web/css/pages/asset-manager.css');

@@ -1,12 +1,27 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('../../', import.meta.url);
-const read = path => String(path).endsWith('.css') ? readCssAggregate(new URL(path, root)) : readFileSync(new URL(path, root), 'utf8');
-const controller = read('web/js/controllers/workflow-controller.js');
+const read = path => readFileSync(new URL(path, root), 'utf8');
+const wfNormalize = read('web/js/modules/workflow/workflow-normalize.js');
+const wfComfyBridge = read('web/js/modules/workflow/workflow-comfy-bridge.js');
+const wfRunner = read('web/js/modules/workflow/workflow-runner.js');
+const wfEvents = read('web/js/modules/workflow/workflow-events.js');
+const controller = [
+  'web/js/modules/workflow/workflow-state.js',
+  'web/js/modules/workflow/workflow-normalize.js',
+  'web/js/modules/workflow/workflow-catalog.js',
+  'web/js/modules/workflow/workflow-comfy-bridge.js',
+  'web/js/modules/workflow/workflow-editor.js',
+  'web/js/modules/workflow/workflow-media.js',
+  'web/js/modules/workflow/workflow-canvas.js',
+  'web/js/modules/workflow/workflow-runner.js',
+  'web/js/modules/workflow/workflow-import.js',
+  'web/js/modules/workflow/workflow-events.js',
+  'web/js/controllers/workflow-controller.js',
+].map(read).join('\n');
 const html = read('web/pages/workflow.html');
 const css = read('web/css/pages/workflow-workbench.css');
 
@@ -50,8 +65,8 @@ test('控制器所有页面查询均从工作台根开始', () => {
 // 使用真实控制器的轮询函数，仅把网络、DOM 和时钟替换为离线夹具。
 const { runInNewContext } = await import('node:vm');
 function pollingHarness(response, { deferred = false } = {}) {
-  const start = controller.indexOf('function startTaskPolling(taskId, target) {');
-  const end = controller.indexOf('function setEnvDrawerOpen(isOpen) {', start);
+  const start = wfRunner.indexOf('function startTaskPolling(taskId, target) {');
+  const end = wfRunner.length;
   const body = { innerHTML: '' };
   const timers = new Map();
   const state = { pollTimer: null };
@@ -67,7 +82,7 @@ function pollingHarness(response, { deferred = false } = {}) {
     setInterval: callback => { const id = timers.size + 1; timers.set(id, callback); return id; },
     setTimeout: callback => { const id = timers.size + 1; timers.set(id, callback); return id; },
   };
-  runInNewContext(controller.slice(start, end), context);
+  runInNewContext(wfRunner.slice(start, end), context);
   return { ...context, body, timers, requests: () => requests, finish: value => resolveResponse(value),
     flush: () => new Promise(resolve => setImmediate(resolve)) };
 }
@@ -119,10 +134,10 @@ test('刷新恢复使用服务端主体任务列表而非本机共享任务ID', 
 
 test('诊断响应不替换工作流且空态不宣称齐备', () => {
   assert.doesNotMatch(controller, /if \(\/\\\/compare-local[^\n]+normalizeMatureWorkflow/);
-  const block = controller.slice(controller.indexOf('const refreshDiffHandler'), controller.indexOf('function nextWorkflowSeed'));
+  const block = wfEvents.slice(wfEvents.indexOf('const refreshDiffHandler'), wfEvents.indexOf('function nextWorkflowSeed'));
   assert.doesNotMatch(block, /setCurrentWorkflow/);
   assert.match(block, /env_diff/);
-  const render = controller.slice(controller.indexOf('function renderEnvironmentDiff'), controller.indexOf('function renderActuatorRack'));
+  const render = wfNormalize.slice(wfNormalize.indexOf('function renderEnvironmentDiff'));
   assert.match(render, /status.*compared|compared.*status/);
 });
 test('全站顶栏 CF 控制默认关闭并经过真实后端确认', () => {
@@ -249,8 +264,8 @@ function parseHarness(status, data) {
     targetApiUrl:u=>u,showToast:m=>notices.push(m),fetchClipboardSnapshot:async()=>({latestText:''}),
     isLikelyRhLink:()=>false,readClipboardWorkflowImage:async()=>null,openClipboardModal:async()=>{},clearInterval(){},
     refreshWorkflowList:async()=>{},setCurrentWorkflow:w=>{h.loaded=w;},normalizeMatureWorkflow:w=>w};
-  runInNewContext(controller.slice(controller.indexOf('async function apiFetch('),controller.indexOf('async function initWorkbench(')),h);
-  runInNewContext(controller.slice(controller.indexOf('async function handleParseLink('),controller.indexOf('async function handleUploadFile(')),h);
+  runInNewContext(wfNormalize.slice(wfNormalize.indexOf('async function apiFetch('),wfNormalize.indexOf('function renderReparseNotice(')),h);
+  runInNewContext(wfComfyBridge.slice(wfComfyBridge.indexOf('async function handleParseLink('),wfComfyBridge.indexOf('async function handleUploadFile(')),h);
   return {...h,btn,notices,requests};
 }
 test('parse-link 502真实错误显示并释放按钮，不改已加载工作流',async()=>{
@@ -409,8 +424,8 @@ for (const scenario of ['offline', 'internal-ready', 'last-resort']) {
 
 // C4-AC15：结果未知任务同一错误最多自动弹出一次，之后只显示徽标。
 function restoreHarness(tasks, { search = '', storage = new Map(), workflowId = 'wf-1', respond } = {}) {
-  const start = controller.indexOf('const UNKNOWN_TASK_SEEN_PREFIX');
-  const end = controller.indexOf('function applySavedSettings', start);
+  const start = wfRunner.indexOf('const UNKNOWN_TASK_SEEN_PREFIX');
+  const end = wfRunner.indexOf('function setExecutionTarget(', start);
   const modal = { opened: 0, classList: { add() { modal.opened++; } } };
   const polled = [];
   const urls = [];
@@ -424,7 +439,7 @@ function restoreHarness(tasks, { search = '', storage = new Map(), workflowId = 
     setWorkflowTaskTrigger() {}, showToast() {}, renderWorkflowTaskList() {},
     startTaskPolling: id => polled.push(id),
   };
-  runInNewContext(controller.slice(start, end), context);
+  runInNewContext(wfRunner.slice(start, end), context);
   return { ...context, modal, polled, storage, urls };
 }
 test('运行中任务照常恢复弹出；显式 job_id 链接即使已知悉也打开', async () => {
@@ -444,9 +459,9 @@ test('任务面板对结果未知任务显示徽标并记为已知悉', async ()
   const seen = [];
   const harness = pollingHarness({ status: 'outcome_unknown', outputs: [], error_code: 'E1' });
   harness.markUnknownTaskSeen = task => seen.push(task);
-  const start = controller.indexOf('function startTaskPolling(taskId, target) {');
-  const end = controller.indexOf('function setEnvDrawerOpen(isOpen) {', start);
-  runInNewContext(controller.slice(start, end), harness);
+  const start = wfRunner.indexOf('function startTaskPolling(taskId, target) {');
+  const end = wfRunner.length;
+  runInNewContext(wfRunner.slice(start, end), harness);
   harness.startTaskPolling('job-u', 'rh_cloud');
   await harness.flush();
   assert.match(harness.body.innerHTML, /data-task-badge="outcome_unknown"/);
@@ -454,10 +469,10 @@ test('任务面板对结果未知任务显示徽标并记为已知悉', async ()
   assert.equal(seen[0]?.error_code, 'E1');
 });
 function panelHarness(tasks, currentWorkflowId = 'wf-1', respond) {
-  const helpersStart = controller.indexOf('function workflowTaskId(task)');
-  const helpersEnd = controller.indexOf('async function restoreWorkflowTask()', helpersStart);
-  const start = controller.indexOf('const WORKFLOW_TASK_STATUS_LABEL');
-  const end = controller.indexOf('function startTaskPolling(taskId, target) {', start);
+  const helpersStart = wfRunner.indexOf('function workflowTaskId(task)');
+  const helpersEnd = wfRunner.indexOf('async function restoreWorkflowTask()', helpersStart);
+  const start = wfRunner.indexOf('const WORKFLOW_TASK_STATUS_LABEL');
+  const end = wfRunner.indexOf('function startTaskPolling(taskId, target) {', start);
   const body = { innerHTML: '', textContent: '' };
   const list = { innerHTML: '' };
   const modal = { classList: { contains: () => false, add() {} } };
@@ -470,7 +485,7 @@ function panelHarness(tasks, currentWorkflowId = 'wf-1', respond) {
     wfGet: id => ({ taskModal: modal, taskModalBody: body, workflowTaskList: list })[id],
     startTaskPolling: (id, target) => polled.push([id, target]),
   };
-  runInNewContext(controller.slice(helpersStart, helpersEnd) + controller.slice(start, end), context);
+  runInNewContext(wfRunner.slice(helpersStart, helpersEnd) + wfRunner.slice(start, end), context);
   const rows = () => [...list.innerHTML.matchAll(/data-task-row="([^"]+)"/g)].map(m => m[1]);
   return { ...context, body, list, polled, rows, urls };
 }
@@ -624,10 +639,10 @@ test('切换工作流界面时结果未知与已放弃任务从不自动弹出�
   }
 });
 function transitionHarness(responses, { storage = new Map(), modalOpen = false } = {}) {
-  const helpersStart = controller.indexOf('const UNKNOWN_TASK_SEEN_PREFIX');
-  const helpersEnd = controller.indexOf('function workflowTaskId(task)', helpersStart);
-  const start = controller.indexOf('function startTaskPolling(taskId, target) {');
-  const end = controller.indexOf('function setEnvDrawerOpen(isOpen) {', start);
+  const helpersStart = wfRunner.indexOf('const UNKNOWN_TASK_SEEN_PREFIX');
+  const helpersEnd = wfRunner.indexOf('function workflowTaskId(task)', helpersStart);
+  const start = wfRunner.indexOf('function startTaskPolling(taskId, target) {');
+  const end = wfRunner.length;
   let abandonClick = null;
   const body = { innerHTML: '', querySelector: sel => sel === '[data-task-abandon]' && body.innerHTML.includes('data-task-abandon') ? { addEventListener: (_, fn) => { abandonClick = fn; } } : null };
   const modal = { opened: 0, isOpen: modalOpen, classList: { contains: () => modal.isOpen, add() { modal.opened++; modal.isOpen = true; } } };
@@ -646,7 +661,7 @@ function transitionHarness(responses, { storage = new Map(), modalOpen = false }
     clearInterval: id => timers.delete(id), clearTimeout: id => timers.delete(id),
     setInterval: callback => { const id = timers.size + 1; timers.set(id, callback); return id; },
   };
-  runInNewContext(controller.slice(helpersStart, helpersEnd) + controller.slice(start, end), context);
+  runInNewContext(wfRunner.slice(helpersStart, helpersEnd) + wfRunner.slice(start, end), context);
   const flush = () => new Promise(resolve => setImmediate(resolve));
   const tick = async () => { for (const cb of [...timers.values()]) cb(); await flush(); };
   return { ...context, body, modal, storage, calls, toasts, flush, tick, clickAbandon: () => abandonClick?.() };

@@ -1,6 +1,0 @@
-/* 工作流工作台拆分样式：workflow-workbench-theme.css */
-html[data-theme="light"] body .workflow-workbench [style*="color:var(--primary)"],
-html[data-theme="light"] body .workflow-workbench [style*="color: var(--primary)"] {
-  color: var(--gold-primary);
-}
-/* GW-UI-THM-01 end */

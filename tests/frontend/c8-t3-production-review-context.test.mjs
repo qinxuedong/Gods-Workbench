@@ -10,7 +10,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const controllerSource = readFileSync('web/js/controllers/production-controller.js', 'utf8');
+import { readProductionControllerBundle } from './production-bundle-harness.mjs';
+
+const controllerSource = readProductionControllerBundle();
 
 function response(body, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body };

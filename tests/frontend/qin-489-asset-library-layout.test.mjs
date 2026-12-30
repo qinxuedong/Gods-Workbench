@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -7,8 +6,8 @@ import {runInNewContext} from 'node:vm';
 const html = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 const shell = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
 const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const vaultCss = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
-const managerCss = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
+const managerCss = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
 test('QIN-540: 三种模式的首次高度估算遵循方形与原图比例', () => {
     const source = manager.slice(manager.indexOf('function registryVirtualCardHeight('), manager.indexOf('function registryVirtualHeightCacheKey('));
@@ -83,7 +82,7 @@ test('QIN-566 AC1/AC2: 资产页恢复旧版外壳左栏，创建入口回到左
     assert.match(manager, /name:'收集箱'/, '收集箱入口应存在于我的资源树');
     assert.doesNotMatch(manager, /\{id:'governance', name:'治理建议'/);
     assert.match(manager, /data-governance-open/);
-    assert.match(vaultCss, /html\.vault-shell-embedded[^\n]*#assetBoardTabs \{ display: none(?: !important)?; \}/);
+    assert.match(vaultCss, /html\.vault-shell-embedded[^\n]*#assetBoardTabs \{ display: none !important; \}/);
 });
 
 test('AC2: 状态显示在固定顶栏并从嵌入资产管理器回写', () => {
@@ -125,7 +124,7 @@ test('AC3/AC14: 左栏移除导入按钮，资产操作保留在工具栏末端'
     assert.match(shell, /function syncToolbarEntry\(button = entry\(\)\)/);
     assert.match(shell, /async function openAssetSettings\(\)/);
     assert.match(shell, /#assetBoardTabs \[data-board-settings-open\]/);
-    assert.match(vaultCss, /registry-toolbar \.vault-filters-toggle \{ display: none(?: !important)?; }/);
+    assert.match(vaultCss, /registry-toolbar \.vault-filters-toggle \{ display: none !important; }/);
     assert.match(vaultCss, /asset-manager-root-registry\.asset-registry-filters-collapsed/);
 });
 
@@ -206,20 +205,20 @@ test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () =
 
 test('QIN-505 AC2-AC5: 类型徽标承载分类色，简洁模式保留瀑布流及素材比例', () => {
     assert.doesNotMatch(managerCss, /\.registry-card::before \{[^}]*height:5px/);
-    assert.match(vaultCss, /registry-card::before \{ display: none(?: !important)?; \}/);
+    assert.match(vaultCss, /registry-card::before \{ display: none !important; \}/);
     assert.match(managerCss, /\.registry-card-format \{[^}]*background:color-mix\(in hsl,var\(--asset-type-color\) 50%,#000 50%\)/);
-    assert.match(vaultCss, /registry-card \.registry-card-format \{[^}]*background: color-mix\(in hsl,var\(--asset-type-color\) 50%,#000 50%\)(?: !important)?; color: var\(--vault-accent\)(?: !important)?/);
+    assert.match(vaultCss, /registry-card \.registry-card-format \{[^}]*background: color-mix\(in hsl,var\(--asset-type-color\) 50%,#000 50%\) !important; color: var\(--vault-accent\) !important/);
     assert.doesNotMatch(vaultCss, /registry-card\.asset-type-video \.registry-card-format \{[^}]*color:/);
     // 【QIN-534 更新】金库壳选中态由「深底 + 1px 线」升级为黑金微光渐变 + 暗金描边 + 呼吸光晕（AC1）。
     // 【QIN-534 复验】金色背景亮度提升 50%：两段金色叠层不透明度 .16/.05 → .24/.075。
-    assert.match(vaultCss, /registry-card:is\(\.active,\.selected\) \{ background: linear-gradient\(165deg,rgba\(223,195,132,\.24\),rgba\(223,195,132,\.075\)\),#0f1218(?: !important)?; border: 1px solid (?:#dfc384|var\(--gw-keycap-gold\))(?: !important)?; box-shadow: 0 0 10px rgba\(223,195,132,\.22\),inset 0 1px rgba\(255,255,255,\.1\)(?: !important)?; \}/);
+    assert.match(vaultCss, /registry-card:is\(\.active,\.selected\) \{ background: linear-gradient\(165deg,rgba\(223,195,132,\.24\),rgba\(223,195,132,\.075\)\),#0f1218 !important; border: 1px solid #dfc384 !important; box-shadow: 0 0 10px rgba\(223,195,132,\.22\),inset 0 1px rgba\(255,255,255,\.1\) !important; \}/);
     assert.match(managerCss, /\.registry-card\.active \.registry-card-selection-overlay,\.registry-card\.selected \.registry-card-selection-overlay \{ display:none; \}/);
     assert.match(vaultCss, /grid-template-columns: repeat\(auto-fill,minmax\(min\(100%,var\(--registry-card-size,176px\)\),min\(100%,var\(--registry-card-size,176px\)\)\)\)/);
     assert.match(managerCss, /grid-template-columns:repeat\(auto-fill,minmax\(min\(100%,var\(--registry-card-size,176px\)\),min\(100%,var\(--registry-card-size,176px\)\)\)\)/);
     assert.doesNotMatch(vaultCss, /registry-simple[^}]*aspect-ratio:\s*(?:1|16\/9)/);
     assert.doesNotMatch(vaultCss, /registry-simple \.registry-card \.asset-thumb :is\(img, video\) \{ position: absolute/);
-    assert.match(managerCss, /\.registry-simple \.registry-card \.asset-card-body \{ display:none(?: !important)?; \}/);
-    assert.match(vaultCss, /registry-simple \.registry-card \.asset-card-body \{ display: none(?: !important)?; \}/);
+    assert.match(managerCss, /\.registry-simple \.registry-card \.asset-card-body \{ display:none !important; \}/);
+    assert.match(vaultCss, /registry-simple \.registry-card \.asset-card-body \{ display: none !important; \}/);
     const heightStart = manager.indexOf('function registryVirtualCardHeight(');
     const heightOpen = manager.indexOf('){', heightStart) + 1;
     let heightDepth = 0;
@@ -250,13 +249,13 @@ test('QIN-505 AC2-AC5: 类型徽标承载分类色，简洁模式保留瀑布流
     assert.match(manager, /renderRegistryToolbar\(null, registryCategoryLabel[\s\S]*?\{allowUrl:true,hideHeading:true\}/);
     // QIN-531 修复：原生 select 换成自绘 listbox，改为断言触发器与圆角菜单。
     assert.match(managerCss, /\.registry-toolbar-select \.registry-select-menu \{[^}]*border-radius: 10px/);
-    assert.match(managerCss, /registry-toolbar-select > span \{[\s\S]*?display: flex(?: !important)?;[\s\S]*?align-items: center(?: !important)?;[\s\S]*?height: 32px(?: !important)?/);
-    assert.match(managerCss, /\.registry-toolbar-select \{[\s\S]*?border: 0(?: !important)?;[\s\S]*?background: transparent(?: !important)?;[\s\S]*?box-shadow: none(?: !important)?;[\s\S]*?transform: none(?: !important)?;/);
+    assert.match(managerCss, /registry-toolbar-select > span \{[\s\S]*?display: flex !important;[\s\S]*?align-items: center !important;[\s\S]*?height: 32px !important/);
+    assert.match(managerCss, /\.registry-toolbar-select \{[\s\S]*?border: 0 !important;[\s\S]*?background: transparent !important;[\s\S]*?box-shadow: none !important;[\s\S]*?transform: none !important;/);
     assert.match(vaultCss, /registry-toolbar-select \{ height:32px; min-height:32px; align-items:center; \}/);
     assert.match(vaultCss, /registry-coverflow-open \{ order: -3;[^}]*\}/);
-    assert.match(managerCss, /\.registry-select-option:is\(:hover,:focus-visible\) \{[\s\S]*?background: rgb\(223 195 132 \/ \.14\)(?: !important)?/);
-    assert.match(managerCss, /\.asset-search-wrap \{[^}]*border: 0(?: !important)?/);
-    assert.match(managerCss, /\.asset-search \{[\s\S]*?border: 1px solid rgb\(223 195 132 \/ \.2\)(?: !important)?/);
+    assert.match(managerCss, /\.registry-select-option:is\(:hover,:focus-visible\) \{[\s\S]*?background: rgb\(223 195 132 \/ \.14\) !important/);
+    assert.match(managerCss, /\.asset-search-wrap \{[^}]*border: 0 !important/);
+    assert.match(managerCss, /\.asset-search \{[\s\S]*?border: 1px solid rgb\(223 195 132 \/ \.2\) !important/);
 });
 
 test('QIN-505 AC6: Shift+滚轮即时缩放卡片并保存设置', () => {
@@ -368,7 +367,7 @@ test('QIN-505 AC6: 虚拟瀑布流缩放后快速重算卡片列与位置', () =
 });
 
 test('QIN-566 AC4: 窄屏由旧版横排外壳左栏和主区域承载，内嵌重复树停用', () => {
-    assert.match(html, /#assetCategories \{ min-width: 0; min-height: 0; flex: 1 1 auto(?: !important)?; flex-direction: row(?: !important)?;/);
+    assert.match(html, /#assetCategories \{ min-width: 0; min-height: 0; flex: 1 1 auto !important; flex-direction: row !important;/);
     assert.match(html, /#assetVaultStage \{ flex: 1; min-width: 0; min-height: 0; display: flex/);
     assert.match(html, /#assetVaultFrame \{ flex: 1; width: 100%;/);
     assert.match(manager, /renderAssetTreePanel\(\)/);

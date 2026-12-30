@@ -1,11 +1,10 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /** QIN-683：从真实画布资产入口验证选中切换与 Space 播控路由。 */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createAssetViewHost, wait } from './qin-602-asset-view-harness.mjs';
 
-const ASSET_MANAGER_CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const ASSET_MANAGER_CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
 function dispatchBubbling(document,target,event){
     event.target=target;

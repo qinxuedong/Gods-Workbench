@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * Copyright 2026 qinxuedong (Gods-Workbench Authors)
  * SPDX-License-Identifier: FSL-1.1-Apache-2.0
@@ -34,7 +33,7 @@ const ASSET_BOARD_LOCK_KEY = 'gw_asset_board_migration_lock_v1';
 const managerSrc = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
 const organizeSrc = readFileSync(new URL('../../web/js/modules/asset-manager/organize.js', import.meta.url), 'utf8');
 const settingsSrc = readFileSync(new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url), 'utf8');
-const managerCss = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const managerCss = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 const nodeFiles = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 
 function jsonResponse(data, status = 200) {

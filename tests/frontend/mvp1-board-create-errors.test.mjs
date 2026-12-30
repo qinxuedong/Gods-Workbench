@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 // QIN-485: 资产库新增资源库弹窗错误回显与交互状态契约测试
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -8,7 +7,7 @@ import test from 'node:test';
 const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/preview.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const organize = readFileSync(new URL('../../web/js/modules/asset-manager/organize.js', import.meta.url), 'utf8');
 const settings = readFileSync(new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url), 'utf8');
-const styles = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
 const shell = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 

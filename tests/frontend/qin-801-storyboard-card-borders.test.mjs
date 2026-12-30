@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 // QIN-801 (Issue #1156): 修复分镜设计卡片白色亮边与设置页侧栏竖向白线回归测试
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -8,11 +7,13 @@ import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const readRepo = (rel) => String(rel).endsWith('.css') ? readCssAggregate(path.join(ROOT, rel)) : readFileSync(path.join(ROOT, rel), 'utf8');
+const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 const SELF_PATH = 'tests/frontend/qin-801-storyboard-card-borders.test.mjs';
 
+import { readEpisodePipelineBundle } from './production-bundle-harness.mjs';
+
 test('QIN-801 静态门禁: episode-pipeline.js 零 border-outline 残留且双主题边框收敛至设计系统 token', () => {
-  const js = readRepo('web/js/modules/episode-pipeline.js');
+  const js = readEpisodePipelineBundle(ROOT);
   assert.doesNotMatch(js, /\bborder-outline\b/, 'episode-pipeline.js 不得残留未定义的 border-outline 类名');
   assert.ok(js.includes('storyboard-surface-card'), 'S4 分镜主容器应挂载 storyboard-surface-card 语义类');
   assert.ok(js.includes('storyboard-outline-card'), 'S4 分镜大纲子卡应挂载 storyboard-outline-card 语义类');

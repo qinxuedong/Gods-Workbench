@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * Copyright 2026 qinxuedong (Gods-Workbench Authors)
  * Licensed under the Functional Source License, Version 1.1 (FSL-1.1-Apache-2.0)
@@ -24,13 +23,26 @@ const WORKSPACE_JS_PATHS = [
   'web/js/modules/canvas-workspace.js',
 ].map(p => path.resolve(p));
 const readWorkspaceJs = () => WORKSPACE_JS_PATHS.map(p => fs.readFileSync(p, 'utf-8')).join('\n');
-const WORKFLOW_CONTROLLER_PATH = path.resolve('web/js/controllers/workflow-controller.js');
+const WORKFLOW_MODULE_PATHS = [
+  'web/js/modules/workflow/workflow-state.js',
+  'web/js/modules/workflow/workflow-normalize.js',
+  'web/js/modules/workflow/workflow-catalog.js',
+  'web/js/modules/workflow/workflow-comfy-bridge.js',
+  'web/js/modules/workflow/workflow-editor.js',
+  'web/js/modules/workflow/workflow-media.js',
+  'web/js/modules/workflow/workflow-canvas.js',
+  'web/js/modules/workflow/workflow-runner.js',
+  'web/js/modules/workflow/workflow-import.js',
+  'web/js/modules/workflow/workflow-events.js',
+  'web/js/controllers/workflow-controller.js',
+].map(p => path.resolve(p));
+const readWorkflowBundle = () => WORKFLOW_MODULE_PATHS.map(p => fs.readFileSync(p, 'utf-8')).join('\n');
 const WORKSPACE_CSS_PATH = path.resolve('web/css/pages/canvas-workspace.css');
 const WORKFLOW_CSS_PATH = path.resolve('web/css/pages/workflow-workbench.css');
 
 test('画布工作台与工作流 PORT_COLORS 调色板完全对齐', () => {
   const wsJs = readWorkspaceJs();
-  const wfJs = fs.readFileSync(WORKFLOW_CONTROLLER_PATH, 'utf-8');
+  const wfJs = readWorkflowBundle();
 
   const expectedColors = {
     MODEL: "#dfc384",
@@ -51,7 +63,7 @@ test('画布工作台与工作流 PORT_COLORS 调色板完全对齐', () => {
 
 test('画布工作台与工作流 6 级同色同心锁相纺锤流光步长完全对齐', () => {
   const wsJs = readWorkspaceJs();
-  const wfJs = fs.readFileSync(WORKFLOW_CONTROLLER_PATH, 'utf-8');
+  const wfJs = readWorkflowBundle();
 
   const expectedSteps = [
     { len: 44, width: 0.45 },
@@ -70,7 +82,7 @@ test('画布工作台与工作流 6 级同色同心锁相纺锤流光步长完�
 
 test('画布工作台 CSS 与工作流 CSS 的流光关键帧动画一致', () => {
   const wsCss = fs.readFileSync(WORKSPACE_CSS_PATH, 'utf-8');
-  const wfCss = readCssAggregate(WORKFLOW_CSS_PATH);
+  const wfCss = fs.readFileSync(WORKFLOW_CSS_PATH, 'utf-8');
 
   assert.ok(wsCss.includes('@keyframes wireCurrentWave'), 'canvas-workspace.css 必须包含 wireCurrentWave 动画');
   assert.ok(wfCss.includes('@keyframes wireCurrentWave'), 'workflow-workbench.css 必须包含 wireCurrentWave 动画');

@@ -1,11 +1,10 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => String(relativePath).endsWith('.css') ? readCssAggregate(path.join(root, relativePath)) : readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
 
 const workspacePagesCss = read('web/css/base/workspace-pages.css');
 const hardwareDesignSystemCss = read('web/css/base/hardware-design-system.css');

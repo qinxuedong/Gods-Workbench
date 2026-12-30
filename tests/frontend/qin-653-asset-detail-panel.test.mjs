@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 // Copyright 2026 qinxuedong (Gods-Workbench Authors)
 // SPDX-License-Identifier: FSL-1.1-Apache-2.0
 //
@@ -152,7 +151,7 @@ test('QIN-653 AC2：视频详情保留存储位置，侧栏顶部只有两个分
 });
 
 test('QIN-653 AC1/AC2：样式契约把面板顶边绑定到画布工具栏高度，激活态使用黑金而非白底', () => {
-    const css = readCssAggregate(CSS_PATH);
+    const css = readFileSync(CSS_PATH, 'utf8');
     assert.match(css, /\.asset-detail-viewer-body\.asset-detail-media-library-layout > \.asset-detail-media-sidebar \{ margin-top:var\(--detail-canvas-toolbar-height,82px\); height:calc\(100% - var\(--detail-canvas-toolbar-height,82px\)\); \}/);
     const previewSource = readFileSync(PREVIEW_PATH, 'utf8');
     assert.match(previewSource, /overlay\.style\.setProperty\('--detail-canvas-toolbar-height'/);

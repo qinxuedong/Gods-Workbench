@@ -19,7 +19,19 @@ const canvasWorkspace = [
   'web/js/modules/canvas-workspace/integrations.js',
   'web/js/modules/canvas-workspace.js',
 ].map(read).join('\n');
-const workflow = read('web/js/controllers/workflow-controller.js');
+const workflow = [
+  'web/js/modules/workflow/workflow-state.js',
+  'web/js/modules/workflow/workflow-normalize.js',
+  'web/js/modules/workflow/workflow-catalog.js',
+  'web/js/modules/workflow/workflow-comfy-bridge.js',
+  'web/js/modules/workflow/workflow-editor.js',
+  'web/js/modules/workflow/workflow-media.js',
+  'web/js/modules/workflow/workflow-canvas.js',
+  'web/js/modules/workflow/workflow-runner.js',
+  'web/js/modules/workflow/workflow-import.js',
+  'web/js/modules/workflow/workflow-events.js',
+  'web/js/controllers/workflow-controller.js',
+].map(read).join('\n');
 const assetManager = read('web/js/modules/asset-manager.js');
 
 test('C5 画布列表显式 project_id 失效时不得静默回落到默认项目', () => {

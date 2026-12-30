@@ -1,11 +1,10 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 // QIN-546: 我的资源整理交互——右键菜单、拖拽移动、重名处理与撤销
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const styles = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 const manifest = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 
 function functionSource(name){

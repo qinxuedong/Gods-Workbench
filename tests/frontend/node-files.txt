@@ -48,6 +48,7 @@ tests/frontend/mvp2-t7a-reference-card.test.mjs
 tests/frontend/mvp2-t7b-gate-card.test.mjs
 tests/frontend/mvp2-t7c-progress-status.test.mjs
 tests/frontend/mvp2-t8-provenance.test.mjs
+tests/frontend/production-bundle-harness.mjs
 tests/frontend/project-artifact-links.test.mjs
 tests/frontend/qin-197-ui-defects.test.mjs
 tests/frontend/qin-200-canvas-create.test.mjs
@@ -246,6 +247,7 @@ tests/frontend/qin-826-kling-cli-config.test.mjs
 tests/frontend/qin-827-kling-cli-video.test.mjs
 tests/frontend/qin-828-libtv-cli-video.test.mjs
 tests/frontend/qin-864-projects-canvas-split.test.mjs
+tests/frontend/qin-866-production-episode-split.test.mjs
 tests/frontend/settings-workbench-visual.test.mjs
 tests/frontend/test_c18_omnibar_hotkeys.mjs
 tests/frontend/test_c18_video_jump.mjs
@@ -255,5 +257,6 @@ tests/frontend/unassigned-inbox.test.mjs
 tests/frontend/workflow-assets.test.mjs
 tests/frontend/workflow-auth-behavior.test.mjs
 tests/frontend/workflow-link-slots.test.mjs
+tests/frontend/workflow-modular-split.test.mjs
 tests/frontend/workflow-remediation.test.mjs
 tests/frontend/workflow-workbench.test.mjs

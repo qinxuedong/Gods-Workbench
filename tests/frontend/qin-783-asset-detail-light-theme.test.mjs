@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -7,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {spawnSync, spawn} from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const readRepo = (rel) => String(rel).endsWith('.css') ? readCssAggregate(path.join(ROOT, rel)) : readFileSync(path.join(ROOT, rel), 'utf8');
+const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 const TOKEN_VAR = 'tests/frontend/qin-783-asset-detail-light-theme.test.mjs';
 
 function extractDetailLightThemeBlock(css) {

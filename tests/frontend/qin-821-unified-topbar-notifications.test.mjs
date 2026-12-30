@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * Copyright 2026 qinxuedong (Gods-Workbench Authors)
  * SPDX-License-Identifier: FSL-1.1-Apache-2.0
@@ -10,9 +9,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn, spawnSync } from 'node:child_process';
+import {
+  readEpisodePipelineBundle,
+  readProductionControllerBundle,
+} from './production-bundle-harness.mjs';
 
 const ROOT = process.cwd();
-const read = rel => String(rel).endsWith('.css') ? readCssAggregate(path.join(ROOT, rel)) : fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 function extractFunctionSource(source, fnName) {
   const sigRe = new RegExp(`(?:async\\s+)?function\\s+${fnName}\\s*\\(`);
@@ -402,7 +405,19 @@ test('AC1/AC5/AC6 静态门禁：旧浮窗 DOM/CSS 与 9 处原生 alert 已清�
   assert.match(projectsCtrl, /\bshowToast\s*[,}]/, '保留 projects-controller.js 的 showToast 导出');
   assert.doesNotMatch(projectsCtrl, /workbenchToastContainer/);
 
-  const workflowCtrl = read('web/js/controllers/workflow-controller.js');
+  const workflowCtrl = [
+    'web/js/modules/workflow/workflow-state.js',
+    'web/js/modules/workflow/workflow-normalize.js',
+    'web/js/modules/workflow/workflow-catalog.js',
+    'web/js/modules/workflow/workflow-comfy-bridge.js',
+    'web/js/modules/workflow/workflow-editor.js',
+    'web/js/modules/workflow/workflow-media.js',
+    'web/js/modules/workflow/workflow-canvas.js',
+    'web/js/modules/workflow/workflow-runner.js',
+    'web/js/modules/workflow/workflow-import.js',
+    'web/js/modules/workflow/workflow-events.js',
+    'web/js/controllers/workflow-controller.js',
+  ].map(read).join('\n');
   assert.match(workflowCtrl, /GWTopbarStatus/);
   assert.match(workflowCtrl, /bus\.announce\(/);
   assert.doesNotMatch(workflowCtrl, /getElementById\(['"]toastBanner['"]\)/);
@@ -411,7 +426,7 @@ test('AC1/AC5/AC6 静态门禁：旧浮窗 DOM/CSS 与 9 处原生 alert 已清�
   assert.doesNotMatch(shellJs, /gwComfyNotice/);
   assert.doesNotMatch(shellJs, /typeof window\.showToast === ['"]function['"]/);
 
-  const prodCtrl = read('web/js/controllers/production-controller.js');
+  const prodCtrl = readProductionControllerBundle();
   const sbCtrl = read('web/js/controllers/storyboard-controller.js');
   const collabCtrl = read('web/js/controllers/collab-controller.js');
   const homeCtrl = read('web/js/controllers/home-controller.js');
@@ -619,7 +634,7 @@ test('AC5/B3 真实运行：context-hotkeys 就绪顶栏 priority:low、旧 L3 �
 });
 
 test('AC2/B1/B3 真实运行：episode-pipeline.js toast() 实测 error=true danger/6200ms、正常 5200ms、progress 识别与独立页兜底', () => {
-  const epSrc = read('web/js/modules/episode-pipeline.js');
+  const epSrc = readEpisodePipelineBundle();
   const resolveSrc = extractFunctionSource(epSrc, 'resolveReadyTopbarBus');
   const toastSrc = extractFunctionSource(epSrc, 'toast');
 

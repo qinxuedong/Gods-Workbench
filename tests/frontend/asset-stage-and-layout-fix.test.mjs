@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 // Copyright 2026 qinxuedong (Gods-Workbench Authors)
 // SPDX-License-Identifier: FSL-1.1-Apache-2.0
 //
@@ -25,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAssetViewHost, wait } from './qin-602-asset-view-harness.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = (rel) => String(rel).endsWith('.css') ? readCssAggregate(path.join(ROOT, rel)) : readFileSync(path.join(ROOT, rel), 'utf8');
+const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 
 async function withCleanIntervals(fn) {
     const origSetInterval = globalThis.setInterval;

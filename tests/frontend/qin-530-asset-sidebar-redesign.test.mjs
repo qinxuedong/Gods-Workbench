@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -7,7 +6,7 @@ import {createContext, runInContext} from 'node:vm';
 const html = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
 const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const managerCss = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const managerCss = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
 function functionSource(name, source = manager) {
   const start = source.indexOf('function ' + name + '(');

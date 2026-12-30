@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-708（GitHub #942）：在线字库目录、视口页稀疏加载、预览开关与安装/卸载前端护栏。
  *
@@ -17,7 +16,10 @@ const FONTS = readFileSync(
     new URL('../../web/js/modules/asset-manager/fonts.js', import.meta.url),
     'utf8'
 );
-const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const CSS = readFileSync(
+    new URL('../../web/css/pages/asset-manager.css', import.meta.url),
+    'utf8'
+);
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 const SHARD_URL = new URL('../hygiene/fixtures/admissions/issue-942.json', import.meta.url);
 const CATALOG = readFileSync(

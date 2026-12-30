@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 // QIN-547: 收集箱——合并托管资产与上传资源为默认收集文件夹
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -9,7 +8,7 @@ import test from 'node:test';
 import {createAssetViewHost} from './qin-602-asset-view-harness.mjs';
 
 const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/inbox.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const styles = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
 function functionSource(name){
     const marker = `function ${name}(`;

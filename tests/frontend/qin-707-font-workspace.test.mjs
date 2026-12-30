@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-707（GitHub #941）：字体库独立工作区前端源码与入口契约护栏。
  *
@@ -21,7 +20,10 @@ const MAIN = readFileSync(
     new URL('../../web/js/modules/asset-manager.js', import.meta.url),
     'utf8'
 );
-const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const CSS = readFileSync(
+    new URL('../../web/css/pages/asset-manager.css', import.meta.url),
+    'utf8'
+);
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 const SHARD_URL = new URL('../hygiene/fixtures/admissions/issue-941.json', import.meta.url);
 

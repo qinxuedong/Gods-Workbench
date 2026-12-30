@@ -1,10 +1,9 @@
 import test from 'node:test';
-import { readCssAggregate } from './css-aggregate.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
 const root=path.resolve(import.meta.dirname,'../..');
-const read=p=>p.endsWith('.css')?readCssAggregate(p,root):readFileSync(path.join(root,p),'utf8');
+const read=p=>readFileSync(path.join(root,p),'utf8');
 const walk=p=>readdirSync(p,{withFileTypes:true}).flatMap(x=>x.isDirectory()?(x.name==='vendor'?[]:walk(path.join(p,x.name))):[path.join(p,x.name)]);
 const files=walk(path.join(root,'web')).filter(p=>/\.(css|html|js)$/.test(p));
 // 例外只允许具体声明形态，不以整个业务文件豁免；生成快照另行检查未被页面使用。
@@ -30,7 +29,7 @@ function inventory(){
    if(['web/js/modules/asset-manager.js','web/js/modules/asset-manager/media-canvas.js','web/js/modules/asset-manager/preview.js'].includes(file)&&(/^(?:Math\.max\((?:8|24),|`\$\{Math\.max\(12,layer\.fontSize\*scaleY\)\}px`)/.test(value)||m[0]==='font-size:${fontSize')){category='user-content-canvas';reason='用户标注/画布文本的尺寸与缩放，非UI字号';}
    else if(file==='web/css/base/tailwind-utilities.css'){category='generated-snapshot';reason='本地Tailwind生成快照；页面与动态模板禁止使用字阶utility';}
    else if(file.endsWith('.css')&&m[0].startsWith('text-')){category='legacy-selector';reason='旧类兼容选择器，不是字号声明';}
-   else if((file==='web/css/pages/asset-manager.css'||file==='web/css/pages/asset-cards.css'||file==='web/css/pages/asset-tree.css')&&preview.test(value)){category='user-content-preview';reason='用户标注或字体试样字号，独立于UI字号';}
+   else if(file==='web/css/pages/asset-manager.css'&&preview.test(value)){category='user-content-preview';reason='用户标注或字体试样字号，独立于UI字号';}
    else if(m[4]==='fontFamily'){category='dynamic-font';reason='字体预览动态选择，非UI字号';}
    else if(m[1]==='font'&&/var\(--(?:gw-type-|sf-fs-)/.test(value)){
     const usedTypeTokens = [...value.matchAll(/var\((--gw-type-[\w-]+)/g)].map(x => x[1]);

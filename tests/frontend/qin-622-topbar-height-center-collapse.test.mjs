@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * Copyright 2026 qinxuedong (Gods-Workbench Authors)
  * SPDX-License-Identifier: FSL-1.1-Apache-2.0
@@ -36,7 +35,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
-const read = rel => String(rel).endsWith('.css') ? readCssAggregate(path.join(ROOT, rel)) : readFileSync(path.join(ROOT, rel), 'utf8');
+const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
 
 const PRODUCTION_MEASURED_HEIGHT_PX = 42;
 const PAGES = ['assets', 'index', 'projects', 'production',

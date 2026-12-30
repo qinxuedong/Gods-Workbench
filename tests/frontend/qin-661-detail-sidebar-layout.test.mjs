@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 // Copyright 2026 qinxuedong (Gods-Workbench Authors)
 // SPDX-License-Identifier: FSL-1.1-Apache-2.0
 //
@@ -25,7 +24,7 @@ const REPO_ROOT = path.resolve(HERE, '../..');
 const CSS_PATH = path.join(REPO_ROOT, 'web/css/pages/asset-manager.css');
 
 test('QIN-661 AC1：画布查看器外层与工具栏约束横向不溢出，避免右侧面板被挤出视口', () => {
-    const css = readCssAggregate(CSS_PATH);
+    const css = readFileSync(CSS_PATH, 'utf8');
     assert.match(css, /\.asset-lightbox \{[^}]*width:100%;\s*max-width:100%;/);
     assert.match(css, /\.asset-detail-viewer-page \{[^}]*max-width:100%;[^}]*min-width:0;[^}]*overflow:hidden;/);
     assert.match(css, /\.asset-detail-viewer-body \{[^}]*width:100%;\s*max-width:100%;\s*min-width:0;[^}]*overflow:hidden;/);
@@ -34,7 +33,7 @@ test('QIN-661 AC1：画布查看器外层与工具栏约束横向不溢出，避
 });
 
 test('QIN-661 AC2：LUT 页与主视图右侧详情栏折叠态保持在 Grid 内容区列内，起止高度与黑金样式一致', async () => {
-    const css = readCssAggregate(CSS_PATH);
+    const css = readFileSync(CSS_PATH, 'utf8');
     assert.doesNotMatch(css, /\.registry-detail-panel\.is-collapsed\s*\{[^}]*position:\s*absolute/);
     assert.match(css, /\.registry-detail-panel\.is-collapsed\s*\{[^}]*position:relative;[^}]*height:100%;/);
     assert.match(css, /\.asset-manager-root\.asset-tree-layout\.asset-manager-root-page-lut\.registry-detail-collapsed\s*\{\s*grid-template-columns:240px minmax\(0,1fr\) 44px;\s*\}/);
@@ -60,7 +59,7 @@ test('QIN-661 AC2：LUT 页与主视图右侧详情栏折叠态保持在 Grid �
 });
 
 test('QIN-661 AC3：多素材画布右侧面板折叠态保留触发属性并对齐 LUT 黑金窄条展开结构，且适配 dark/light 主题', async () => {
-    const css = readCssAggregate(CSS_PATH);
+    const css = readFileSync(CSS_PATH, 'utf8');
     assert.match(css, /\.asset-detail-viewer-body\.asset-detail-media-library-layout > \.asset-detail-media-sidebar\.is-collapsed\s*\{/);
     assert.match(css, /\.asset-detail-media-sidebar-expand-label\s*\{[^}]*writing-mode:vertical-rl;/);
     const sidebarStart = css.indexOf('.asset-detail-viewer-body.asset-detail-media-library-layout > .asset-detail-media-sidebar.is-collapsed {');
@@ -100,7 +99,7 @@ test('QIN-661 AC3：多素材画布右侧面板折叠态保留触发属性并对
 });
 
 test('QIN-661 AC5/AC6：文件名下移至文件格式同级首行、单行中间省略底部对齐，版本历史按钮左对齐且对齐黑金样式', async () => {
-    const css = readCssAggregate(CSS_PATH);
+    const css = readFileSync(CSS_PATH, 'utf8');
     assert.match(css, /\.registry-detail-image-version > button:first-child\s*\{[^}]*justify-items:start;/);
     assert.match(css, /\.registry-detail-image-version\.is-selected\s*\{[^}]*border-color:var\(--gold-primary/);
     assert.match(css, /\.asset-detail-facts > div\s*\{[^}]*min-height:32px;\s*padding:8px 0 6px;[^}]*align-items:end;/);
@@ -127,7 +126,7 @@ test('QIN-661 AC5/AC6：文件名下移至文件格式同级首行、单行中�
 });
 
 test('QIN-661 补充：画布工具栏独立于分栏铺满顶部，非画布（音频/LUT等）详情折叠后可正常展开', async () => {
-    const css = readCssAggregate(CSS_PATH);
+    const css = readFileSync(CSS_PATH, 'utf8');
     assert.match(css, /\.asset-detail-viewer-page\.is-media-canvas-mode\s*\{\s*grid-template-rows:auto minmax\(0,1fr\) !important;\s*\}/);
     assert.match(css, /\.asset-detail-inspector\.is-collapsed \.asset-detail-inspector-head\s*\{[^}]*flex-direction:column;/);
     assert.match(css, /\.asset-detail-inspector\.is-collapsed \.asset-detail-inspector-head > strong\s*\{[^}]*writing-mode:vertical-rl;/);

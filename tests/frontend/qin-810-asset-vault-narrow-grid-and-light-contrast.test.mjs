@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync, spawn } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const readRepo = (rel) => String(rel).endsWith('.css') ? readCssAggregate(path.join(ROOT, rel)) : readFileSync(path.join(ROOT, rel), 'utf8');
+const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 const TEST_FILE_REL = 'tests/frontend/qin-810-asset-vault-narrow-grid-and-light-contrast.test.mjs';
 
 test('QIN-810 静态门禁: 窄屏单列规则覆盖三子页且优先级与源码顺序胜出，亮色元数据使用语义 Token', () => {

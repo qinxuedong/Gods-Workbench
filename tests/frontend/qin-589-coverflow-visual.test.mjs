@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /** QIN-589 / QIN-686：Coverflow 全屏主查看器与嵌入式模式回归。 */
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -7,7 +6,7 @@ import {createContext, runInContext} from 'node:vm';
 
 const COVERFLOW = readFileSync(new URL('../../web/js/modules/asset-manager/coverflow.js', import.meta.url), 'utf8');
 const COVERFLOW_CSS = readFileSync(new URL('../../web/css/pages/asset-manager-coverflow.css', import.meta.url), 'utf8');
-const VAULT_CSS = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
+const VAULT_CSS = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
 const MANIFEST = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 
 function readStringConstant(source, name) {

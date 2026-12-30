@@ -23,6 +23,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {
+  runEpisodePipelineBundle,
+  runProductionControllerBundle,
+} from './production-bundle-harness.mjs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -435,8 +439,8 @@ function createProductionHarness({ search = '?project_id=proj-828&pipeline_id=pi
   sandbox.window = sandbox;
 
   const context = vm.createContext(sandbox);
-  vm.runInContext(readText('web/js/modules/episode-pipeline.js'), context, { filename: 'episode-pipeline.js' });
-  vm.runInContext(readText('web/js/controllers/production-controller.js'), context, { filename: 'production-controller.js' });
+  runEpisodePipelineBundle(context);
+  runProductionControllerBundle(context);
   return {
     api: sandbox.WorkbenchProduction,
     elements,

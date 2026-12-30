@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 // QIN-680：把「建议 / 未归属 / 资产设置」从嵌入式顶栏搬到外壳左栏「资产总览」页脚。
 // 行为证据用真实模块加载（qin-602 harness）与真实 controller vm 执行，不用源码文本匹配当通过依据。
 import assert from 'node:assert/strict';
@@ -87,7 +86,7 @@ test('AC1 样式补订：按钮只留图标 + 数字，文字由悬停 title/ari
     // 文字从视觉隐藏（无障碍 clip 模式），不占按钮尺寸。
     assert.match(html, /\.asset-shell-vault-footer-entry \.asset-shell-vault-footer-label \{[^}]*clip-path: inset\(50%\)/);
 
-    const css = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+    const css = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
     const overlay = css.match(/\.governance-drawer-overlay \{([^}]*)\}/);
     assert.ok(overlay, '缺少治理弹窗浮层样式');
     assert.match(overlay[1], /align-items:\s*center/);

@@ -33,10 +33,9 @@ const apiSettingsCss = fs.readFileSync(
   path.join(REPO_ROOT, 'web/css/pages/api-settings.css'),
   'utf8',
 );
-const productionControllerJs = fs.readFileSync(
-  path.join(REPO_ROOT, 'web/js/controllers/production-controller.js'),
-  'utf8',
-);
+import { readProductionControllerBundle } from './production-bundle-harness.mjs';
+
+const productionControllerJs = readProductionControllerBundle(REPO_ROOT);
 
 function createClassList(initial = []) {
   const set = new Set(initial);

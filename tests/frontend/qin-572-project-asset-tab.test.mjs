@@ -1,16 +1,15 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 // QIN-572: 资产库项目标签清除中间空栏、重置筛选并支持项目下拉选择
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const vaultCss = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
+const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
 const cleanVaultCss = vaultCss.replace(/\/\*[\s\S]*?\*\//g, '');
 const managerJs = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 test('AC1: vault 嵌入态项目视图网格首列收为零宽，消除 240px 空白列', () => {
   // 必须存在针对 .asset-manager-root-page-projects 的零宽规则
-  assert.match(cleanVaultCss, /html\.vault-shell-embedded body\.gw-signal\.gw-page--asset-manager #assetManagerRoot\.asset-manager-root-page-projects\s*\{\s*grid-template-columns:\s*0\s+minmax\(0,1fr\)(?:\s*!important)?;/);
+  assert.match(cleanVaultCss, /html\.vault-shell-embedded body\.gw-signal\.gw-page--asset-manager #assetManagerRoot\.asset-manager-root-page-projects\s*\{\s*grid-template-columns:\s*0\s+minmax\(0,1fr\)\s*!important;/);
   // 三列兜底选择器必须排除 .asset-manager-root-page-projects
   assert.match(vaultCss, /#assetManagerRoot:not\(\.asset-manager-root-registry\):not\(\.asset-manager-root-library\):not\(\.asset-manager-root-page-scripts\):not\(\.asset-manager-root-page-projects\)/);
 });

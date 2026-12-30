@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-659 (#821) 左侧挂载文件夹树黑金视觉重构与根菜单「显示 / 隐藏空文件夹」前端测试
  */
@@ -9,7 +8,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const readText = rel => String(rel).endsWith('.css') ? readCssAggregate(path.join(ROOT, rel)) : fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const readText = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 const workspaceCss = readText('web/css/base/workspace-pages.css');
 const managerCss = readText('web/css/pages/asset-manager.css');

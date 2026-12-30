@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * Copyright 2026 qinxuedong (Gods-Workbench Authors)
  * SPDX-License-Identifier: FSL-1.1-Apache-2.0
@@ -31,7 +30,7 @@ import {createContext, runInContext} from 'node:vm';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
-const read = rel => String(rel).endsWith('.css') ? readCssAggregate(path.join(ROOT, rel)) : readFileSync(path.join(ROOT, rel), 'utf8');
+const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
 
 const PAGE_TITLES = {
   index: '总控中心',
@@ -709,7 +708,19 @@ test('B1 assets-controller setVaultStatus/mirrorFrameDegradation 优先走消息
 
 test('C1 真实运行行为：workflow-controller 书名号去重（杀 B1）与 workbench-shell workshop 路由标题兜底（杀 B2）', async () => {
   // 1) 杀 B1：整文件加载 workflow-controller.js，真实触发 WorkbenchWorkshop.nextProject() 处理已带《》的项目名
-  const wfSrc = read('web/js/controllers/workflow-controller.js');
+  const wfSrc = [
+    'web/js/modules/workflow/workflow-state.js',
+    'web/js/modules/workflow/workflow-normalize.js',
+    'web/js/modules/workflow/workflow-catalog.js',
+    'web/js/modules/workflow/workflow-comfy-bridge.js',
+    'web/js/modules/workflow/workflow-editor.js',
+    'web/js/modules/workflow/workflow-media.js',
+    'web/js/modules/workflow/workflow-canvas.js',
+    'web/js/modules/workflow/workflow-runner.js',
+    'web/js/modules/workflow/workflow-import.js',
+    'web/js/modules/workflow/workflow-events.js',
+    'web/js/controllers/workflow-controller.js',
+  ].map(read).join('\n');
   const wfTitleEl = {id: 'workshopProjectTitle', textContent: '《神谕之地》· 工作流', style: {}, dataset: {}, classList: {add() {}, remove() {}, toggle() {}, contains: () => false}};
   const wfLoc = new URL('https://workbench.local/static/pages/workflow.html?project_id=proj-a');
   const wfStore = new Map([['workspace_project_id', 'proj-a'], ['workspace_project_name', '神谕之地']]);

@@ -1,4 +1,3 @@
-import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-631 原生公共下拉组件试点：两页复用与新增违规 CI 必失败
  * 测试覆盖：AC1～AC10，GW-DoD-v1 规范，反向违规拦截与旧基线棘轮只减不增
@@ -109,8 +108,8 @@ export const FROZEN_BASELINE_SELECTS = [
     "pattern": "data-move-project"
   },
   {
-    "file": "web/js/controllers/workflow-controller.js",
-    "line": 2308,
+    "file": "web/js/modules/workflow/workflow-editor.js",
+    "line": 60,
     "col": 13,
     "pattern": "data-widget-control"
   },
@@ -307,62 +306,62 @@ export const FROZEN_BASELINE_SELECTS = [
     "pattern": "ws-create-project"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 165,
+    "file": "web/js/modules/episode-pipeline/episode-state.js",
+    "line": 181,
     "col": 465,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 424,
+    "file": "web/js/modules/episode-pipeline/episode-script-view.js",
+    "line": 206,
     "col": 15,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 457,
+    "file": "web/js/modules/episode-pipeline/episode-script-view.js",
+    "line": 239,
     "col": 15,
     "pattern": "data-script-mode"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1004,
+    "file": "web/js/modules/episode-pipeline/episode-assets-view.js",
+    "line": 333,
     "col": 17,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1133,
+    "file": "web/js/modules/episode-pipeline/episode-storyboard-cards.js",
+    "line": 38,
     "col": 7,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1803,
+    "file": "web/js/modules/episode-pipeline/episode-video-view.js",
+    "line": 167,
     "col": 665,
     "pattern": "data-pipeline-select"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1873,
+    "file": "web/js/modules/episode-pipeline/episode-video-view.js",
+    "line": 237,
     "col": 15,
     "pattern": "w-full"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 2750,
+    "file": "web/js/modules/episode-pipeline/episode-video-context.js",
+    "line": 246,
     "col": 18,
     "pattern": "data-video-context-canvas"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 2751,
+    "file": "web/js/modules/episode-pipeline/episode-video-context.js",
+    "line": 247,
     "col": 18,
     "pattern": "data-video-context-entity"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 3082,
+    "file": "web/js/modules/episode-pipeline/episode-assets-actions.js",
+    "line": 420,
     "col": 1254,
     "pattern": "data-asset-detail-field"
   }
@@ -434,7 +433,7 @@ export function collectUnenhancedSelects(repoRoot = REPO_ROOT) {
 
   for (const file of files) {
     const relPath = path.relative(repoRoot, file).split(path.sep).join('/');
-    const content = String(file).endsWith('.css') ? readCssAggregate(file) : fs.readFileSync(file, 'utf8');
+    const content = fs.readFileSync(file, 'utf8');
     const instances = extractSelectInstancesFromContent(content, relPath);
     for (const inst of instances) {
       unenhancedMatches.push(inst);
@@ -742,7 +741,7 @@ describe('QIN-631 原生公共下拉组件最小试点契约测试', () => {
     assert.ok(fs.existsSync(jsPath), 'JS 控制器必须存在');
     assert.ok(fs.existsSync(docPath), '契约文档必须存在');
 
-    const cssContent = readCssAggregate(cssPath);
+    const cssContent = fs.readFileSync(cssPath, 'utf8');
     assert.ok(cssContent.includes('.gw-select-shell'), 'CSS 必须定义 .gw-select-shell');
     assert.ok(cssContent.includes('.gw-native-select-input'), 'CSS 必须定义 .gw-native-select-input');
     assert.ok(cssContent.includes('var(--gw-control-bg)'), '必须使用 --gw-control-bg Token');

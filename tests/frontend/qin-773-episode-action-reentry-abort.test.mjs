@@ -11,8 +11,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { EPISODE_PIPELINE_SCRIPT_PATHS } from './production-bundle-harness.mjs';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const MODULE_PATH = path.join(ROOT, 'web', 'js', 'modules', 'episode-pipeline.js');
+const MODULE_PATHS = EPISODE_PIPELINE_SCRIPT_PATHS.map(rel => path.join(ROOT, rel));
 const PROJECT_ID = 'proj-qin-773';
 const PIPELINE_ID = 'pipeline-qin-773';
 const WORKSPACE_KEY = `gwb_episode_workspace_v2:${PIPELINE_ID}`;
@@ -673,10 +675,13 @@ async function createHarness({ initialStageStatus = {} } = {}) {
   setGlobal('cancelAnimationFrame', () => {});
 
   const moduleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qin773-module-'));
-  const moduleCopy = path.join(moduleDir, 'episode-pipeline.mjs');
-  fs.copyFileSync(MODULE_PATH, moduleCopy);
-  const expectedSha = crypto.createHash('sha256').update(fs.readFileSync(MODULE_PATH)).digest('hex');
-  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(moduleCopy)).digest('hex'), expectedSha);
+  const moduleCopies = MODULE_PATHS.map((srcPath, idx) => {
+    const dest = path.join(moduleDir, `${String(idx).padStart(2, '0')}-${path.basename(srcPath, '.js')}.mjs`);
+    fs.copyFileSync(srcPath, dest);
+    const expectedSha = crypto.createHash('sha256').update(fs.readFileSync(srcPath)).digest('hex');
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex'), expectedSha);
+    return dest;
+  });
 
   const root = () => document.getElementById('episodePipeline');
   const toastEl = () => document.getElementById('episodeToast');
@@ -693,7 +698,10 @@ async function createHarness({ initialStageStatus = {} } = {}) {
   const readWorkspace = () => JSON.parse(storage.getItem(WORKSPACE_KEY) || '{}');
 
   try {
-    await import(`${pathToFileURL(moduleCopy).href}?qin773=${Date.now()}_${Math.random()}`);
+    const bust = `${Date.now()}_${Math.random()}`;
+    for (const copyPath of moduleCopies) {
+      await import(`${pathToFileURL(copyPath).href}?qin773=${bust}`);
+    }
     await waitFor(() => root().querySelector('[data-script-review]') && root().querySelector('[data-stage-start="script"],[data-stage-retry="script"]'), '初始剧集页面完成渲染');
   } catch (error) {
     for (const [key, value] of savedGlobals) {
@@ -1477,10 +1485,13 @@ async function createBackendContractHarness({ initialStageStates = {}, workspace
   setGlobal('cancelAnimationFrame', () => {});
 
   const moduleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qin773-r3-module-'));
-  const moduleCopy = path.join(moduleDir, 'episode-pipeline.mjs');
-  fs.copyFileSync(MODULE_PATH, moduleCopy);
-  const expectedSha = crypto.createHash('sha256').update(fs.readFileSync(MODULE_PATH)).digest('hex');
-  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(moduleCopy)).digest('hex'), expectedSha);
+  const moduleCopies = MODULE_PATHS.map((srcPath, idx) => {
+    const dest = path.join(moduleDir, `${String(idx).padStart(2, '0')}-${path.basename(srcPath, '.js')}.mjs`);
+    fs.copyFileSync(srcPath, dest);
+    const expectedSha = crypto.createHash('sha256').update(fs.readFileSync(srcPath)).digest('hex');
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex'), expectedSha);
+    return dest;
+  });
 
   const root = () => document.getElementById('episodePipeline');
   const toastEl = () => document.getElementById('episodeToast');
@@ -1500,7 +1511,10 @@ async function createBackendContractHarness({ initialStageStates = {}, workspace
   const getBackboneStage = code => (backboneStages ? structuredClone(backboneStages.find(item => item.stage_code === code)) : null);
 
   try {
-    await import(`${pathToFileURL(moduleCopy).href}?qin773r3=${Date.now()}_${Math.random()}`);
+    const bust = `${Date.now()}_${Math.random()}`;
+    for (const copyPath of moduleCopies) {
+      await import(`${pathToFileURL(copyPath).href}?qin773r3=${bust}`);
+    }
     await waitFor(() => root().querySelector('button[data-stage-start="script"],button[data-stage-retry="script"]'), '初始剧集页面完成渲染', 4000);
   } catch (error) {
     for (const [key, value] of savedGlobals) {
