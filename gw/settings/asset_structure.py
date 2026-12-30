@@ -19,7 +19,7 @@ from __future__ import annotations
 import copy
 import threading
 from collections.abc import Iterable, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from gw.core.errors import CleanroomException
@@ -41,7 +41,7 @@ ALLOWED_STRUCTURE_KINDS = frozenset({"version", "group"})
 
 def _now_iso() -> str:
     """生成标准 ISO 8601 UTC 时间戳字符串。"""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _normalize_asset_ids(raw: Any, label: str) -> list[str]:

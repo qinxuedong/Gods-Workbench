@@ -54,6 +54,7 @@ from gw.settings.storage_settings import (
 
 
 def _storage_settings_service() -> StorageSettingsService:
+    """动态解析门面单例，保证对 gw.settings.service.default_storage_settings_service 的测试替换生效。"""
     facade = sys.modules.get("gw.settings.service")
     return getattr(facade, "default_storage_settings_service", default_storage_settings_service)
 

@@ -24,22 +24,8 @@ from typing import Any
 
 from gw.core import storage
 from gw.core.errors import CleanroomException
-from gw.settings.directory_browser import (
-    DIRECTORY_BROWSE_LIMIT,
-    browse_directories as _browse_directories,
-    commit_extra_entries as _commit_extra_entries,
-    directory_browse_roots as _directory_browse_roots,
-    excluded_browse_directory_names as _excluded_browse_directory_names,
-    is_directory_link as _is_directory_link,
-    list_removed_local_libraries as _list_removed_local_libraries,
-    move_entries_to_removed as _move_entries_to_removed,
-    purge_entries as _purge_entries,
-    reject_directory_symlinks as _reject_directory_symlinks,
-    restore_or_recreate_removed_entry as _restore_or_recreate_removed_entry,
-    restore_removed_entries as _restore_removed_entries,
-    revert_moved_entries as _revert_moved_entries,
-    rollback_restored_entry as _rollback_restored_entry,
-)
+from gw.settings import directory_browser
+from gw.settings.directory_browser import DIRECTORY_BROWSE_LIMIT
 from gw.settings.models import (
     DATA_STATUS_NOT_CONFIGURED,
     DATA_STATUS_OK,
@@ -133,23 +119,29 @@ class StorageSettingsService:
 
     @staticmethod
     def _directory_browse_roots() -> list[dict[str, str]]:
-        return _directory_browse_roots()
+        return directory_browser.directory_browse_roots()
 
     @staticmethod
     def _is_directory_link(path: Path, info: Any | None = None) -> bool:
-        return _is_directory_link(path, info)
+        return directory_browser.is_directory_link(path, info)
 
-    @staticmethod
-    def _reject_directory_symlinks(path: Path) -> None:
-        _reject_directory_symlinks(path)
+    @classmethod
+    def _reject_directory_symlinks(cls, path: Path) -> None:
+        directory_browser.reject_directory_symlinks(path, link_checker=cls._is_directory_link)
 
     @staticmethod
     def _excluded_browse_directory_names() -> frozenset[str]:
-        return _excluded_browse_directory_names()
+        return directory_browser.excluded_browse_directory_names()
 
     def browse_directories(self, path: str | None = None) -> dict[str, Any]:
         """只读列出服务器目录；限制单次结果数并跳过不可访问的子项。"""
-        return _browse_directories(path)
+        return directory_browser.browse_directories(
+            path,
+            roots_provider=self._directory_browse_roots,
+            excluded_names_provider=self._excluded_browse_directory_names,
+            symlink_rejector=self._reject_directory_symlinks,
+            link_checker=self._is_directory_link,
+        )
 
     @staticmethod
     def _build_snapshot(state: dict[str, Any]) -> StorageSettingsSnapshot:
@@ -382,7 +374,7 @@ class StorageSettingsService:
                 "configured_before": bool(state.get("configured", False)),
                 "registered_revision": revision + 1,
             }
-            _commit_extra_entries(
+            directory_browser.commit_extra_entries(
                 state, entries, local_library_names=names, local_library_order=order,
                 resource_folder_registration_owners=owners,
                 resource_folder_registration_meta=registration_meta, configured=True,
@@ -428,7 +420,7 @@ class StorageSettingsService:
             owners.pop(source_id, None)
             extra.update(resource_folder_registration_owners=owners, resource_folder_registration_meta=registration_meta)
             if rollback:
-                _commit_extra_entries(state, entries, **extra)
+                directory_browser.commit_extra_entries(state, entries, **extra)
             else:
                 state.update(extra)
                 state["revision"] = int(state.get("revision", 1)) + 1
@@ -438,21 +430,21 @@ class StorageSettingsService:
         return changed
 
     def move_entries_to_removed(self, target_ids: set[str], target_paths: list[str]) -> list[dict[str, Any]]:
-        return _move_entries_to_removed(self._state, target_ids, target_paths)
+        return directory_browser.move_entries_to_removed(self._state, target_ids, target_paths)
 
     def revert_moved_entries(self, moved_entries: list[dict[str, Any]]) -> None:
-        _revert_moved_entries(self._state, moved_entries)
+        directory_browser.revert_moved_entries(self._state, moved_entries)
 
     def restore_removed_entries(self, target_ids: set[str], target_paths: list[str]) -> list[dict[str, Any]]:
-        return _restore_removed_entries(self._state, target_ids, target_paths)
+        return directory_browser.restore_removed_entries(self._state, target_ids, target_paths)
 
     def list_removed_local_libraries(self) -> list[dict[str, Any]]:
-        return _list_removed_local_libraries(self._state)
+        return directory_browser.list_removed_local_libraries(self._state)
 
     def restore_or_recreate_removed_entry(
         self, *, source_id: str, root_id: str, name: str, primary_path: str, alias_path: str,
     ) -> dict[str, Any]:
-        return _restore_or_recreate_removed_entry(
+        return directory_browser.restore_or_recreate_removed_entry(
             self._state,
             source_id=source_id,
             root_id=root_id,
@@ -462,10 +454,10 @@ class StorageSettingsService:
         )
 
     def rollback_restored_entry(self, token: dict[str, Any] | None) -> None:
-        _rollback_restored_entry(self._state, token)
+        directory_browser.rollback_restored_entry(self._state, token)
 
     def purge_entries(self, target_ids: set[str], target_paths: list[str]) -> None:
-        _purge_entries(self._state, target_ids, target_paths)
+        directory_browser.purge_entries(self._state, target_ids, target_paths)
 
     @staticmethod
     def _normalize_directory_mapping(dirs: dict[str, Any]) -> dict[str, Any]:

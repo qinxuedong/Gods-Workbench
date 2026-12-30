@@ -22,6 +22,7 @@ import json
 import os
 import re
 import stat
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -114,13 +115,15 @@ def is_directory_link(path: Path, info: Any | None = None) -> bool:
     return bool(callable(is_junction) and is_junction())
 
 
-def reject_directory_symlinks(path: Path) -> None:
+def reject_directory_symlinks(
+    path: Path, *, link_checker: Callable[[Path, Any | None], bool] = is_directory_link
+) -> None:
     """拒绝路径中的链接组件，避免浏览器沿链接跳出目录树。"""
     current = Path(path.anchor)
     for component in path.parts[1:]:
         current = current / component
         info = current.lstat()
-        if is_directory_link(current, info):
+        if link_checker(current, info):
             raise CleanroomException(400, "INVALID_PATH", "服务器目录浏览不允许经过符号链接")
 
 
@@ -139,7 +142,10 @@ def excluded_browse_directory_names() -> frozenset[str]:
 
 
 def _scan_subdirectories(
-    resolved: Path, excluded_names: frozenset[str]
+    resolved: Path,
+    excluded_names: frozenset[str],
+    *,
+    link_checker: Callable[[Path], bool] = is_directory_link,
 ) -> tuple[list[dict[str, str]], bool]:
     directories: list[dict[str, str]] = []
     truncated = False
@@ -151,7 +157,7 @@ def _scan_subdirectories(
                 if entry.name.casefold() in excluded_names:
                     continue
                 child = Path(entry.path)
-                if is_directory_link(child):
+                if link_checker(child):
                     continue
                 directories.append({"name": entry.name, "path": str(child)})
                 if len(directories) > DIRECTORY_BROWSE_LIMIT:
@@ -164,10 +170,17 @@ def _scan_subdirectories(
     return directories, truncated
 
 
-def browse_directories(path: str | None = None) -> dict[str, Any]:
+def browse_directories(
+    path: str | None = None,
+    *,
+    roots_provider: Callable[[], list[dict[str, str]]] = directory_browse_roots,
+    excluded_names_provider: Callable[[], frozenset[str]] = excluded_browse_directory_names,
+    symlink_rejector: Callable[[Path], None] = reject_directory_symlinks,
+    link_checker: Callable[[Path], bool] = is_directory_link,
+) -> dict[str, Any]:
     """只读列出服务器目录；限制单次结果数并跳过不可访问的子项。"""
     if path is None or not str(path).strip():
-        roots = directory_browse_roots()
+        roots = roots_provider()
         return {
             "path": None, "parent": None, "directories": roots,
             "limit": DIRECTORY_BROWSE_LIMIT, "truncated": len(roots) > DIRECTORY_BROWSE_LIMIT,
@@ -177,13 +190,13 @@ def browse_directories(path: str | None = None) -> dict[str, Any]:
     if len(raw_path) > 4096 or "\x00" in raw_path or not os.path.isabs(raw_path) or ".." in path_parts:
         raise CleanroomException(400, "INVALID_PATH", "服务器目录必须是无路径穿越的绝对路径")
     target = Path(raw_path)
-    excluded_names = excluded_browse_directory_names()
+    excluded_names = excluded_names_provider()
     try:
-        reject_directory_symlinks(target)
+        symlink_rejector(target)
         resolved = target.resolve(strict=True)
         if not resolved.is_dir():
             raise CleanroomException(400, "INVALID_PATH", "所选路径不是目录")
-        directories, truncated = _scan_subdirectories(resolved, excluded_names)
+        directories, truncated = _scan_subdirectories(resolved, excluded_names, link_checker=link_checker)
     except CleanroomException:
         raise
     except FileNotFoundError as exc:
