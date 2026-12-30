@@ -5,7 +5,7 @@ import test from 'node:test';
 const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
 const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/lut.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = read('web/css/pages/asset-manager.css');
-const routes = read('gw/api/routes_asset_registry.py');
+const routes = read('gw/asset_registry/router/versions.py');
 
 /** QIN-581 保存段：从段首注释到 QIN-554 工作区函数之前。 */
 const saveSection = (() => {

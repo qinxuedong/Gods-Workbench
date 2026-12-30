@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from gw.agent_episode.gates import GateStore
-from gw.agent_episode.runtime_bridge import EpisodeRuntimeBridge as EpisodeRuntimeBridge
+from gw.agent_episode.runtime_bridge import EpisodeRuntimeBridge
 from gw.agent_episode.scoring import SCORING_RULE_VERSION, STAGE_WEIGHTS
 from gw.agent_runtime.adapters.global_scoped_tools import (
     GlobalPlanStore,
@@ -24,9 +24,7 @@ from gw.agent_runtime.adapters.global_scoped_tools import (
 from gw.agent_runtime.adapters.invocation import SafeInvocationDispatcher
 from gw.agent_runtime.adapters.pipeline_tools import PipelineToolServices
 from gw.agent_runtime.application import (
-    HostIdentityProjectAdapter as HostIdentityProjectAdapter,
-)
-from gw.agent_runtime.application import (
+    HostIdentityProjectAdapter,
     RuntimeAgentUseCase,
 )
 from gw.agent_runtime.errors import DomainError
@@ -66,14 +64,9 @@ from gw.core.config import (
     load_runtime_auth_config,
 )
 from gw.core.errors import CleanroomException, ForbiddenException, UnauthorizedException
-from gw.core.runtime_paths import (
-    RuntimePaths,
-)
-from gw.core.runtime_paths import (
-    resolve_runtime_paths as resolve_runtime_paths,
-)
+from gw.core.runtime_paths import RuntimePaths, resolve_runtime_paths
 from gw.core.storage import next_sequence
-from gw.projects_hub import service as projects_service_module  # noqa: F401
+from gw.projects_hub import service as projects_service_module
 from gw.projects_hub.service import ProjectsService, owner_key_for_context
 from gw.settings import chat as chat_runtime
 from gw.settings.execution_config import (
@@ -1763,9 +1756,13 @@ async def stop_agent_integration(app: Any) -> None:
 
 __all__ = [
     "AgentIntegration",
+    "EpisodeRuntimeBridge",
     "HostChatModelGateway",
+    "HostIdentityProjectAdapter",
     "UnknownCostBudget",
     "build_agent_integration",
+    "projects_service_module",
+    "resolve_runtime_paths",
     "start_agent_integration",
     "stop_agent_integration",
 ]

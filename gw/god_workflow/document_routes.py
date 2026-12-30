@@ -416,7 +416,12 @@ async def reparse_document(
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    """从已保存的原始来源（raw_payload）离线重解析并写入新版本。"""
+    """从已保存的原始来源（raw_payload）离线重解析并写入新版本。
+
+    只读本地已保存数据，绝不访问网络；``expected_version`` 过期返回 409，
+    无法重新解析时返回明确错误码且不修改任何数据。原版本先落入历史目录
+    再写新版本，因此中断后原数据仍完整可读回。
+    """
     context = _workflow_write_auth(authorization, x_user_role)
     body = await _json_body(request, allow_empty=True)
     body = body if isinstance(body, dict) else {}

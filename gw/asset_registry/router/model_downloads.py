@@ -449,4 +449,3 @@ def shutdown_model_downloads(*, timeout: float = 5.0) -> None:
                 _MODEL_DOWNLOAD_CANCEL_EVENTS.pop(root_key, None)
             _cleanup_residual_download_dirs(data_root)
             _MODEL_DOWNLOAD_SHUTDOWN_ROOTS.discard(root_key)
-

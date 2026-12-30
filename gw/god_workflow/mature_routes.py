@@ -154,7 +154,11 @@ async def mature_params(
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    """Persist mature-controller widget updates **and** promotion marks."""
+    """Persist mature-controller widget updates **and** promotion marks.
+
+    ``promoted`` is stored on the node widget itself so a later read through
+    ``GET /item/{id}`` can round-trip the extraction list.
+    """
     body = await _json_body(request)
     if not isinstance(body, dict):
         raise CleanroomException(400, "INVALID_REQUEST", "请求体必须是 JSON 对象")
@@ -252,7 +256,11 @@ async def mature_parse_link(
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    """从公开链接解析工作流并原子落盘至当前用户的主存储目录。"""
+    """从公开链接解析工作流并原子落盘至当前用户的主存储目录。
+
+    识别 RunningHub / LiblibAI 域名后走对应平台通道；纯 JSON 文本仍按画布解析。
+    凭据读取当前主体的本地配置或环境变量回退，解析请求不携带密钥。
+    """
     context = _auth(authorization, x_user_role, True)
     body = await _json_body(request)
     if not isinstance(body, dict) or not isinstance(body.get("url_or_text"), str):
@@ -437,7 +445,12 @@ async def mature_export(
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    """Format-branching export."""
+    """Format-branching export.
+
+    ``json`` returns the complete stored document (back-compat).  ``api`` returns
+    the ComfyUI API prompt map, ``node_info_list`` the RunningHub-style parameter
+    list, and ``canvas_contract`` the lightweight promoted-params-only contract.
+    """
     document = get_document(workflow_id, authorization, x_user_role)["workflow"]
     selected = (format or "json").lower()
     if selected == "json":
@@ -463,7 +476,13 @@ async def mature_auto_layout(
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    """Real Sugiyama-style layered layout, persisted under version CAS."""
+    """Real Sugiyama-style layered layout, persisted under version CAS.
+
+    Layering is forward longest-path, terminal nodes are pulled back to their
+    inputs, rows are ordered by bidirectional barycenter, and unconnected notes
+    are packed into their own block.  Positions are written back to the stored
+    document, so this is a mutating operation, not a read-only echo.
+    """
     context = _auth(authorization, x_user_role, True)
     body = await _json_body(request, allow_empty=True)
     expected = (

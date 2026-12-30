@@ -594,4 +594,3 @@ def operate_workspace_job(
     else:
         _edit_auth(authorization, x_user_role)
     return index_jobs.service().operate(job_id, action, _payload(payload), actor)
-

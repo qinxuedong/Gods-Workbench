@@ -539,4 +539,3 @@ def update_registry_asset_content_labels(
         ),
         "data_status": DATA_STATUS_OK,
     }
-

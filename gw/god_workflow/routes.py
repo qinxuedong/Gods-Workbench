@@ -24,7 +24,7 @@ from gw.god_workflow import (
     workflow_transfer_service,
     workspace_routes,
 )
-from gw.god_workflow.workflow_bundle_service import (  # noqa: F401
+from gw.god_workflow.workflow_bundle_service import (
     PROVIDER_ADAPTERS,
     _document_from_bundle,
     _fetch_provider_bundle,
@@ -32,18 +32,18 @@ from gw.god_workflow.workflow_bundle_service import (  # noqa: F401
     _promoted_params,
     _public_preview_from_bundle,
 )
-from gw.god_workflow.workflow_comfy_service import (  # noqa: F401
+from gw.god_workflow.workflow_comfy_service import (
     _PENDING_COMFY_COMMAND,
     COMFY_SETTINGS_PATH,
     _comfy_operation,
     _compare_local_document,
     _probe_comfy_url,
 )
-from gw.god_workflow.workflow_definition_service import (  # noqa: F401
+from gw.god_workflow.workflow_definition_service import (
     _comfy_call,
     _comfy_endpoint,
 )
-from gw.god_workflow.workflow_output_net_service import (  # noqa: F401
+from gw.god_workflow.workflow_output_net_service import (
     RH_DEFAULT_OUTPUT_HOSTS,
     _download_pinned_output,
     _getaddrinfo,
@@ -54,11 +54,11 @@ from gw.god_workflow.workflow_output_net_service import (  # noqa: F401
     _pinned_target,
     _resolve_pinned,
 )
-from gw.god_workflow.workflow_output_service import (  # noqa: F401
+from gw.god_workflow.workflow_output_service import (
     _collect_rh_task_outputs,
     _collect_task_outputs,
 )
-from gw.god_workflow.workflow_storage_service import (  # noqa: F401
+from gw.god_workflow.workflow_storage_service import (
     _STORAGE_LOCK,
     _auth,
     _resolve_workflow,
@@ -86,7 +86,11 @@ async def execute_task(
     x_user_role: str = Header("editor", alias="X-User-Role"),
     idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
 ):
-    """提交本地 ComfyUI 或云端执行，返回真实 task_id。"""
+    """提交本地 ComfyUI 执行，返回真实 task_id。
+
+    只走 ComfyUI 官方 ``POST /prompt``；未配置 ``GW_COMFYUI_URL`` 时返回标准
+    503，不下发任何请求，也不伪造 task_id。
+    """
     return await workflow_execution_service.execute_workflow_task(
         request, authorization, x_user_role, idempotency_key
     )
@@ -189,15 +193,54 @@ class _GodWorkflowRoutesFacadeModule(types.ModuleType):
 
     def __setattr__(self, name: str, value: Any) -> None:
         super().__setattr__(name, value)
+        if name.startswith("__") and name.endswith("__"):
+            return
         for mod in _SUBMODULES:
             if name in mod.__dict__:
                 setattr(mod, name, value)
 
     def __delattr__(self, name: str) -> None:
-        super().__delattr__(name)
-        for mod in _SUBMODULES:
-            if name in mod.__dict__:
-                delattr(mod, name)
+        was_in_facade = name in self.__dict__
+        if was_in_facade:
+            super().__delattr__(name)
+        if name in _FACADE_INITIAL_ATTRS:
+            for mod in _SUBMODULES:
+                if name in mod.__dict__:
+                    delattr(mod, name)
+        elif not was_in_facade:
+            raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+_FACADE_INITIAL_ATTRS: frozenset[str] = frozenset(sys.modules[__name__].__dict__.keys())
 sys.modules[__name__].__class__ = _GodWorkflowRoutesFacadeModule
+
+__all__ = [
+    "router",
+    "PROVIDER_ADAPTERS",
+    "_document_from_bundle",
+    "_fetch_provider_bundle",
+    "_node_info_list",
+    "_promoted_params",
+    "_public_preview_from_bundle",
+    "_PENDING_COMFY_COMMAND",
+    "COMFY_SETTINGS_PATH",
+    "_comfy_operation",
+    "_compare_local_document",
+    "_probe_comfy_url",
+    "_comfy_call",
+    "_comfy_endpoint",
+    "RH_DEFAULT_OUTPUT_HOSTS",
+    "_download_pinned_output",
+    "_getaddrinfo",
+    "_output_address_allowed",
+    "_output_allowed_hosts",
+    "_output_transport",
+    "_output_url_allowed",
+    "_pinned_target",
+    "_resolve_pinned",
+    "_collect_rh_task_outputs",
+    "_collect_task_outputs",
+    "_STORAGE_LOCK",
+    "_auth",
+    "_resolve_workflow",
+]

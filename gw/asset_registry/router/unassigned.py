@@ -262,4 +262,3 @@ async def move_unassigned_asset_to_project(
         project_id, owner_key=owner_key_for_context(context), role=context.role)
     return repo.move_asset_to_project(asset_id, project_id, expected_version,
                                       asset_owner_key(context), role=context.role)
-

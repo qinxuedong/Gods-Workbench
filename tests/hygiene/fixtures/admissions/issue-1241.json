@@ -38,6 +38,9 @@
     "gw/god_workflow/workflow_task_service.py",
     "gw/god_workflow/workflow_transfer_service.py",
     "gw/god_workflow/workspace_routes.py",
+    "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
+    "tests/frontend/qin-526-recycle-bin-governance.test.mjs",
+    "tests/frontend/qin-581-lut-save-version.test.mjs",
     "tests/hygiene/fixtures/admissions/issue-1241.json",
     "tests/hygiene/fixtures/code_health_baseline.json",
     "tests/hygiene/fixtures/comment_debt_baseline.json"

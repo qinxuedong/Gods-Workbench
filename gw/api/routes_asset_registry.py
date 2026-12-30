@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import sys
 import types
 from typing import Any
@@ -67,6 +68,7 @@ from gw.asset_registry.router import (
     versions as _versions_mod,
 )
 from gw.asset_registry.router.common import (
+    _annotate_has_provenance,
     _media_type,
     _read_auth,
     configure_cross_domain_hooks,
@@ -79,6 +81,7 @@ from gw.asset_registry.router.model_downloads import (
     _MODEL_DOWNLOAD_SHUTDOWN_ROOTS,
     _MODEL_DOWNLOAD_TERMINAL,
     _MODEL_DOWNLOAD_THREADS,
+    _recover_model_download_state,
     shutdown_model_downloads,
 )
 from gw.asset_registry.router.vector_runtime import (
@@ -93,6 +96,7 @@ from gw.asset_registry.router.vector_runtime import (
 )
 from gw.asset_registry.router.versions import _render_lut_asset
 from gw.asset_registry.service import DATA_STATUS_OK, default_asset_registry_service
+from gw.core import storage
 from gw.core.asset_visibility import asset_request_scope
 from gw.projects_hub.service import default_projects_service
 from gw.settings.service import (
@@ -105,7 +109,11 @@ router = APIRouter(
     tags=["asset-registry"],
     dependencies=[Depends(asset_request_scope)],
 )
-unassigned_router = APIRouter(prefix="/api/assets")
+unassigned_router = APIRouter(
+    prefix="/api/assets",
+    tags=["asset-registry"],
+    dependencies=[Depends(asset_request_scope)],
+)
 
 
 @router.get("", summary="读取素材注册表总览", status_code=status.HTTP_200_OK)
@@ -114,22 +122,22 @@ def get_registry_root(
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
-    raw = repo.readonly_registry_snapshot()
+    raw = repo.state().read()
+    from gw.core.asset_visibility import asset_visible
+
+    hidden_filter = repo.mounted_asset_hidden_filter()
     return {
-        "module": "asset_registry",
-        "ready": True,
+        "registry": "asset-registry",
         "revision": raw["revision"],
-        "assets_count": len(raw["assets"]),
-        "endpoints": [
-            "/api/asset-registry/status",
-            "/api/asset-registry/assets",
-            "/api/asset-registry/facets",
-            "/api/asset-registry/folders",
-            "/api/asset-registry/governance/overview",
-            "/api/asset-registry/presets",
-            "/api/asset-registry/recycle-bin",
-            "/api/asset-registry/remote-assets",
+        "assets": [
+            _annotate_has_provenance(item)
+            for item in repo.annotate_asset_provenance(
+                [a for a in raw["assets"].values() if asset_visible(a) and not hidden_filter(a)],
+                raw=raw,
+            )
         ],
+        "features": repo.features_snapshot()["features"],
+        "backend": "json-state",
         "data_status": DATA_STATUS_OK,
         "data_gaps": [],
     }
@@ -176,8 +184,9 @@ router.include_router(_folders_prefs_mod.router)
 unassigned_router.include_router(_unassigned_mod.router)
 
 atexit.register(shutdown_model_downloads)
-router.add_event_handler("startup", lambda: None)
-router.add_event_handler("shutdown", shutdown_model_downloads)
+with contextlib.suppress(Exception):  # 兼容不支持路由生命周期事件的精简路由器
+    router.add_event_handler("startup", lambda: _recover_model_download_state(storage.data_root()))
+    router.add_event_handler("shutdown", shutdown_model_downloads)
 
 _DELEGATE_MODULES: tuple[types.ModuleType, ...] = (
     _common_mod,
@@ -199,8 +208,8 @@ class _AssetRegistryRoutesFacadeModule(types.ModuleType):
 
     def __getattr__(self, name: str) -> Any:
         for mod in _DELEGATE_MODULES:
-            if hasattr(mod, name):
-                return getattr(mod, name)
+            if name in mod.__dict__:
+                return mod.__dict__[name]
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -208,16 +217,22 @@ class _AssetRegistryRoutesFacadeModule(types.ModuleType):
         if name.startswith("__") and name.endswith("__"):
             return
         for mod in _DELEGATE_MODULES:
-            if hasattr(mod, name):
+            if name in mod.__dict__:
                 setattr(mod, name, value)
 
     def __delattr__(self, name: str) -> None:
-        super().__delattr__(name)
-        for mod in _DELEGATE_MODULES:
-            if hasattr(mod, name):
-                delattr(mod, name)
+        was_in_facade = name in self.__dict__
+        if was_in_facade:
+            super().__delattr__(name)
+        if name in _FACADE_INITIAL_ATTRS:
+            for mod in _DELEGATE_MODULES:
+                if name in mod.__dict__:
+                    delattr(mod, name)
+        elif not was_in_facade:
+            raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+_FACADE_INITIAL_ATTRS: frozenset[str] = frozenset(sys.modules[__name__].__dict__.keys())
 sys.modules[__name__].__class__ = _AssetRegistryRoutesFacadeModule
 
 __all__ = [

@@ -56,8 +56,12 @@ def get_registry_facets(
     return repo.facets()
 
 
-@router.post("/builtin-luts/ensure", summary="幂等登记内置 LUT 包",
-             status_code=status.HTTP_200_OK)
+@router.post(
+    "/builtin-luts/ensure",
+    summary="幂等登记内置 LUT 包",
+    description="QIN-553：把内置 LUT 登记为资产（重复调用不产生重复条目）。",
+    status_code=status.HTTP_200_OK,
+)
 def ensure_builtin_lut_assets(
     reveal: bool = Query(False, description="true 时恢复显示已隐藏的内置 LUT"),
     authorization: str | None = Header(None),
@@ -474,4 +478,3 @@ def delete_remote_asset(
 ):
     _edit_auth(authorization, x_user_role)
     return repo.delete_remote_asset(asset_id)
-

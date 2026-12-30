@@ -354,6 +354,12 @@ def _run_shot_search_pipeline(query: str, bounded_limit: int, db_path: Path) -> 
 @router.get(
     "/search/shots",
     summary="镜头级素材检索",
+    description=(
+        "把候选资产下钻到镜头，返回可直接跳转的起止时间戳（MVP1-AC4）。\n\n"
+        "候选资产复用 ``HybridAssetSearcher`` 的双轨召回（关键词/向量、限流与降级\n"
+        "口径与资产检索完全一致），再按登记镜头做标签与摘要的词面加权。索引文件\n"
+        "不存在时如实返回 503，不伪造空结果或假成功。"
+    ),
     status_code=status.HTTP_200_OK,
     responses=_SHOT_SEARCH_RESPONSES,
 )
@@ -394,6 +400,13 @@ def search_registry_shots(
 @router.post(
     "/search-index/rebuild",
     summary="从注册表重建本地检索索引（文档 + 镜头 + 元数据）",
+    description=(
+        "产品化的索引重建入口（MVP1-AC10 / T7-F2）。\n\n"
+        "入库本身已带索引写入（``repository._upsert_asset_search_documents``），本端点\n"
+        "用于索引文件丢失、schema 调整或人工要求全量重建：只读 JSON 注册表真源，\n"
+        "先写临时文件再原子替换，失败保留旧索引并如实返回 500\n"
+        "``SEARCH_INDEX_REBUILD_FAILED``。响应只给统计与索引文件名，不回显绝对路径。"
+    ),
     status_code=status.HTTP_200_OK,
 )
 def rebuild_asset_search_index(
@@ -457,4 +470,3 @@ def rebuild_asset_search_index(
             response["vector_backfill_reason"] = "SHOT_VECTOR_BACKFILL_SUBMIT_FAILED"
             response["data_gaps"] = ["SHOT_VECTORS_BACKFILL_DEFERRED"]
     return response
-

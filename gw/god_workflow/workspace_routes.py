@@ -129,7 +129,10 @@ async def provider_fetch(
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    """按真实平台协议抓取工作流。"""
+    """按真实平台协议抓取工作流。
+
+    凭据来自当前主体设置或环境变量回退，解析请求不携带密钥。
+    """
     context = _auth(authorization, x_user_role, True)
     if provider not in PROVIDER_ADAPTERS:
         raise CleanroomException(400, "INVALID_PROVIDER", "不支持的工作流平台")
@@ -292,7 +295,11 @@ def workflow_clipboard(
     authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
-    """Per-principal clipboard history."""
+    """Per-principal clipboard history.
+
+    ``?text=`` records the caller's current clipboard snapshot so the server keeps
+    a real recent list instead of a static empty one; a plain GET only reads.
+    """
     context = _auth(authorization, x_user_role, False)
     latest_text = (request.query_params.get("text") or "").strip()
     if latest_text:

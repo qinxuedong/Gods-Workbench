@@ -532,4 +532,3 @@ def confirm_root_alias(
         repo.invalidate_removed_roots_cache()
         index_jobs.invalidate_root_facets_cache()
         return result
-

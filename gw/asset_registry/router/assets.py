@@ -572,4 +572,3 @@ def delete_registry_asset(
         closure_status="recovery_required",
         next_action="restore_reference",
     )
-

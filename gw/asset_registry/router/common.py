@@ -396,4 +396,3 @@ def _kind_from_name(name: str) -> str:
     if suffix in {".txt", ".md", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv"}:
         return "document"
     return "unknown"
-
