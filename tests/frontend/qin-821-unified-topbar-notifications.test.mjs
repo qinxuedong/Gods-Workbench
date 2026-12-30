@@ -715,7 +715,7 @@ test('AC3/B1/B4 真实运行：assets-controller showShellOrganizeToast（纯撤
   assert.equal(customActionCount, 1);
 
   // 2. 真实运行 organize.js 的 resolveOrganizeTopbarBus + showAssetOrganizeToast
-  const orgSrc = read('web/js/modules/asset-manager/organize.js');
+  const orgSrc = ['web/js/modules/asset-manager/organize.js', 'web/js/modules/asset-manager/organize-batch-ops.js', 'web/js/modules/asset-manager/organize-boards-render.js', 'web/js/modules/asset-manager/organize-boards.js', 'web/js/modules/asset-manager/organize-dialogs.js', 'web/js/modules/asset-manager/organize-folders-actions.js', 'web/js/modules/asset-manager/organize-folders-render.js', 'web/js/modules/asset-manager/organize-folders.js', 'web/js/modules/asset-manager/organize-libraries-render.js', 'web/js/modules/asset-manager/organize-libraries.js', 'web/js/modules/asset-manager/organize-projects.js', 'web/js/modules/asset-manager/organize-prompts.js', 'web/js/modules/asset-manager/organize-state.js'].map((rel) => read(rel)).join('\n');
   assert.doesNotMatch(orgSrc, /assetOrganizeToastTimer/);
   const orgResolveSrc = extractFunctionSource(orgSrc, 'resolveOrganizeTopbarBus');
   const orgToastSrc = extractFunctionSource(orgSrc, 'showAssetOrganizeToast');

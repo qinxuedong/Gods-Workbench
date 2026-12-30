@@ -650,7 +650,7 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
       'utf8',
     );
     const previewJs = fs.readFileSync(
-      path.join(REPO_ROOT, 'web/js/modules/asset-manager/preview.js'),
+      path.join(REPO_ROOT, 'web/js/modules/asset-manager/preview-document-render.js'),
       'utf8',
     );
     const guide = fs.readFileSync(
@@ -665,14 +665,20 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
   });
 
   test('P1-1 回归：资产库独立 iframe 窗口（无 window.GWTextSurface）下 preview.js 本地持久化与冷读恢复有效', () => {
-    const previewJs = fs.readFileSync(
-      path.join(REPO_ROOT, 'web/js/modules/asset-manager/preview.js'),
+    const previewStateJs = fs.readFileSync(
+      path.join(REPO_ROOT, 'web/js/modules/asset-manager/preview-state.js'),
       'utf8',
     );
-    const fnMatch = previewJs.match(
-      /const DETAIL_TEXT_ZOOM_STORAGE_KEY[\s\S]*?function writeDetailTextStoredZoom\([\s\S]*?\n\}/,
+    const previewDocJs = fs.readFileSync(
+      path.join(REPO_ROOT, 'web/js/modules/asset-manager/preview-document-render.js'),
+      'utf8',
     );
-    assert.ok(fnMatch, 'preview.js 必须定义自包含的 DETAIL_TEXT_ZOOM_STORAGE_KEY 与读写降级函数');
+    const keyMatch = previewStateJs.match(/export\s+(const DETAIL_TEXT_ZOOM_STORAGE_KEY\s*=\s*[^;]+;)/);
+    const fnMatch = previewDocJs.match(
+      /function normalizeDetailTextZoom\([\s\S]*?function writeDetailTextStoredZoom\([\s\S]*?\n\}/,
+    );
+    assert.ok(keyMatch && fnMatch, 'preview 模块必须定义自包含的 DETAIL_TEXT_ZOOM_STORAGE_KEY 与读写降级函数');
+    const combinedFn = `${keyMatch[1]}\n${fnMatch[0]}`;
 
     const store = new Map();
     const iframeCtx = {
@@ -688,7 +694,7 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
       },
     };
     vm.runInNewContext(
-      `${fnMatch[0]}\nthis.__api = { readDetailTextStoredZoom, writeDetailTextStoredZoom };`,
+      `${combinedFn}\nthis.__api = { readDetailTextStoredZoom, writeDetailTextStoredZoom };`,
       iframeCtx,
     );
     const { readDetailTextStoredZoom, writeDetailTextStoredZoom } = iframeCtx.__api;
@@ -721,7 +727,7 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
       },
     };
     vm.runInNewContext(
-      `${fnMatch[0]}\nthis.__api = { readDetailTextStoredZoom, writeDetailTextStoredZoom };`,
+      `${combinedFn}\nthis.__api = { readDetailTextStoredZoom, writeDetailTextStoredZoom };`,
       throwingCtx,
     );
     assert.equal(throwingCtx.__api.readDetailTextStoredZoom(), 1);

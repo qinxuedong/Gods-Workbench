@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const manager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const organize = readFileSync(new URL('../../web/js/modules/asset-manager/organize.js', import.meta.url), 'utf8');
-const settings = readFileSync(new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url), 'utf8');
+const organize = ['../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const settings = ['../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/settings-data-location.js', '../../web/js/modules/asset-manager/settings-directory-browser.js', '../../web/js/modules/asset-manager/settings-index-jobs-render.js', '../../web/js/modules/asset-manager/settings-index-jobs.js', '../../web/js/modules/asset-manager/settings-preferences.js', '../../web/js/modules/asset-manager/settings-roots-actions.js', '../../web/js/modules/asset-manager/settings-roots-render.js', '../../web/js/modules/asset-manager/settings-roots.js', '../../web/js/modules/asset-manager/settings-state.js', '../../web/js/modules/asset-manager/settings-storage.js', '../../web/js/modules/asset-manager/settings-templates.js', '../../web/js/modules/asset-manager/settings-thumbnails-render.js', '../../web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 test('QIN-596 AC2: 侧栏按钮/分组/空态/弹窗标题文案统一', () => {
   assert.match(manager, /aria-label="\+ 添加资源文件夹"/);
@@ -27,10 +27,15 @@ test('QIN-596 AC3: 共享管道——attach 内置 ensure，旧建看板入口�
 });
 
 test('QIN-596 AC5: 前端拒绝清单纯函数逐条（双端一致）', () => {
-  const start = settings.indexOf('const RESOURCE_FOLDER_BLOCKED_WIN_SEGMENTS');
-  const end = settings.indexOf('async function ensureCreateLibraryPathAllowedRoot');
-  assert.ok(start > 0 && end > start);
-  const extract = new Function(`${settings.slice(start, end)}\nreturn describeResourceFolderPathRejection;`);
+  const settingsStateSrc = readFileSync(new URL('../../web/js/modules/asset-manager/settings-state.js', import.meta.url), 'utf8');
+  const settingsRootsSrc = readFileSync(new URL('../../web/js/modules/asset-manager/settings-roots.js', import.meta.url), 'utf8');
+  const cStart = settingsStateSrc.indexOf('export const RESOURCE_FOLDER_BLOCKED_WIN_SEGMENTS');
+  const cEnd = settingsStateSrc.indexOf('// 域函数面注册', cStart);
+  const fStart = settingsRootsSrc.indexOf('function describeResourceFolderPathRejection');
+  const fEnd = settingsRootsSrc.indexOf('async function ensureCreateLibraryPathAllowedRoot');
+  assert.ok(cStart > 0 && cEnd > cStart && fStart > 0 && fEnd > fStart);
+  const snippet = settingsStateSrc.slice(cStart, cEnd).replace(/^export /gm, '') + '\n' + settingsRootsSrc.slice(fStart, fEnd);
+  const extract = new Function(`${snippet}\nreturn describeResourceFolderPathRejection;`);
   const reject = extract();
   // 拒绝样例（与后端契约测试 BLOCKED_SAMPLES 一致）
   assert.equal(reject('C:\\'), '盘符根目录不可添加为资源文件夹');
@@ -71,7 +76,7 @@ test('QIN-596 AC4/AC6: 权限提示、409 RESOLVING 与 known 必 reindex', () =
   assert.match(organize, /applyStorageSettingsData\(saved \|\| \{\}\);\s*\n\s*const existing = localLibraries\.find\(lib => pathCompareKey\(lib\.path\) === pathCompareKey\(cleanPath\)\);/);
   // known 命中必提交纯 reindex（attach 内，与 existingId 分支同口径）
   const attachStart = organize.indexOf('async function attachPathToAssetBoard');
-  const attachEnd = organize.indexOf('function renderBoardSourceModal');
+  const attachEnd = organize.indexOf('\nexport {', attachStart);
   const attachFn = organize.slice(attachStart, attachEnd);
   assert.match(attachFn, /reindexAssetSource\(source\.id\)/);
   assert.match(attachFn, /正在重建/);

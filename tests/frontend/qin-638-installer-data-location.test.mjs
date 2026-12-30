@@ -8,11 +8,14 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const SETTINGS_JS = path.join(REPO_ROOT, "web/js/modules/asset-manager/settings.js");
 
 function loadSettingsHarness() {
-  const source = fs.readFileSync(SETTINGS_JS, "utf8");
-  const start = source.indexOf("const DATA_LOCATION_LOAD_TIMEOUT_MS =");
+  const source = [
+    path.join(REPO_ROOT, "web/js/modules/asset-manager/settings-state.js"),
+    path.join(REPO_ROOT, "web/js/modules/asset-manager/settings-data-location.js"),
+  ].map((p) => fs.readFileSync(p, "utf8")).join("\n");
+  const start = source.indexOf("export const DATA_LOCATION_LOAD_TIMEOUT_MS =");
   const end = source.indexOf("async function startDataLocationMigration");
   assert.ok(start > -1 && end > start, "应能定位 dataLocationState 模块片段");
-  const snippet = source.slice(start, end);
+  const snippet = source.slice(start, end).replace(/^export /gm, "").replace(/^import .*$/gm, "");
 
   let fetchImpl = async () => ({ ok: true, json: async () => ({}) });
   let domHtml = "";

@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
 
 const assetManagerSrc = read('web/js/modules/asset-manager.js');
-const settingsSrc = read('web/js/modules/asset-manager/settings.js');
+const settingsSrc = ['web/js/modules/asset-manager/settings.js', 'web/js/modules/asset-manager/settings-data-location.js', 'web/js/modules/asset-manager/settings-directory-browser.js', 'web/js/modules/asset-manager/settings-index-jobs-render.js', 'web/js/modules/asset-manager/settings-index-jobs.js', 'web/js/modules/asset-manager/settings-preferences.js', 'web/js/modules/asset-manager/settings-roots-actions.js', 'web/js/modules/asset-manager/settings-roots-render.js', 'web/js/modules/asset-manager/settings-roots.js', 'web/js/modules/asset-manager/settings-state.js', 'web/js/modules/asset-manager/settings-storage.js', 'web/js/modules/asset-manager/settings-templates.js', 'web/js/modules/asset-manager/settings-thumbnails-render.js', 'web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => read(rel)).join('\n');
 const inboxSrc = read('web/js/modules/asset-manager/inbox.js');
 const uploadSrc = read('web/js/modules/asset-manager/upload.js');
 

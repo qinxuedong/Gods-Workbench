@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const manager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const organize = readFileSync(new URL('../../web/js/modules/asset-manager/organize.js', import.meta.url), 'utf8');
-const settings = readFileSync(new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url), 'utf8');
+const organize = ['../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const settings = ['../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/settings-data-location.js', '../../web/js/modules/asset-manager/settings-directory-browser.js', '../../web/js/modules/asset-manager/settings-index-jobs-render.js', '../../web/js/modules/asset-manager/settings-index-jobs.js', '../../web/js/modules/asset-manager/settings-preferences.js', '../../web/js/modules/asset-manager/settings-roots-actions.js', '../../web/js/modules/asset-manager/settings-roots-render.js', '../../web/js/modules/asset-manager/settings-roots.js', '../../web/js/modules/asset-manager/settings-state.js', '../../web/js/modules/asset-manager/settings-storage.js', '../../web/js/modules/asset-manager/settings-templates.js', '../../web/js/modules/asset-manager/settings-thumbnails-render.js', '../../web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function sliceBetween(source, startMarker, endMarker) {
   const start = source.indexOf(startMarker);
@@ -20,7 +20,7 @@ function loadResourceFolderDisplayName() {
 }
 
 function loadSettingsRenderer(roots) {
-  const source = sliceBetween(settings, 'function renderAllowedRootsSettings()', 'function renderGlobalDirectorySettings()');
+  const source = sliceBetween(settings, 'function renderAllowedRootsSettings()', 'async function registerAllowedRootPath(');
   const factory = new Function(
     'allowedRootSettingsState','canManageAllowedRoots','escapeAttr','escapeHtml','pendingPurgeRoot',
     'renderPurgeConfirmModal','canBrowseServerDirectories','ALLOWED_ROOT_FIELD_KEY','resourceFolderDisplayName','directoryScanState',
@@ -115,7 +115,7 @@ function loadFacetRefresh() {
 }
 
 test('AC1/AC2: one settings list shows active and removed roots with status and role-gated actions', () => {
-  const list = sliceBetween(settings, 'function renderAllowedRootsSettings()', 'function renderGlobalDirectorySettings()');
+  const list = sliceBetween(settings, 'function renderAllowedRootsSettings()', 'async function registerAllowedRootPath(');
   assert.match(list, /资源文件夹/);
   assert.match(list, /在线/);
   assert.match(list, /已移除/);
@@ -146,9 +146,9 @@ test('AC4: settings and sidebar invoke the registered shared action for both ope
 });
 
 test('AC5/AC6: shared action maps QIN-596 aliases, delegates unified cascade and clears selected view state', () => {
-  const identity = sliceBetween(organize, 'function resolveResourceFolderIdentity', 'function confirmResourceFolderPurge');
+  const identity = sliceBetween(organize, 'function resolveResourceFolderIdentity', 'async function executeResourceFolderAction');
   const action = sliceBetween(organize, 'async function executeResourceFolderAction', 'function removeResourceFolderViewState');
-  const cleanup = sliceBetween(organize, 'function removeResourceFolderViewState', 'function togglePreviewDeleteCategory');
+  const cleanup = sliceBetween(organize, 'function removeResourceFolderViewState', 'function acceptedAssetIndexJobId');
   assert.match(identity, /root_\[a-f0-9\]\{24\}/);
   assert.match(identity, /local_extra_/);
   assert.match(identity, /registryFacets\.roots/);
@@ -161,7 +161,7 @@ test('AC5/AC6: shared action maps QIN-596 aliases, delegates unified cascade and
 });
 
 test('AC7: purge requires two confirmations, is irreversible, and preserves source files', () => {
-  const confirm = sliceBetween(organize, 'function confirmResourceFolderPurge', 'async function executeResourceFolderAction');
+  const confirm = sliceBetween(organize, 'function confirmResourceFolderPurge', '\nfunction ');
   const request = sliceBetween(manager, 'async function saveAllowedRootPurge', "document.addEventListener('click', event => {");
   assert.match(confirm, /不可恢复/);
   assert.match(confirm, /不会删除源文件/);
@@ -172,10 +172,12 @@ test('AC7: purge requires two confirmations, is irreversible, and preserves sour
 });
 
 function loadResourceFolderActions({removeRoot = async () => ({}), purgeRoot = async () => ({}), confirms = [true], roots = [{id:'local_extra_abc_123', aliases:['root_0123456789abcdef01234567'], path:'C:/Media'}]} = {}) {
-  const start = organize.indexOf('let resourceFolderActionSeq = 0;');
-  const end = organize.indexOf('function togglePreviewDeleteCategory', start);
-  assert.ok(start >= 0 && end > start, 'resource-folder action block exists');
-  const source = organize.slice(start, end);
+  const start = organize.indexOf('function invalidateResourceFolderAction(){');
+  const end = organize.indexOf('function acceptedAssetIndexJobId(', start);
+  const confirmStart = organize.indexOf('function confirmResourceFolderPurge(');
+  const confirmEnd = organize.indexOf('\nfunction ', confirmStart + 1);
+  assert.ok(start >= 0 && end > start && confirmStart >= 0 && confirmEnd > confirmStart, 'resource-folder action block exists');
+  const source = `const organizeState = { resourceFolderActionSeq: 0, resourceFolderActionBusy: '', resourceFolderInternalViewSwitch: false };\n${organize.slice(confirmStart, confirmEnd)}\n${organize.slice(start, end)}`;
   const state = {
     registryFacets: {roots:[...roots]},
     registryAssetsQueryCache: {clear(){ this.cleared = true; }},

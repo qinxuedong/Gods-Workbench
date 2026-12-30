@@ -9,8 +9,8 @@ import vm from 'node:vm';
 
 const settingsPage = readFileSync(new URL('../../web/pages/settings.html', import.meta.url), 'utf8');
 const assetManager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const assetSettings = readFileSync(new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url), 'utf8');
-const preview = readFileSync(new URL('../../web/js/modules/asset-manager/preview.js', import.meta.url), 'utf8');
+const assetSettings = ['../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/settings-data-location.js', '../../web/js/modules/asset-manager/settings-directory-browser.js', '../../web/js/modules/asset-manager/settings-index-jobs-render.js', '../../web/js/modules/asset-manager/settings-index-jobs.js', '../../web/js/modules/asset-manager/settings-preferences.js', '../../web/js/modules/asset-manager/settings-roots-actions.js', '../../web/js/modules/asset-manager/settings-roots-render.js', '../../web/js/modules/asset-manager/settings-roots.js', '../../web/js/modules/asset-manager/settings-state.js', '../../web/js/modules/asset-manager/settings-storage.js', '../../web/js/modules/asset-manager/settings-templates.js', '../../web/js/modules/asset-manager/settings-thumbnails-render.js', '../../web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const preview = ['../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/preview-audio.js', '../../web/js/modules/asset-manager/preview-batch-jobs.js', '../../web/js/modules/asset-manager/preview-comfy.js', '../../web/js/modules/asset-manager/preview-document-render.js', '../../web/js/modules/asset-manager/preview-document.js', '../../web/js/modules/asset-manager/preview-events-actions.js', '../../web/js/modules/asset-manager/preview-events-render.js', '../../web/js/modules/asset-manager/preview-events.js', '../../web/js/modules/asset-manager/preview-image-editor-render.js', '../../web/js/modules/asset-manager/preview-image-editor.js', '../../web/js/modules/asset-manager/preview-image.js', '../../web/js/modules/asset-manager/preview-inspector-actions.js', '../../web/js/modules/asset-manager/preview-inspector-controls.js', '../../web/js/modules/asset-manager/preview-inspector-render.js', '../../web/js/modules/asset-manager/preview-inspector.js', '../../web/js/modules/asset-manager/preview-lightbox.js', '../../web/js/modules/asset-manager/preview-state.js', '../../web/js/modules/asset-manager/preview-video-actions.js', '../../web/js/modules/asset-manager/preview-video-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard.js', '../../web/js/modules/asset-manager/preview-video.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const assetsController = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
 
 function extractBlock(source, startMarker, endMarker) {
@@ -349,7 +349,9 @@ test('QIN-685: 场景浮窗按视口定位并支持点击外部关闭', () => {
     document:{documentElement:{clientWidth:724, clientHeight:900}, querySelectorAll:() => panel.classList.contains('is-open') ? [panel] : [], addEventListener:(type,handler) => { listeners[type] = handler; }},
     hydrateDetailVideoSegmentsPopover:() => {},
   });
-  const helpers = extractBlock(preview, 'function closeDetailVideoSegmentsPopover(', "\ndocument.addEventListener('click', event => {");
+  const helpers = extractBlock(preview, 'function closeDetailVideoSegmentsPopover(', '\nexport {')
+    + '\n'
+    + extractBlock(preview, 'function handleDetailVideoSegmentJump(', '\nfunction ');
   vm.runInContext(helpers, context);
   assert.equal(context.setDetailVideoSegmentsPopoverOpen(scope, true), true);
   assert.equal(panel.hidden, false);
@@ -411,7 +413,9 @@ test('QIN-685: 点击切片按帧率跳到本素材对应时码并开始播放',
     alignTimeToFps:(seconds,fps) => Math.round(seconds * fps) / fps,
     seekDetailVideoTo:(seconds,options) => { seek = {seconds,options}; },
   });
-  const helpers = extractBlock(preview, 'function closeDetailVideoSegmentsPopover(', "\ndocument.addEventListener('click', event => {");
+  const helpers = extractBlock(preview, 'function closeDetailVideoSegmentsPopover(', '\nexport {')
+    + '\n'
+    + extractBlock(preview, 'function handleDetailVideoSegmentJump(', '\nfunction ');
   vm.runInContext(helpers, context);
   assert.equal(context.handleDetailVideoSegmentJump(button), true);
   assert.equal(requestedId, 'asset-current');
