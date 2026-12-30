@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
 
-const js = readAssetManagerAggregate();
+const js = ['../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/media-canvas.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const managerCss = read('web/css/pages/asset-manager.css');
 const vaultCss = read('web/css/pages/asset-vault.css');
 

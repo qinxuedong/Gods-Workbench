@@ -183,9 +183,7 @@ _ROUTE_DOMAIN_PREFIXES = tuple(
 # 2026-10-07 观察：同批次引入的 gw/agent_episode 与 gw/agent_runtime 之间存在
 # 双向静态依赖（agent_episode.workflow -> agent_runtime.policy；agent_runtime.application
 # -> agent_episode.exports）。该环与本轮工作流改动正交，此处仅如实登记，不据以放宽断言。
-_BASELINE_DOMAIN_CYCLES: frozenset[tuple[str, ...]] = frozenset(
-    {("agent_episode", "agent_runtime")}
-)
+_BASELINE_DOMAIN_CYCLES: frozenset[tuple[str, ...]] = frozenset()
 
 
 def _git_ls_files(*args: str) -> list[str]:

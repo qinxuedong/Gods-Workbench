@@ -1528,6 +1528,7 @@ def test_native_open_never_overwrites_user_named_files(client, monkeypatch, tmp_
         "/api/god_workflow/open-in-comfy/" + workflow_id, headers=HEADERS
     ).json()
     assert "COMFY_WORKFLOW_WRITE_FAILED" in repeated["data_gaps"]
+    assert repeated["saved_path"] == ""
     assert target.read_text(encoding="utf-8") == "manually changed bridge file"
 
 

@@ -9,11 +9,10 @@
  * - AC5 测试登记到 node-files.txt 并完成卫生准入分片。
  */
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const MANAGER = readAssetManagerAggregate();
+const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/legacy-pages.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const CSS = readFileSync(
     new URL('../../web/css/pages/asset-manager.css', import.meta.url),
     'utf8'

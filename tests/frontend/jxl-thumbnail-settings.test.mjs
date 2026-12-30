@@ -9,10 +9,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import { createAssetViewHost, wait } from './qin-602-asset-view-harness.mjs';
 
-const ASSET_MANAGER = readAssetManagerAggregate();
+const ASSET_MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const ASSET_MANAGER_SETTINGS = readFileSync(
   new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url),
   'utf8'

@@ -5,11 +5,10 @@
  * AC4 非 admin 403 显式提示；AC5 测试登记 node-files.txt 与卫生准入分片。
  */
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const MANAGER = readAssetManagerAggregate();
+const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/legacy-pages.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const NODE_FILES = readFileSync(
     new URL('./node-files.txt', import.meta.url),
     'utf8'

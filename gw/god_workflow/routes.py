@@ -3654,10 +3654,10 @@ async def open_in_comfy(
         safe_filename = f"GW_{principal}_{workflow_id}_{graph_hash}.json"
 
         if effective_root:
-            def _write_comfy_wf() -> tuple[str | None, str | None]:
+            def _write_comfy_wf() -> tuple[str, str | None]:
                 base_p = Path(effective_root)
                 if not base_p.exists():
-                    return None, None
+                    return "", None
                 candidates = [
                     base_p / "ComfyUI" / "user" / "default" / "workflows",
                     base_p / "user" / "default" / "workflows",
@@ -3681,7 +3681,7 @@ async def open_in_comfy(
                             raise OSError("同名宿主文件已被修改，禁止覆盖") from None
                     return str(target), None
                 except OSError:
-                    return None, "COMFY_WORKFLOW_WRITE_FAILED"
+                    return "", "COMFY_WORKFLOW_WRITE_FAILED"
 
             saved_path_str, write_error = await asyncio.to_thread(_write_comfy_wf)
 

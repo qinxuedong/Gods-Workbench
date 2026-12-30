@@ -49,6 +49,14 @@ from .models import (
 )
 
 
+class ExportRejected(ValueError):
+    """Raised when an export is not bound to a current, safe approved version."""
+
+
+class ExportFormatMismatch(ExportRejected):
+    """A supported business format was requested for the wrong episode stage."""
+
+
 @dataclass(frozen=True, slots=True)
 class ExportPayload:
     """Binary text export with server-selected metadata, outside JSON persistence."""
@@ -74,6 +82,17 @@ class ArtifactExportPort(Protocol):
         approval: ApprovalRecord | None,
         format: TextExportFormat,
     ) -> ExportPayload: ...
+
+    def supported_formats(
+        self, stage: StageId
+    ) -> tuple[TextExportFormat, ...]: ...
+
+    def supported_formats_for_content(
+        self,
+        content: str,
+        *,
+        expected_stage: StageId | None = None,
+    ) -> tuple[TextExportFormat, ...]: ...
 
 
 class IdentityProjectPort(Protocol):

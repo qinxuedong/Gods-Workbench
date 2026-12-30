@@ -7,7 +7,6 @@
     "clients/browser-extension/options.js": 1,
     "clients/browser-extension/src/collect-client.js": 3,
     "clients/browser-extension/src/target-resolver.js": 3,
-    "gw/agent_episode/gates.py": 1,
     "gw/agent_episode/references.py": 3,
     "gw/agent_episode/runtime_bridge.py": 3,
     "gw/agent_runtime/adapters/asset_search_tool.py": 1,

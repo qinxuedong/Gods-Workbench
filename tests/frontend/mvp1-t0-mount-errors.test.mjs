@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const source = readAssetManagerAggregate();
+const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = readFileSync(new URL('../../web/css/pages/directory-settings.css', import.meta.url), 'utf8');
 
 test('directory settings expose persistent roots and mark environment roots read-only', () => {

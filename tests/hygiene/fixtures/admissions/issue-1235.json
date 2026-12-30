@@ -1,0 +1,11 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1235,
+  "authorization_basis": "GitHub Issue #1235 (QIN-848), 统一 11 组跨包同名模型与 ErrorDetail，消除 agent_episode ↔ agent_runtime 循环依赖",
+  "files": [
+    "gw/agent_runtime/gates.py",
+    "tests/contracts/agent/test_model_unification_and_acyclic_runtime.py",
+    "tests/hygiene/fixtures/admissions/issue-1235.json"
+  ],
+  "notes": "下沉门禁状态机唯一真源 gw/agent_runtime/gates.py，补充跨包唯一真源、错误基类继承、门禁冷读与导出端口纯 DI 契约测试及本票洁净室准入分片。"
+}

@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {pathCompareKey} from '../../web/js/modules/asset-manager/path-utils.js';
 
-const source = readAssetManagerAggregate();
+const source = ['../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/preview.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const hintText = '检测到缓存位于素材库内，系统已自动加入扫描排除名单，防止重复索引';
 
 function functionSource(name) {

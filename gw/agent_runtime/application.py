@@ -7,13 +7,12 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from gw.agent_episode.exports import ExportFormatMismatch, supported_export_formats
-from gw.agent_episode.gates import GateRecord
 from gw.core.auth import AuthContext
 from gw.core.errors import CleanroomException
 from gw.projects_hub.service import ProjectsService, owner_key_for_context
 
 from .errors import DomainError
+from .gates import GateRecord
 from .models import (
     AgentRun,
     ApprovalDecision,
@@ -34,7 +33,7 @@ from .models import (
     TextExportFormat,
     VersionedMutation,
 )
-from .ports import ExportPayload
+from .ports import ExportFormatMismatch, ExportPayload
 from .service import GateDecisionRequest, GateDecisionResult
 
 
@@ -386,7 +385,10 @@ class RuntimeAgentUseCase:
             parsed_stage = StageId(stage)
         except ValueError:
             return None
-        supported = supported_export_formats(parsed_stage)
+        resolver = getattr(self.service.artifact_exporter, "supported_formats", None)
+        if resolver is None:
+            return None
+        supported = resolver(parsed_stage)
         if not supported:
             return None
         return await self.service.export_reviewed_artifact(

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
@@ -13,7 +12,7 @@ import {
 
 const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
 const cube = name => read(`web/vendor/luts/${name}`);
-const manager = readAssetManagerAggregate();
+const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/lut.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = read('web/css/pages/asset-manager.css');
 
 const pixelAt = (frame, x, y) => {

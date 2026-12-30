@@ -1091,7 +1091,7 @@
     {
       "path": "tests/frontend/mvp1-t0-mount-errors.test.mjs",
       "authorization_basis": "MVP1-T0_Cut_2026-10-26",
-      "sha256": "6ecc9f17ac92806e0c649b4e03fe1b99f4de1169f4fe4758700135ca05a6183e"
+      "sha256": "beeba81cda0a8997e2fc383f14cad3e673fdf1e7ff6a60e4132d2b21d99fd42c"
     },
     {
       "path": "tests/contracts/assets/test_mvp1_t2_ingest_resume.py",
@@ -1121,7 +1121,7 @@
     {
       "path": "tests/frontend/mvp1-t5-governance-list.test.mjs",
       "authorization_basis": "MVP1-T5_Cut_2026-10-26",
-      "sha256": "d185b8c89fe501e5e872140274a4a4c4e223988c341aba94b80b6e72b66bf168"
+      "sha256": "8fbc87543dca6c513216af14bcba494366986212b011872759af15240023bce3"
     },
     {
       "path": "tests/contracts/agent/test_mvp2_t0_asset_search_tool.py",

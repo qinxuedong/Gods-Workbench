@@ -16,15 +16,15 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Any
 
-from gw.agent_episode.gates import (
+from gw.agent_runtime.errors import DomainError
+from gw.agent_runtime.events import make_event
+from gw.agent_runtime.gates import (
     GateKind,
     GateRecord,
     GateState,
     GateStore,
     is_transition_allowed,
 )
-from gw.agent_runtime.errors import DomainError
-from gw.agent_runtime.events import make_event
 from gw.agent_runtime.graph import LangGraphRuntimeExecutor
 from gw.agent_runtime.models import (
     AgentRun,
@@ -78,6 +78,7 @@ from gw.agent_runtime.ports import (
     CheckpointBackend,
     ConfigurationPort,
     ExportPayload,
+    ExportRejected,
     InvocationDispatcherPort,
 )
 from gw.agent_runtime.repository import (
@@ -4116,13 +4117,11 @@ class AgentRuntimeService:
         artifact_version_id: Identifier,
     ) -> tuple[TextExportFormat, ...]:
         """Report formats without invoking the serializer or weakening its gate."""
-        if self.artifact_exporter is None:
-            return ()
-        from gw.agent_episode.exports import (
-            ExportRejected,
-            parse_episode_text_artifact,
-            supported_export_formats,
+        resolver = getattr(
+            self.artifact_exporter, "supported_formats_for_content", None
         )
+        if resolver is None:
+            return ()
 
         try:
             evidence = await self._resolve_released_review_evidence(
@@ -4144,13 +4143,14 @@ class AgentRuntimeService:
         if len(matching_attempts) != 1:
             return ()
         try:
-            stage, _ = parse_episode_text_artifact(
-                evidence.content,
-                expected_stage=matching_attempts[0].stage,
+            return tuple(
+                resolver(
+                    evidence.content,
+                    expected_stage=matching_attempts[0].stage,
+                )
             )
         except ExportRejected:
             return ()
-        return supported_export_formats(stage)
 
     async def _resolve_released_review_evidence(
         self,
