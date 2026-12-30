@@ -51,8 +51,6 @@ async function initWorkbench() {
   } finally { if (initializingLifecycle === lifecycleAbortController) state.authLoading = false; }
 }
 
-// 结果未知任务：同一任务的同一错误最多自动弹出一次，已知悉后只在任务面板显示状态徽标。
-
 function clearEmptyWorkbenchView() {
   state.currentWorkflow = null;
   state.selectedNodeId = null;
@@ -154,11 +152,6 @@ function setCurrentWorkflow(wf, options = {}) {
   renderNodeCanvas(wf, autoFit);
   renderReparseNotice(wf);
 }
-
-/**
- * 旧工作流（后端判定 needs_reparse，如 LEGACY_RH_LINK_SLOTS）显示提示与一键「重新解析」。
- * 只读后端标记，不在前端自行推断；提示条动态插入画布视口上方，不改冻结页面结构。
- */
 
 function renderHeaderTelemetry(wf) {
   const diff = wf.env_diff || {};

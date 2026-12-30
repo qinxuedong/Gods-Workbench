@@ -393,5 +393,3 @@ function renderEnvironmentDiff(wf) {
     !verified ? "状态未知，请先完成诊断" : diff.recommended_target === "local_comfy" ? "推荐: 本地 ComfyUI 运行" : "推荐: RH 云端免装运行";
 }
 
-
-Object.assign(_gwWorkflowRegistry, { targetApiUrl, apiFetch, normalizeMatureWorkflow, deriveActuatorParamsFromWidgets, renderReparseNotice, reparseCurrentWorkflow, renderEnvironmentDiff });

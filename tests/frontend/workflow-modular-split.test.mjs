@@ -213,9 +213,11 @@ test('workflow.html 按经典 script src 顺序加载全部 10 个子模块与�
   assert.equal(typeof h.win.WorkbenchWorkflow.dispose, 'function');
   assert.equal(typeof h.win.WorkbenchWorkshop.prevProject, 'function');
   assert.equal(typeof h.win.WorkbenchWorkshop.nextProject, 'function');
-  assert.equal(typeof h.win.GW._workflow.apiFetch, 'function');
-  assert.equal(typeof h.win.GW._workflow.selectWorkflow, 'function');
-  assert.equal(typeof h.win.GW._workflow.bindEvents, 'function');
+  assert.equal(typeof h.win.WorkbenchWorkflow.restoreWorkflowTask, 'function');
+  assert.equal(typeof h.win.WorkbenchWorkflow.getActiveTaskId, 'function');
+  assert.equal(typeof h.win.WorkbenchWorkflow.getProjectContext, 'function');
+  assert.equal(typeof h.win.WorkbenchWorkflow.renderProjectContextBadge, 'function');
+  assert.equal(h.win.GW._workflow, undefined, '不引入无人读取的死注册表对象');
 });
 
 test('异步乱序与失败/取消：旧 selectWorkflow 慢回包被丢弃，401 停表失效，dispose 清理全部计时器', async () => {

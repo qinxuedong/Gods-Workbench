@@ -26,7 +26,7 @@ const controller = [
 
 function setupPollingHarness(taskResponse) {
   const start = runnerSrc.indexOf('function startTaskPolling(taskId, target) {');
-  const end = runnerSrc.indexOf('Object.assign(_gwWorkflowRegistry', start);
+  const end = runnerSrc.length;
   const body = { innerHTML: '', querySelector: () => null };
   const timers = new Map();
   const state = { pollTimer: null };

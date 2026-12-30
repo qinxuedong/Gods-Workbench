@@ -36,8 +36,7 @@ const SECTION_START = 'let workflowProjectSwitchInFlight = false;';
 function projectSection(source = importModuleSource) {
   const start = source.indexOf(SECTION_START);
   assert.ok(start >= 0, '未能定位工作流顶栏项目窄切换段');
-  const regMark = source.indexOf('Object.assign(_gwWorkflowRegistry', start);
-  const body = regMark >= 0 ? source.slice(start, regMark) : source.slice(start);
+  const body = source.slice(start);
   const facadeStart = thinControllerSource.indexOf('window.WorkbenchWorkshop = Object.freeze(');
   assert.ok(facadeStart >= 0, '未能定位 WorkbenchWorkshop 冻结门面');
   return `${body}\n${thinControllerSource.slice(facadeStart)}`;

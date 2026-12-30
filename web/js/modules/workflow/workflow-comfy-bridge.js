@@ -517,5 +517,3 @@ function startComfySyncWatcher() {
   state.comfySyncTimer = setInterval(checkComfySavedSyncOnce, 2500);
 }
 
-
-Object.assign(_gwWorkflowRegistry, { fetchClipboardSnapshot, openClipboardModal, renderClipboardModalList, handleParseLink, handleUploadFile, handleOpenInComfyUi, checkComfySavedSyncOnce, startComfySyncWatcher });

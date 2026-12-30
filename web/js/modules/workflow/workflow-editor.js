@@ -569,5 +569,3 @@ async function openContractModal() {
   }
 }
 
-
-Object.assign(_gwWorkflowRegistry, { renderActuatorRack, renderSelectedNodePanel, renderExtractedParamsList, togglePromoteWidget, schedulePersistWorkflowParams, flushWorkflowParams, workflowExportUrl, openContractModal });

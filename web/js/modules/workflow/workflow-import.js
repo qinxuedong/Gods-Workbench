@@ -355,7 +355,3 @@ async function switchAdjacentWorkflowProject(direction) {
   }
   applyWorkflowProjectSelection(target);
 }
-
-// 页面级窄命名空间：仅供本页顶栏箭头绑定使用（见 workflow.html L84/L94）。
-
-Object.assign(_gwWorkflowRegistry, { settleWorkflowProjectContext, renderProjectContextBadge, consumeComfyAssetWorkflowImport, selectInitialWorkflow, switchAdjacentWorkflowProject });

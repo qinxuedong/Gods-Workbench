@@ -243,5 +243,3 @@ function renderAssetLibraryGrid() {
   });
 }
 
-
-Object.assign(_gwWorkflowRegistry, { refreshMediaAssetsCache, buildNodeMediaDetailHtml, applyMediaAssetToNode, triggerLocalMediaUploadForNode, handleNodeMediaFileSelected, openAssetLibraryModal, renderAssetLibraryGrid });

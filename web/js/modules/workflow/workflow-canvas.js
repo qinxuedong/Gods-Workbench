@@ -481,5 +481,3 @@ async function autoLayoutCurrentNodes() {
   }
 }
 
-
-Object.assign(_gwWorkflowRegistry, { renderNodeCanvas, autoFitCanvas, renderSvgWires, selectCanvasNode, startDragNode, applyCanvasTransform, autoLayoutCurrentNodes });

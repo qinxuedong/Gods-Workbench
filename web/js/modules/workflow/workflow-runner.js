@@ -510,5 +510,3 @@ async function abandonWorkflowTask(taskId, target) {
   } catch { /* 列表刷新失败不影响详情轮询 */ }
   startTaskPolling(taskId, target);
 }
-
-Object.assign(_gwWorkflowRegistry, { restoreWorkflowTask, setExecutionTarget, requireProjectContext, handleExecuteWorkflow, openWorkflowTasks, loadMoreWorkflowTasks, startTaskPolling, abandonWorkflowTask });

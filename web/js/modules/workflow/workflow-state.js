@@ -1,13 +1,6 @@
 // -*- coding: utf-8 -*-
 /** 工作流工作台共享状态、生命周期工具、列折叠偏好与浮层/设置辅助。 */
 
-const _gwWorkflowRegistry = (() => {
-  const scope = typeof window !== "undefined" ? window : globalThis;
-  const gw = (scope.GW = scope.GW || {});
-  gw._workflow = gw._workflow || {};
-  return gw._workflow;
-})();
-
 let workbenchRoot = null;
   let lifecycleAbortController = null;
   let lifecycleListeners = [];
@@ -441,5 +434,3 @@ function bindWorkflowOverlays() {
   }
 }
 
-
-Object.assign(_gwWorkflowRegistry, { state, PORT_COLORS, wfGet, wfQuery, wfQueryAll, listen, showToast, escapeHtml, applyColumnCollapseState, loadSettingsState, bindWorkflowOverlays });

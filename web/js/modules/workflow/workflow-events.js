@@ -572,5 +572,3 @@ function bindEvents() {
   bindWorkflowOverlays();
 }
 
-
-Object.assign(_gwWorkflowRegistry, { bindEvents });

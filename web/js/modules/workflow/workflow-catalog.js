@@ -51,8 +51,6 @@ async function selectWorkflow(workflowId) {
 }
 
 
-/* ==================== 1.4 工作流右键菜单（重命名 / 删除） ==================== */
-
 function openWorkflowContextMenu(workflowId, clientX, clientY) {
   const menu = wfGet("wfContextMenu");
   if (!menu || !workflowId) return;
@@ -581,5 +579,3 @@ function renderWorkflowCatalog() {
   });
 }
 
-
-Object.assign(_gwWorkflowRegistry, { refreshWorkflowList, selectWorkflow, renderWorkflowCatalog, openWorkflowContextMenu, closeWorkflowContextMenu, handleCreateFolder, handleRenameFolder, handleDeleteFolder, moveWorkflowToFolder });

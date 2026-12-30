@@ -66,7 +66,7 @@ test('控制器所有页面查询均从工作台根开始', () => {
 const { runInNewContext } = await import('node:vm');
 function pollingHarness(response, { deferred = false } = {}) {
   const start = wfRunner.indexOf('function startTaskPolling(taskId, target) {');
-  const end = wfRunner.indexOf('Object.assign(_gwWorkflowRegistry', start);
+  const end = wfRunner.length;
   const body = { innerHTML: '' };
   const timers = new Map();
   const state = { pollTimer: null };
@@ -137,7 +137,7 @@ test('诊断响应不替换工作流且空态不宣称齐备', () => {
   const block = wfEvents.slice(wfEvents.indexOf('const refreshDiffHandler'), wfEvents.indexOf('function nextWorkflowSeed'));
   assert.doesNotMatch(block, /setCurrentWorkflow/);
   assert.match(block, /env_diff/);
-  const render = wfNormalize.slice(wfNormalize.indexOf('function renderEnvironmentDiff'), wfNormalize.indexOf('Object.assign(_gwWorkflowRegistry'));
+  const render = wfNormalize.slice(wfNormalize.indexOf('function renderEnvironmentDiff'));
   assert.match(render, /status.*compared|compared.*status/);
 });
 test('全站顶栏 CF 控制默认关闭并经过真实后端确认', () => {
@@ -460,7 +460,7 @@ test('任务面板对结果未知任务显示徽标并记为已知悉', async ()
   const harness = pollingHarness({ status: 'outcome_unknown', outputs: [], error_code: 'E1' });
   harness.markUnknownTaskSeen = task => seen.push(task);
   const start = wfRunner.indexOf('function startTaskPolling(taskId, target) {');
-  const end = wfRunner.indexOf('Object.assign(_gwWorkflowRegistry', start);
+  const end = wfRunner.length;
   runInNewContext(wfRunner.slice(start, end), harness);
   harness.startTaskPolling('job-u', 'rh_cloud');
   await harness.flush();
@@ -642,7 +642,7 @@ function transitionHarness(responses, { storage = new Map(), modalOpen = false }
   const helpersStart = wfRunner.indexOf('const UNKNOWN_TASK_SEEN_PREFIX');
   const helpersEnd = wfRunner.indexOf('function workflowTaskId(task)', helpersStart);
   const start = wfRunner.indexOf('function startTaskPolling(taskId, target) {');
-  const end = wfRunner.indexOf('Object.assign(_gwWorkflowRegistry', start);
+  const end = wfRunner.length;
   let abandonClick = null;
   const body = { innerHTML: '', querySelector: sel => sel === '[data-task-abandon]' && body.innerHTML.includes('data-task-abandon') ? { addEventListener: (_, fn) => { abandonClick = fn; } } : null };
   const modal = { opened: 0, isOpen: modalOpen, classList: { contains: () => modal.isOpen, add() { modal.opened++; modal.isOpen = true; } } };
