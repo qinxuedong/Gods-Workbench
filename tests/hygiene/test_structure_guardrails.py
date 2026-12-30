@@ -115,24 +115,15 @@ _UNCHANGED_FROZEN_PATHS = frozenset(
     }
 )
 
-# 冻结树中的批次路由和 T4 现有目标路径只按完整相对路径放行。
-_FROZEN_MIGRATED_PATH_EXCEPTIONS = frozenset(
-    {
-        "gw/api/routes_asset_library_b4.py",
-        "gw/api/routes_asset_review_b6.py",
-        "gw/api/routes_episode_pipeline_b7.py",
-        "gw/api/routes_prompt_library_b8.py",
-        "gw/api/routes_public_b9.py",
-        "tests/contracts/observability/test_phase12_runtime_degradation.py",
-    }
-)
+# 历史批次路由豁免已清零，保留空集以禁止回流任何 _bN 或误植例外。
+_FROZEN_MIGRATED_PATH_EXCEPTIONS: frozenset[str] = frozenset()
 
 _RESERVED_SEGMENTS = frozenset({"tmp", "temp", "backup", "draft", "drafts", "handoff"})
 _HANDOFF_SEGMENT = re.compile(r"handoff(?:[._-].*)?", re.IGNORECASE)
 _PHASE_SEGMENT = re.compile(r"phase[0-9]+(?:[._-].*)?", re.IGNORECASE)
 _BATCH_SUFFIX = re.compile(r"_b[0-9]+$", re.IGNORECASE)
 
-# 只列已存在的路由文件路径；同一领域不得再加第二个路由承载文件。
+# 只列已存在的路由文件路径；同一领域不得再加第二个顶层路由承载文件。
 _FROZEN_ROUTE_PATHS = frozenset(
     {
         "gw/api/routes_agent_references.py",
@@ -140,13 +131,13 @@ _FROZEN_ROUTE_PATHS = frozenset(
         "gw/api/routes_export.py",
         "gw/api/routes_asset_collect.py",
         "gw/api/routes_asset_library.py",
-        "gw/api/routes_asset_library_b4.py",
         "gw/api/routes_asset_registry.py",
-        "gw/api/routes_asset_review_b6.py",
+        "gw/api/routes_asset_review.py",
         "gw/api/routes_auth.py",
         "gw/api/routes_auth_management.py",
         "gw/api/routes_canvas_closure.py",
-        "gw/api/routes_episode_pipeline_b7.py",
+        "gw/api/routes_episode_pipeline.py",
+        "gw/api/routes_fonts.py",
         "gw/api/routes_god_canvas.py",
         "gw/api/routes_local_accounts.py",
         "gw/api/routes_local_assets.py",
@@ -154,8 +145,7 @@ _FROZEN_ROUTE_PATHS = frozenset(
         "gw/api/routes_observability.py",
         "gw/api/routes_projects.py",
         "gw/api/routes_prompt_library.py",
-        "gw/api/routes_prompt_library_b8.py",
-        "gw/api/routes_public_b9.py",
+        "gw/api/routes_public_shares.py",
         "gw/api/routes_settings.py",
         "gw/video_tasks/routes.py",
     }
@@ -171,6 +161,7 @@ _ROUTE_DOMAIN_PREFIXES = tuple(
             "auth",
             "canvas_closure",
             "episode_pipeline",
+            "fonts",
             "god_canvas",
             "local_accounts",
             "local_assets",
@@ -435,6 +426,25 @@ def _router_api_prefix_domains(source: str) -> frozenset[str]:
     return frozenset(domains)
 
 
+def _is_structured_domain_subrouter(path: str, all_paths: set[str]) -> bool:
+    """允许单领域包内的结构化子路由模块，但继续拦截任意平行顶层路由。
+
+    仅放行两类受控形态：
+    1. ``gw/<domain>/router/<module>.py``（域内子路由包，如 ``gw/asset_registry/router/*.py``）；
+    2. ``gw/<domain>/*_routes.py``（须与同域主入口 ``gw/<domain>/routes.py`` 并存，如 ``gw/god_workflow/*_routes.py``）。
+    """
+    parts = PurePosixPath(path.replace("\\", "/")).parts
+    if len(parts) < 3 or parts[0] != "gw" or parts[1] == "api":
+        return False
+    if len(parts) == 4 and parts[2] == "router" and parts[3].endswith(".py"):
+        return True
+    return (
+        len(parts) == 3
+        and parts[2].endswith("_routes.py")
+        and f"gw/{parts[1]}/routes.py" in all_paths
+    )
+
+
 def _new_parallel_route_paths(
     route_sources: dict[str, str], baseline_paths: Iterable[str] = _FROZEN_ROUTE_PATHS
 ) -> list[str]:
@@ -447,17 +457,22 @@ def _new_parallel_route_paths(
         for path, source in route_sources.items()
         if _is_router_carrier_source(source)
     }
+    all_known_paths = set(route_carriers) | baseline
     additions = set(route_carriers) - baseline
-    offenders = {
-        path
-        for path in additions
-        if path.startswith("gw/api/")
-        or _router_api_prefix_domains(route_carriers[path]) & baseline_domains
-    }
+    offenders: set[str] = set()
     grouped: dict[str, set[str]] = defaultdict(set)
-    for path in additions - offenders:
+    for path in additions:
         domain = _route_group_key(path)
-        if domain is None:
+        prefix_domains = _router_api_prefix_domains(route_carriers[path])
+        if path.startswith("gw/api/"):
+            offenders.add(path)
+            continue
+        if _is_structured_domain_subrouter(path, all_known_paths):
+            # 域内子路由仅允许声明本域前缀，严禁跨目录抢占其他既有领域前缀。
+            if (prefix_domains - ({domain} if domain else set())) & baseline_domains:
+                offenders.add(path)
+            continue
+        if prefix_domains & baseline_domains or domain is None:
             offenders.add(path)
         else:
             grouped[domain].add(path)
@@ -611,7 +626,7 @@ def test_path_segments_reject_only_named_markers_and_use_exact_exceptions() -> N
     assert not _path_violations(
         {"gw/prompt_registry/template.py", "tests/attempt/test_retry.py"}
     )
-    assert not _path_violations({"gw/api/routes_asset_library_b4.py"})
+    assert _path_violations({"gw/api/routes_asset_library_b4.py"})
     assert not _path_violations({"tests/contracts/auth/test_phase11_b1_auth.py"})
     assert _path_violations({"gw/tmp/probe.py"})
     assert _path_violations({"gw/api/routes_asset_library_b5.py"})
@@ -684,26 +699,36 @@ router = APIRouter(prefix="/api/projects")
     ) == [candidate]
 
 
-def test_parallel_route_detector_preserves_frozen_dual_generation_routes() -> None:
-    route_pairs = {
-        "asset_library": (
-            "gw/api/routes_asset_library.py",
-            "gw/api/routes_asset_library_b4.py",
-        ),
-        "prompt_library": (
-            "gw/api/routes_prompt_library.py",
-            "gw/api/routes_prompt_library_b8.py",
-        ),
+def test_parallel_route_detector_allows_structured_domain_subrouters_and_rejects_top_level_duplicates() -> None:
+    baseline = {
+        "gw/api/routes_asset_library.py",
+        "gw/api/routes_asset_registry.py",
+        "gw/api/routes_prompt_library.py",
+        "gw/god_workflow/routes.py",
     }
-    sources: dict[str, str] = {}
-    baseline: set[str] = set()
-    for domain, paths in route_pairs.items():
-        source = f'from fastapi import APIRouter\nrouter = APIRouter(prefix="/api/{domain}")\n'
-        for path in paths:
-            sources[path] = source
-            baseline.add(path)
+    subrouter_sources = {
+        "gw/api/routes_asset_library.py": 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/api/asset-library")\n',
+        "gw/asset_registry/router/assets.py": 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/api/asset-registry")\n',
+        "gw/god_workflow/routes.py": "from fastapi import APIRouter\nrouter = APIRouter()\n",
+        "gw/god_workflow/comfy_routes.py": "from fastapi import APIRouter\nrouter = APIRouter()\n",
+    }
+    assert not _new_parallel_route_paths(subrouter_sources, baseline)
 
-    assert not _new_parallel_route_paths(sources, baseline)
+    duplicate_top_level = {
+        **subrouter_sources,
+        "gw/api/routes_asset_library_extra.py": 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/api/asset-library")\n',
+    }
+    assert _new_parallel_route_paths(duplicate_top_level, baseline) == [
+        "gw/api/routes_asset_library_extra.py"
+    ]
+
+    cross_domain_subrouter = {
+        **subrouter_sources,
+        "gw/asset_registry/router/hijack.py": 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/api/prompt_library")\n',
+    }
+    assert _new_parallel_route_paths(cross_domain_subrouter, baseline) == [
+        "gw/asset_registry/router/hijack.py"
+    ]
 
 
 def test_parallel_route_detector_allows_one_router_for_a_new_domain() -> None:

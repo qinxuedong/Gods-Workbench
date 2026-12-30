@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Phase 12 A3 资产审查与交付 API（真实落盘）。
+"""资产审查与交付 API（真实落盘）。
 
 数据来源：``gw.asset_review.repository``（core.storage.JsonState
 命名空间 ``asset_review``），重启可恢复；单实例一致性，多 worker 属部署方职责。
@@ -35,7 +35,7 @@ from gw.asset_review import repository as repo
 from gw.core.auth import require_authenticated, require_edit_access
 from gw.core.errors import CleanroomException
 
-router = APIRouter(tags=["asset-review-b6"])
+router = APIRouter(tags=["asset-review"])
 
 
 def _read(authorization: str | None, role: str):
