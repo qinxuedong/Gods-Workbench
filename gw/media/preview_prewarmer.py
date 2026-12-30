@@ -257,10 +257,12 @@ def start_preview_auto_prewarmer(index_jobs_service: Any) -> bool:
             daemon=True,
         )
         _PREVIEW_AUTO_THREAD = worker
+        _repo()._PREVIEW_AUTO_THREAD = worker
         try:
             worker.start()
         except (OSError, RuntimeError):
             _PREVIEW_AUTO_THREAD = None
+            _repo()._PREVIEW_AUTO_THREAD = None
             _PREVIEW_AUTO_INDEX_JOBS = None
             _PREVIEW_AUTO_PENDING = False
             return False
@@ -292,6 +294,7 @@ def stop_preview_auto_prewarmer(index_jobs_service: Any = None) -> None:
     with _PREVIEW_AUTO_CONDITION:
         if _PREVIEW_AUTO_THREAD is worker:
             _PREVIEW_AUTO_THREAD = None
+            _repo()._PREVIEW_AUTO_THREAD = None
             _PREVIEW_AUTO_INDEX_JOBS = None
             _PREVIEW_AUTO_STOP = False
             _PREVIEW_AUTO_PENDING = False
