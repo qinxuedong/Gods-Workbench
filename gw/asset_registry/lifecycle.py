@@ -7,9 +7,10 @@ import json
 import os
 import shutil
 import threading
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from gw.core import storage
 from gw.core.errors import CleanroomException

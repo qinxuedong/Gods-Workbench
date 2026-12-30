@@ -35,8 +35,8 @@ from urllib.parse import quote, urljoin, urlsplit
 from gw.asset_registry import repository as asset_repo
 from gw.core import storage as core_storage
 from gw.core.errors import CleanroomException
-from gw.god_canvas.service import default_god_canvas_service
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
+from gw.god_canvas.service import default_god_canvas_service
 from gw.projects_hub.service import default_projects_service
 from gw.settings import execution_config
 
@@ -288,10 +288,8 @@ def download_provider_artifact(
     finally:
         # 仅清理由本次请求成功创建的部分下载文件，不碰预先存在的目标。
         if created and not complete:
-            try:
+            with contextlib.suppress(OSError):
                 destination.unlink(missing_ok=True)
-            except OSError:
-                pass
 
 
 class VideoTaskService:
@@ -859,6 +857,7 @@ class VideoTaskService:
         self, row: dict[str, Any], request: dict[str, Any]
     ) -> None:
         import shutil
+
         from gw.core import cli_runtime
 
         upstream_id = row.get("upstream_task_id")

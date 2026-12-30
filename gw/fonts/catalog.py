@@ -27,8 +27,9 @@ import os
 import shutil
 import tempfile
 import threading
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 from gw.core.errors import CleanroomException
 from gw.fonts import cache as font_cache
@@ -44,7 +45,7 @@ SOURCES_JSON_SIZE = 1204
 SOURCES_JSON_SHA256 = "fe75e354c0983297373bce922319ca26f3eadbb4018d1df434ef68c05fc3b548"
 
 #: 三个索引的冻结 size / sha256（与 ``sources.json`` 登记值一致）。
-EXPECTED_INDEXES: Dict[str, Dict[str, Any]] = {
+EXPECTED_INDEXES: dict[str, dict[str, Any]] = {
     "google-fonts": {
         "file": "google-fonts.json",
         "size": 5_672_345,
@@ -66,10 +67,10 @@ EXPECTED_INDEXES: Dict[str, Dict[str, Any]] = {
 SOURCE_ID_MAP = {"google/fonts": "google-fonts", "notofonts": "noto", "cn-fonts": "cn-fonts"}
 
 #: 来源展示顺序（local 优先，其次 Google Fonts、Noto，最后国内开源中文字体）。
-SOURCE_ORDER: Tuple[str, ...] = ("local", "google-fonts", "noto", "cn-fonts")
+SOURCE_ORDER: tuple[str, ...] = ("local", "google-fonts", "noto", "cn-fonts")
 
 #: 语言筛选置顶顺序（中文简/繁与未细分在前），其余按计数降序。
-LANGUAGE_PINNED_ORDER: Tuple[str, ...] = ("zh_Hans", "zh_Hant", "zh", "en", "ja", "ko")
+LANGUAGE_PINNED_ORDER: tuple[str, ...] = ("zh_Hans", "zh_Hant", "zh", "en", "ja", "ko")
 
 #: 中文地区变体的连字符/大小写变体 → 索引原生死下划线 ID。
 _LANGUAGE_CANONICAL = {
@@ -122,7 +123,7 @@ _WEIGHT_LABELS = {
 }
 
 _LOCK = threading.Lock()
-_BUNDLE_CACHE: Dict[str, Dict[str, Any]] = {}
+_BUNDLE_CACHE: dict[str, dict[str, Any]] = {}
 
 
 def reset_cache() -> None:
@@ -159,7 +160,7 @@ def _verify_file(path: Path, *, size: int, sha256: str) -> None:
         raise CleanroomException(503, "FONT_INDEX_INTEGRITY", "字体索引摘要校验失败")
 
 
-def _read_json(path: Path) -> Dict[str, Any]:
+def _read_json(path: Path) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as handle:
             payload = json.load(handle)
@@ -170,7 +171,7 @@ def _read_json(path: Path) -> Dict[str, Any]:
     return payload
 
 
-def _decode_json(raw: bytes) -> Dict[str, Any]:
+def _decode_json(raw: bytes) -> dict[str, Any]:
     try:
         payload = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -180,14 +181,14 @@ def _decode_json(raw: bytes) -> Dict[str, Any]:
     return payload
 
 
-def _source_meta(payload: Dict[str, Any]) -> Dict[str, Any]:
+def _source_meta(payload: dict[str, Any]) -> dict[str, Any]:
     """提取下载模板与默认仓库/引用；``url_templates`` 优先于 ``file_urls``。
 
     ``url_templates`` 区分 ``repo``（仓库文件树）与 ``release``（GitHub Releases
     附件）两类地址；``file_urls`` / ``base_url`` 的既有语义完全保留。
     """
     info = payload.get("source_info") if isinstance(payload.get("source_info"), dict) else {}
-    kinds: Dict[str, List[str]] = {}
+    kinds: dict[str, list[str]] = {}
     templates_raw = info.get("url_templates")
     if isinstance(templates_raw, dict):
         for kind in ("repo", "release"):
@@ -198,7 +199,7 @@ def _source_meta(payload: Dict[str, Any]) -> Dict[str, Any]:
             ]
             if items:
                 kinds[kind] = items
-    default_templates: List[str] = []
+    default_templates: list[str] = []
     for item in info.get("file_urls") or []:
         text = str(item or "").strip()
         if text and "{path}" in text:
@@ -219,8 +220,8 @@ def _source_meta(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _render_bases(
-    meta: Dict[str, Any], repo: str, ref: str, kind: str = "repo"
-) -> Dict[str, str]:
+    meta: dict[str, Any], repo: str, ref: str, kind: str = "repo"
+) -> dict[str, str]:
     """把模板渲染为候选基础地址。
 
     ``repo`` 类首个模板为 jsdelivr、其余为 direct；``release`` 类只产出 direct，
@@ -228,7 +229,7 @@ def _render_bases(
     """
     by_kind = meta.get("templates_by_kind") or {}
     templates = by_kind.get(kind) or (meta.get("templates") or [] if kind == "repo" else [])
-    bases: Dict[str, str] = {}
+    bases: dict[str, str] = {}
     for index, template in enumerate(templates):
         raw_template = str(template)
         # 模板需要 repo/ref 但调用方没给时跳过，避免渲染出 ``gh/@`` 这类空段地址。
@@ -247,7 +248,7 @@ def _render_bases(
     return bases
 
 
-def load_indexes() -> Dict[str, Any]:
+def load_indexes() -> dict[str, Any]:
     """加载并校验三份索引，返回合并视图（进程内缓存）。"""
     directory = index_dir()
     key = str(directory)
@@ -268,10 +269,10 @@ def load_indexes() -> Dict[str, Any]:
             raise CleanroomException(503, "FONT_INDEX_INTEGRITY", "字体索引清单摘要校验失败")
     sources = _decode_json(sources_bytes)
 
-    families: List[Dict[str, Any]] = []
-    commits: Dict[str, str] = {}
-    bases: Dict[str, Dict[str, str]] = {}
-    sources_meta: Dict[str, Dict[str, Any]] = {}
+    families: list[dict[str, Any]] = []
+    commits: dict[str, str] = {}
+    bases: dict[str, dict[str, str]] = {}
+    sources_meta: dict[str, dict[str, Any]] = {}
     seen: set[str] = set()
     for entry in sources.get("indexes") or []:
         if not isinstance(entry, dict):
@@ -333,7 +334,7 @@ def _canonical_language(code: Any) -> str:
     return _LANGUAGE_CANONICAL.get(text.casefold(), text)
 
 
-def _language_facet_ids(family: Dict[str, Any]) -> List[str]:
+def _language_facet_ids(family: dict[str, Any]) -> list[str]:
     """家族在「语言」筛选里的归属。
 
     中文按地区变体拆分；仅解析出基码 ``zh``（典型为本地 sfnt 字体）时单独归入
@@ -345,7 +346,7 @@ def _language_facet_ids(family: Dict[str, Any]) -> List[str]:
         for item in family.get("language_ids") or []
         if str(item) in _LANGUAGE_BASE_OF_VARIANT
     ]
-    result: List[str] = []
+    result: list[str] = []
     if variants:
         result.extend(sorted(set(variants)))
     elif "zh" in bases:
@@ -358,7 +359,7 @@ def _language_facet_ids(family: Dict[str, Any]) -> List[str]:
     return result
 
 
-def _language_matches(family: Dict[str, Any], language: str) -> bool:
+def _language_matches(family: dict[str, Any], language: str) -> bool:
     """筛选命中规则：中文变体按全码、未细分按「仅有基码」、其余按基码/全码。"""
     if not language:
         return True
@@ -386,10 +387,10 @@ def _weight_label(weight: Any, italic: bool) -> str:
 
 
 def _normalize_index_families(
-    payload: Dict[str, Any], source_key: str, commit: str
-) -> List[Dict[str, Any]]:
+    payload: dict[str, Any], source_key: str, commit: str
+) -> list[dict[str, Any]]:
     languages = payload.get("languages") if isinstance(payload.get("languages"), list) else []
-    result: List[Dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     for raw in payload.get("families") or []:
         if not isinstance(raw, dict):
             continue
@@ -416,7 +417,7 @@ def _normalize_index_families(
         ]
         category = categories[0] if categories else "sans-serif"
         distribution = _distribution(raw)
-        faces: List[Dict[str, Any]] = []
+        faces: list[dict[str, Any]] = []
         for index, file_entry in enumerate(raw.get("files") or []):
             face = _index_face(file_entry, source_key, index, normalized_name)
             if face is not None:
@@ -470,15 +471,15 @@ def _normalize_index_families(
     return result
 
 
-def _distribution(raw: Dict[str, Any]) -> str:
+def _distribution(raw: dict[str, Any]) -> str:
     """家族分发级别；缺省 ``direct`` 以兼容 google / noto 既有索引。"""
     value = str(raw.get("distribution") or "direct").strip().lower()
     return "guide" if value == "guide" else "direct"
 
 
 def _index_face(
-    file_entry: Dict[str, Any], source_key: str, index: int, family_name: str
-) -> Optional[Dict[str, Any]]:
+    file_entry: dict[str, Any], source_key: str, index: int, family_name: str
+) -> dict[str, Any] | None:
     if not isinstance(file_entry, dict):
         return None
     sha256 = str(file_entry.get("sha256") or "")
@@ -534,27 +535,27 @@ def _index_face(
     }
 
 
-def _installed_overlay() -> Dict[str, Dict[str, Any]]:
-    overlay: Dict[str, Dict[str, Any]] = {}
+def _installed_overlay() -> dict[str, dict[str, Any]]:
+    overlay: dict[str, dict[str, Any]] = {}
     for family in font_install.installed_families():
         overlay[str(family.get("family_id") or "")] = family
     return overlay
 
 
-def _local_families() -> List[Dict[str, Any]]:
+def _local_families() -> list[dict[str, Any]]:
     return list(fonts_service.build_library()["families"])
 
 
 def _merge_installed_faces(
-    family: Dict[str, Any], overlay: Dict[str, Any]
-) -> Dict[str, Any]:
+    family: dict[str, Any], overlay: dict[str, Any]
+) -> dict[str, Any]:
     """在线家族叠加已安装字面：按 sha256 逐面合并，未安装字面继续可见可装。"""
     installed_by_sha = {
         str(face.get("sha256") or ""): face
         for face in overlay.get("faces") or []
         if str(face.get("sha256") or "")
     }
-    faces: List[Dict[str, Any]] = []
+    faces: list[dict[str, Any]] = []
     seen: set[str] = set()
     for face in family.get("faces") or []:
         item = dict(face)
@@ -583,9 +584,9 @@ def _merge_installed_faces(
     return merged
 
 
-def _merge_families() -> List[Dict[str, Any]]:
+def _merge_families() -> list[dict[str, Any]]:
     """三源按 family_id 去重合并：local > installed+catalog > catalog。"""
-    merged: Dict[str, Dict[str, Any]] = {}
+    merged: dict[str, dict[str, Any]] = {}
     for family in load_indexes()["families"]:
         # 同一家族在多个上游出现时保留先出现者（sources.json 顺序：google 优先于 noto）。
         merged.setdefault(family["family_id"], family)
@@ -601,7 +602,7 @@ def _merge_families() -> List[Dict[str, Any]]:
     return sorted(merged.values(), key=lambda item: item["family_name"].casefold())
 
 
-def _matches_query(family: Dict[str, Any], needle: str) -> bool:
+def _matches_query(family: dict[str, Any], needle: str) -> bool:
     if not needle:
         return True
     haystack = [
@@ -626,7 +627,7 @@ def _matches_query(family: Dict[str, Any], needle: str) -> bool:
 
 
 def _filtered(
-    families: Sequence[Dict[str, Any]],
+    families: Sequence[dict[str, Any]],
     *,
     source: str = "",
     category: str = "",
@@ -634,9 +635,9 @@ def _filtered(
     script: str = "",
     query: str = "",
     show: str = "all",
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     needle = str(query or "").strip().casefold()
-    result: List[Dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     for family in families:
         if source and family.get("source") != source:
             continue
@@ -656,10 +657,10 @@ def _filtered(
     return result
 
 
-def _facets(families: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+def _facets(families: Sequence[dict[str, Any]]) -> dict[str, Any]:
     category_counts = {category: 0 for category in fonts_service.CATEGORY_ORDER}
-    script_counts: Dict[str, int] = {}
-    language_counts: Dict[str, int] = {}
+    script_counts: dict[str, int] = {}
+    language_counts: dict[str, int] = {}
     source_counts = {source: 0 for source in SOURCE_ORDER}
     for family in families:
         category = family.get("category")
@@ -673,7 +674,7 @@ def _facets(families: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         if source in source_counts:
             source_counts[source] += 1
 
-    def language_sort_key(item: Tuple[str, int]) -> Tuple[int, int, str]:
+    def language_sort_key(item: tuple[str, int]) -> tuple[int, int, str]:
         language, count = item
         try:
             pinned = LANGUAGE_PINNED_ORDER.index(language)
@@ -705,9 +706,9 @@ def _facets(families: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def _refresh_family(family: Dict[str, Any]) -> Dict[str, Any]:
+def _refresh_family(family: dict[str, Any]) -> dict[str, Any]:
     """返回页面副本并刷新缓存标记，避免污染进程内静态索引缓存。"""
-    faces: List[Dict[str, Any]] = []
+    faces: list[dict[str, Any]] = []
     any_cached = False
     for face in family.get("faces") or []:
         item = dict(face)
@@ -729,7 +730,7 @@ def _refresh_family(family: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
-def download_bases(source_key: str, family: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+def download_bases(source_key: str, family: dict[str, Any] | None = None) -> dict[str, str]:
     """返回指定来源（可带家族级 repo/ref 与 ``url_kind`` 覆盖）的下载基础地址。"""
     bundle = load_indexes()
     meta = (bundle.get("sources") or {}).get(str(source_key))
@@ -749,7 +750,7 @@ def download_bases(source_key: str, family: Optional[Dict[str, Any]] = None) -> 
     return bases
 
 
-def license_bases(source_key: str, family: Dict[str, Any]) -> Dict[str, str]:
+def license_bases(source_key: str, family: dict[str, Any]) -> dict[str, str]:
     """许可证文件通常仍在仓库树；``license_file.url_kind`` 可显式改为 Releases 附件。"""
     bundle = load_indexes()
     meta = (bundle.get("sources") or {}).get(str(source_key))
@@ -777,7 +778,7 @@ def build_catalog(    *,
     show: str = "all",
     offset: int = 0,
     limit: int = 60,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """合并三源并分页返回；``total``/``facets`` 为去重后的单一真源。"""
     from gw.fonts import downloader as font_downloader
 
@@ -821,7 +822,7 @@ def build_catalog(    *,
     }
 
 
-def get_family_detail(family_id: str) -> Optional[Dict[str, Any]]:
+def get_family_detail(family_id: str) -> dict[str, Any] | None:
     """按 family_id 依次在 local → catalog+installed 合并 → installed 查找。"""
     local = fonts_service.get_family(family_id)
     if local is not None and local.get("origin") != "installed":
@@ -835,7 +836,7 @@ def get_family_detail(family_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def catalog_family(family_id: str) -> Optional[Dict[str, Any]]:
+def catalog_family(family_id: str) -> dict[str, Any] | None:
     """只查在线索引（供安装/预览解析上游路径）。"""
     for family in load_indexes()["families"]:
         if family["family_id"] == family_id:
@@ -843,14 +844,14 @@ def catalog_family(family_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _find_face(family: Dict[str, Any], face_key: str) -> Optional[Dict[str, Any]]:
+def _find_face(family: dict[str, Any], face_key: str) -> dict[str, Any] | None:
     for face in family.get("faces") or []:
         if str(face.get("face_key") or "") == face_key:
             return face
     return None
 
 
-def _require_previewable(family: Dict[str, Any]) -> None:
+def _require_previewable(family: dict[str, Any]) -> None:
     """guide 家族在查 face 之前前置拦截：授权不允许程序化下载。"""
     if str(family.get("distribution") or "direct") == "guide":
         raise CleanroomException(
@@ -860,7 +861,7 @@ def _require_previewable(family: Dict[str, Any]) -> None:
         )
 
 
-def _select_preview_face(family: Dict[str, Any], face: Dict[str, Any]) -> Dict[str, Any]:
+def _select_preview_face(family: dict[str, Any], face: dict[str, Any]) -> dict[str, Any]:
     """同字重优先取 ``role=preview`` 的轻量字面（如 woff2），否则回退完整字体。"""
     if str(face.get("role") or "font") == "preview":
         return face
@@ -874,7 +875,7 @@ def _select_preview_face(family: Dict[str, Any], face: Dict[str, Any]) -> Dict[s
     return face
 
 
-def ensure_preview(family_id: str, face_key: str) -> Dict[str, Any]:
+def ensure_preview(family_id: str, face_key: str) -> dict[str, Any]:
     """确保单个字面可预览：命中缓存直接返回，否则按源顺序下载并校验。"""
     family = get_family_detail(family_id)
     if family is None:
@@ -941,7 +942,7 @@ def ensure_preview(family_id: str, face_key: str) -> Dict[str, Any]:
     }
 
 
-def install_family(family_id: str, face_keys: Sequence[str], *, system: bool = False) -> Dict[str, Any]:
+def install_family(family_id: str, face_keys: Sequence[str], *, system: bool = False) -> dict[str, Any]:
     """安装家族（可只装选中字面）；返回本次落盘条目。"""
     family = get_family_detail(family_id)
     if family is None:

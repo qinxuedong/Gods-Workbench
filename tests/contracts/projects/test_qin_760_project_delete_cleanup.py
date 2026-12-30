@@ -25,9 +25,10 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 

@@ -32,7 +32,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.asset_registry import index_jobs, repository as repo
+from gw.asset_registry import index_jobs
+from gw.asset_registry import repository as repo
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 

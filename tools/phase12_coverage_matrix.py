@@ -103,55 +103,57 @@ def _observe_local_routes(rows: dict[tuple[str, str], dict[str, Any]]) -> int:
             jobs._default.shutdown()
         jobs._default = None
         try:
-            with _temporary_environment(values):
-                with TestClient(create_app()) as client:
-                    response = client.get("/healthz")
-                    request_count += 1
-                    _record(rows, "GET", "/healthz", response.status_code)
-                    response = client.get("/api/asset-auth/status")
-                    request_count += 1
-                    _record(rows, "GET", "/api/asset-auth/status", response.status_code)
-                    created = client.post(
-                        "/api/asset-registry/reindex",
-                        headers={**_AUTH, "Idempotency-Key": "coverage-matrix"},
-                        json={"background": True, "hash_files": True},
-                    )
-                    request_count += 1
-                    _record(
-                        rows, "POST", "/api/asset-registry/reindex", created.status_code
-                    )
-                    if created.status_code == 202:
-                        job_id = created.json().get("job_id")
-                        deadline = time.monotonic() + 8
-                        while isinstance(job_id, str) and time.monotonic() < deadline:
-                            current = client.get(
-                                f"/api/asset-registry/workspace-jobs/{job_id}",
-                                headers=_AUTH,
-                            )
-                            request_count += 1
-                            _record(
-                                rows,
-                                "GET",
-                                f"/api/asset-registry/workspace-jobs/{job_id}",
-                                current.status_code,
-                            )
-                            if current.status_code != 200:
-                                break
-                            status = current.json().get("job", {}).get("status")
-                            if status in jobs.TERMINAL:
-                                break
-                            time.sleep(0.02)
-                        missing = client.get(
-                            "/api/asset-registry/workspace-jobs/coverage-missing",
+            with (
+                _temporary_environment(values),
+                TestClient(create_app()) as client,
+            ):
+                response = client.get("/healthz")
+                request_count += 1
+                _record(rows, "GET", "/healthz", response.status_code)
+                response = client.get("/api/asset-auth/status")
+                request_count += 1
+                _record(rows, "GET", "/api/asset-auth/status", response.status_code)
+                created = client.post(
+                    "/api/asset-registry/reindex",
+                    headers={**_AUTH, "Idempotency-Key": "coverage-matrix"},
+                    json={"background": True, "hash_files": True},
+                )
+                request_count += 1
+                _record(
+                    rows, "POST", "/api/asset-registry/reindex", created.status_code
+                )
+                if created.status_code == 202:
+                    job_id = created.json().get("job_id")
+                    deadline = time.monotonic() + 8
+                    while isinstance(job_id, str) and time.monotonic() < deadline:
+                        current = client.get(
+                            f"/api/asset-registry/workspace-jobs/{job_id}",
                             headers=_AUTH,
                         )
                         request_count += 1
                         _record(
                             rows,
                             "GET",
-                            "/api/asset-registry/workspace-jobs/coverage-missing",
-                            missing.status_code,
+                            f"/api/asset-registry/workspace-jobs/{job_id}",
+                            current.status_code,
                         )
+                        if current.status_code != 200:
+                            break
+                        status = current.json().get("job", {}).get("status")
+                        if status in jobs.TERMINAL:
+                            break
+                        time.sleep(0.02)
+                    missing = client.get(
+                        "/api/asset-registry/workspace-jobs/coverage-missing",
+                        headers=_AUTH,
+                    )
+                    request_count += 1
+                    _record(
+                        rows,
+                        "GET",
+                        "/api/asset-registry/workspace-jobs/coverage-missing",
+                        missing.status_code,
+                    )
         finally:
             if jobs._default:
                 jobs._default.shutdown()

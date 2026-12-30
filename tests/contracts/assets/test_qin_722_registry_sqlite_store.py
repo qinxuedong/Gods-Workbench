@@ -30,10 +30,8 @@ import pytest
 from gw.asset_registry import index_jobs as jobs
 from gw.asset_registry import repository as repo
 from gw.asset_registry import store as registry_store
-from gw.core import storage
-from gw.core import write_window
+from gw.core import storage, write_window
 from gw.core.errors import CleanroomException
-
 
 _OPEN_SCANNERS: list[Any] = []
 
@@ -466,12 +464,8 @@ def test_ac2_200k_assets_enrich_batches_are_incremental_and_fast(
         assert result["revision"] == 3 + batch
         batch_rows_written.append(len(upserted) - (batch * 20))
         assert elapsed <= 0.05, (
-            "20 万资产规模下单批富化落盘超过 50ms：batch=%d elapsed=%.1fms timings=%s"
-            % (
-                batch,
-                elapsed * 1000,
-                [round(t * 1000, 1) for t in timings],
-            )
+            f"20 万资产规模下单批富化落盘超过 50ms：batch={batch} elapsed={elapsed * 1000:.1f}ms "
+            f"timings={[round(t * 1000, 1) for t in timings]}"
         )
 
     assert batch_rows_written == [20] * 10
@@ -486,8 +480,7 @@ def test_ac2_200k_assets_enrich_batches_are_incremental_and_fast(
     db_after = _storage_bytes(db_path)
     growth = db_after - db_before
     assert growth < 2_000_000, (
-        "10 批 200 条变更的写盘增长应远小于全库大小：before=%d after=%d"
-        % (db_before, db_after)
+        f"10 批 200 条变更的写盘增长应远小于全库大小：before={db_before} after={db_after}"
     )
 
     # 冷读新连接确认变更行与未变更行。

@@ -679,7 +679,7 @@ def test_browser_dropdown_four_widths_two_themes_matrix():
 
     assert len(rows) == 8
     for row in rows:
-        assert 0 <= row["left"] and row["right"] <= row["width"], f"菜单越出视口: {row}"
+        assert row["left"] >= 0 and row["right"] <= row["width"], f"菜单越出视口: {row}"
         assert row["radius"] == "10px", row
         assert row["hasSelected"] and row["hasHighlight"], f"选中与高亮并行态丢失: {row}"
         assert row["ariaSelected"] == "true" and row["triggerExpanded"] == "true", row

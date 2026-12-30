@@ -14,12 +14,10 @@
 
 """网络素材收集：对远程地址和来源执行失败关闭校验。"""
 
-from ipaddress import ip_address
 import hashlib
 import http.client
 import json
 import os
-from pathlib import Path
 import re
 import select
 import shutil
@@ -29,6 +27,8 @@ import ssl
 import subprocess
 import tempfile
 import threading
+from ipaddress import ip_address
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from gw.asset_registry import repository
@@ -368,7 +368,10 @@ def store_content(data: bytes, name: str, source_url: str = "", title: str = "",
         duration = None
         detail_fields: dict = {}
         if kind == "video":
-            from gw.asset_registry.index_jobs import _video_index_data, video_detail_fields
+            from gw.asset_registry.index_jobs import (
+                _video_index_data,
+                video_detail_fields,
+            )
             video_metadata, duration = _video_index_data(path)
             metadata.update(video_metadata)
             detail_fields = video_detail_fields(metadata)

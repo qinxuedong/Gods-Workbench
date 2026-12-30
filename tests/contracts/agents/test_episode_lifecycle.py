@@ -4,6 +4,13 @@
 
 import datetime
 
+from gw.agent_episode.lifecycle import (
+    EpisodeArtifactVersion,
+    artifact_source_refs,
+    downstream_stages,
+    mark_derived_versions_stale,
+)
+from gw.agent_episode.models import STAGE_ORDER
 from gw.agent_runtime.models import (
     ArtifactLifecycle,
     ArtifactRef,
@@ -13,13 +20,6 @@ from gw.agent_runtime.models import (
     UtcDateTime,
     Version,
 )
-from gw.agent_episode.lifecycle import (
-    EpisodeArtifactVersion,
-    artifact_source_refs,
-    downstream_stages,
-    mark_derived_versions_stale,
-)
-from gw.agent_episode.models import STAGE_ORDER
 
 
 def test_downstream_stages():
@@ -50,7 +50,7 @@ def make_artifact_ref(
         parent_version_ids=[],
         source_refs=source_refs or [],
         lifecycle=lifecycle,
-        created_at=UtcDateTime(datetime.datetime.now(datetime.timezone.utc).isoformat()),
+        created_at=UtcDateTime(datetime.datetime.now(datetime.UTC).isoformat()),
     )
 
 

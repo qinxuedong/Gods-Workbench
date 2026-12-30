@@ -27,7 +27,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.asset_registry import governance, repository as repo
+from gw.asset_registry import governance
+from gw.asset_registry import repository as repo
 from gw.asset_registry.governance_rules import group_similar_names
 from gw.core import storage
 

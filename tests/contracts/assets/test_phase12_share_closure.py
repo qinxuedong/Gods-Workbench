@@ -224,7 +224,7 @@ def test_public_body_limit_counts_the_rejected_request():
         assert response.status_code == 413
         assert response.headers["cache-control"] == "private, no-store"
         assert response.headers["x-content-type-options"] == "nosniff"
-        key = "%s:access" % review_repo._hash_token(token)
+        key = f"{review_repo._hash_token(token)}:access"
         assert len(review_repo.state().read()["rate"][key]) == 1
 
 

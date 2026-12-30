@@ -28,9 +28,9 @@ from __future__ import annotations
 
 import array
 import math
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 from gw.asset_registry.lut_cube import LutCubeError, parse_lut_cube_bytes
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool

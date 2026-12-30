@@ -10,19 +10,23 @@ TestClient + Playwright ``channel="chrome"`` 模式，在真实 ``assets.html`` 
 from __future__ import annotations
 
 import io
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from playwright_support import (
+    browser_channel_available,
+    launch_chromium,
+    open_playwright,
+)
 
 from gw.api.app import create_app
 from gw.asset_registry import repository as asset_repo
 from gw.core import storage
 from gw.media import repository as media_repo
-from playwright_support import browser_channel_available, launch_chromium, open_playwright
 
 pytestmark = [
     pytest.mark.browser,

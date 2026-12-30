@@ -93,7 +93,7 @@ def _write_artifacts(
     lines = [
         "# C14 控时长视频生成实测报告",
         "",
-        f"- 任务：QIN-219 / C14-T4",
+        "- 任务：QIN-219 / C14-T4",
         f"- 状态：`{evidence.get('status', 'not_run')}`",
         f"- Commit：`{evidence.get('commit_sha', 'unknown')}`",
         f"- 浏览器：{(evidence.get('browser') or {}).get('engine', '未运行')}",

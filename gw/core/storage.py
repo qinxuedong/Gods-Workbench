@@ -749,9 +749,7 @@ def paths_physically_equivalent(path_a: str | Path, path_b: str | Path) -> bool:
         pass
     if verify_mount_alias(norm_a, norm_b) is True:
         return True
-    if verify_mount_alias(norm_b, norm_a) is True:
-        return True
-    return False
+    return verify_mount_alias(norm_b, norm_a) is True
 
 
 def _is_network_path(raw_path: str) -> bool:
@@ -770,9 +768,7 @@ def _is_network_path(raw_path: str) -> bool:
             pass
         if _mapped_drive_unc(raw_path):
             return True
-        if drive_type == 1 and _persisted_network_drive(drive):
-            return True
-        return False
+        return bool(drive_type == 1 and _persisted_network_drive(drive))
     return bool(_mapped_drive_unc(raw_path))
 
 
@@ -1727,10 +1723,8 @@ def write_file_atomic(target: Path, data: bytes) -> int:
             os.fsync(handle.fileno())
         os.replace(partial, target)
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             partial.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
     return len(data)
 
@@ -1829,13 +1823,14 @@ def resolve_project_workspace_dir(
     当调用方未显式传入 `workspace_dir` / `workspace_mode` 时，自动按 `project_id` 从持久化
     `projects.json` 查询绑定锚点，确保下游媒体上传/生成/导出无需修改调用签名即可尊重项目目录绑定。
     """
-    if bucket is not None:
-        if not isinstance(bucket, str) or bucket not in _PROJECT_WORKSPACE_BUCKET_SET:
-            raise CleanroomException(
-                400,
-                "INVALID_PROJECT_BUCKET",
-                f"非法的项目阶段子目录：{bucket}",
-            )
+    if bucket is not None and (
+        not isinstance(bucket, str) or bucket not in _PROJECT_WORKSPACE_BUCKET_SET
+    ):
+        raise CleanroomException(
+            400,
+            "INVALID_PROJECT_BUCKET",
+            f"非法的项目阶段子目录：{bucket}",
+        )
 
     ep_dir = sanitize_episode_subdir(episode_code) if (bucket in EPISODE_SCOPED_BUCKETS) else None
     sub_segments: tuple[str, ...]
@@ -4166,10 +4161,8 @@ def _write_lock_identity(handle: Any, path: Path) -> None:
     handle.write(json.dumps(identity, ensure_ascii=True))
     handle.flush()
     _pad_lock_file(handle)
-    try:
+    with contextlib.suppress(OSError):  # pragma: no cover - 部分网络盘不支持 fsync
         os.fsync(handle.fileno())
-    except OSError:  # pragma: no cover - 部分网络盘不支持 fsync
-        pass
     owner = Path(str(path) + ".owner.json")
     temporary = owner.with_name(owner.name + ".tmp")
     temporary.write_text(json.dumps(identity, ensure_ascii=True), encoding="utf-8")
@@ -4178,7 +4171,7 @@ def _write_lock_identity(handle: Any, path: Path) -> None:
 
 def _acquire_lock_file(path: Path, *, label: str) -> DataDirLock:
     path.parent.mkdir(parents=True, exist_ok=True)
-    handle = open(path, "a+", encoding="utf-8")
+    handle = open(path, "a+", encoding="utf-8")  # noqa: SIM115  # 锁句柄需在锁生命周期内保持打开，由 DataDirLock.release 关闭
     try:
         _lock_handle(handle)
     except OSError as error:
@@ -4311,20 +4304,16 @@ def _lock_file_actively_held(path: Path) -> bool:
     if not path.parent.exists():
         return False
     try:
-        handle = open(path, "a+", encoding="utf-8")
+        with open(path, "a+", encoding="utf-8") as handle:
+            try:
+                _lock_handle(handle)
+            except OSError:
+                return True
+            with contextlib.suppress(OSError):
+                _unlock_handle(handle)
+            return False
     except OSError:
         return True
-    try:
-        try:
-            _lock_handle(handle)
-        except OSError:
-            return True
-        with contextlib.suppress(OSError):
-            _unlock_handle(handle)
-        return False
-    finally:
-        with contextlib.suppress(OSError):
-            handle.close()
 
 
 def data_dir_lock_held_by_foreign_process(root: Path) -> bool:
@@ -4382,14 +4371,13 @@ def _disk_partition_info(raw_path: str) -> tuple[str, str, str]:
         root = mp_key.rstrip("/\\")
         separator = "\\" if ntpath.splitdrive(mp_key)[0] else "/"
         prefix = root + separator
-        if key == mp_key or key.startswith(prefix):
-            if best is None or len(mp_key) > best[0]:
-                best = (
-                    len(mp_key),
-                    str(getattr(partition, "fstype", "") or ""),
-                    str(getattr(partition, "device", "") or ""),
-                    mountpoint,
-                )
+        if (key == mp_key or key.startswith(prefix)) and (best is None or len(mp_key) > best[0]):
+            best = (
+                len(mp_key),
+                str(getattr(partition, "fstype", "") or ""),
+                str(getattr(partition, "device", "") or ""),
+                mountpoint,
+            )
     if best is None and os.name != "nt":
         try:
             with open("/proc/self/mounts", encoding="utf-8", errors="ignore") as handle:
@@ -4402,9 +4390,10 @@ def _disk_partition_info(raw_path: str) -> tuple[str, str, str]:
                         mp_key = physical_path_key(mountpoint)
                     except CleanroomException:
                         continue
-                    if key == mp_key or key.startswith(mp_key.rstrip("/") + "/"):
-                        if best is None or len(mp_key) > best[0]:
-                            best = (len(mp_key), fstype, device, mountpoint)
+                    if (
+                        key == mp_key or key.startswith(mp_key.rstrip("/") + "/")
+                    ) and (best is None or len(mp_key) > best[0]):
+                        best = (len(mp_key), fstype, device, mountpoint)
         except OSError:
             pass
     if best is None:
@@ -4422,9 +4411,7 @@ def _is_network_filesystem(fstype: str, device: str) -> bool:
         ("//?/", "//./")
     ):
         return True
-    if re.match(r"^[^/\s]+:/", normalized_device):
-        return True
-    return False
+    return bool(re.match(r"^[^/\s]+:/", normalized_device))
 
 
 def describe_storage_link(raw_path: str) -> dict[str, Any]:

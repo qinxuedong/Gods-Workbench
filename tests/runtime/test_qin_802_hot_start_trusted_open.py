@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import socket
 import subprocess
@@ -67,10 +68,8 @@ def _start_http_server(
                 self.send_response(status_code)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                try:
+                with contextlib.suppress(OSError):
                     self.wfile.write(payload)
-                except OSError:
-                    pass
             else:
                 self.send_response(404)
                 self.end_headers()

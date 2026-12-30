@@ -16,7 +16,6 @@ from gw.asset_registry.governance_rules import (
     validate_name,
 )
 
-
 RULES = NamingRules(
     prefix="EP01",
     separator="_",

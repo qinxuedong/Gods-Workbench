@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import gc
 import hashlib
 import statistics
 import time
+from collections.abc import Callable
 
 from gw.asset_registry import governance
 

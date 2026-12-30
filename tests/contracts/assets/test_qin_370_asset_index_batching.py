@@ -1,7 +1,7 @@
 """QIN-370：素材导入与后台扫描批量更新检索索引。"""
 
-import time
 import threading
+import time
 from pathlib import Path
 
 import pytest

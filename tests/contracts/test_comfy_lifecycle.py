@@ -454,6 +454,7 @@ def test_bridge_command_bound_to_subject(client, monkeypatch):
 def test_qin_583_comfy_control_status_is_async_nonblocking():
     """QIN-583: 验证 GET /comfy-control 为 async 异步端点，不阻塞单进程事件循环。"""
     import asyncio
+
     from gw.god_workflow import routes
 
     assert asyncio.iscoroutinefunction(routes.comfy_control_status), (
@@ -464,6 +465,7 @@ def test_qin_583_comfy_control_status_is_async_nonblocking():
 def test_qin_583_probe_fast_fail_timeout(monkeypatch):
     """QIN-583: 验证 probe 使用紧凑超时 (<= 0.5s) 快速失败。"""
     import httpx
+
     from gw.god_workflow import comfy_control
 
     observed_timeout = None

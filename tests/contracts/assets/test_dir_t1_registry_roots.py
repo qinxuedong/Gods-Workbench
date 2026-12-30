@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from gw.api.app import create_app
 from gw.asset_registry import index_jobs
 
-
 BASE = "/api/asset-registry"
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 

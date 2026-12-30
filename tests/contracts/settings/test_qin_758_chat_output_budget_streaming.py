@@ -12,8 +12,7 @@ from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
 from gw.core.errors import CleanroomException
-from gw.settings import chat
-from gw.settings import execution_config
+from gw.settings import chat, execution_config
 from gw.settings.service import (
     ChatGenerationSettingsService,
     default_chat_generation_settings_service,

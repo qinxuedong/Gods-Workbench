@@ -39,23 +39,29 @@ import threading
 import time
 import uuid
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from gw.asset_registry import dedup_confirm, governance, media_probe, repository as repo, index_jobs
+from gw.asset_registry import dedup_confirm, governance, index_jobs, media_probe
+from gw.asset_registry import repository as repo
 from gw.asset_registry.service import (
     DATA_STATUS_NOT_INTEGRATED,
     DATA_STATUS_OK,
     default_asset_registry_service,
 )
 from gw.core import jxl_tool, storage
-from gw.media import lut_render
-from gw.core.auth import require_authenticated, require_edit_access, require_governance_access
+from gw.core.asset_visibility import asset_owner_key, asset_request_scope
+from gw.core.auth import (
+    require_authenticated,
+    require_edit_access,
+    require_governance_access,
+)
 from gw.core.errors import CleanroomException
+from gw.media import lut_render
 from gw.projects_hub.service import (
     default_projects_service,
     owner_key_for_context,
@@ -67,38 +73,36 @@ from gw.settings.service import (
     default_storage_settings_service,
 )
 
-from gw.core.asset_visibility import asset_owner_key, asset_request_scope
-
 router = APIRouter(prefix="/api/asset-registry", tags=["asset-registry"], dependencies=[Depends(asset_request_scope)])
 
 MAX_IMPORT_BYTES = 64 * 1024 * 1024
 
 
-def _read_auth(authorization: Optional[str], x_user_role: str):
+def _read_auth(authorization: str | None, x_user_role: str):
     """统一读取权限检查。"""
     return require_authenticated(authorization, x_user_role)
 
 
-def _edit_auth(authorization: Optional[str], x_user_role: str):
+def _edit_auth(authorization: str | None, x_user_role: str):
     """统一编辑权限检查。"""
     return require_edit_access(authorization, x_user_role)
 
 
-def _governance_auth(authorization: Optional[str], x_user_role: str):
+def _governance_auth(authorization: str | None, x_user_role: str):
     """统一治理权限检查。"""
     return require_governance_access(authorization, x_user_role)
 
 
-def _payload(payload: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _payload(payload: dict[str, Any] | None) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def _ids(payload: Dict[str, Any], key: str = "asset_ids") -> List[str]:
+def _ids(payload: dict[str, Any], key: str = "asset_ids") -> list[str]:
     value = payload.get(key) or []
     return [str(item) for item in value] if isinstance(value, list) else []
 
 
-def _version(payload: Dict[str, Any], *, required: bool = False) -> Optional[int]:
+def _version(payload: dict[str, Any], *, required: bool = False) -> int | None:
     raw = payload.get("expected_version")
     if raw is None and not required:
         return None
@@ -108,22 +112,22 @@ def _version(payload: Dict[str, Any], *, required: bool = False) -> Optional[int
 
 
 def _closure_now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _asset_closure_projection(
-    result: Dict[str, Any],
+    result: dict[str, Any],
     *,
-    asset_id: Optional[str] = None,
+    asset_id: str | None = None,
     operation: str,
-    next_action: Optional[str] = None,
+    next_action: str | None = None,
     closure_status: str,
-    version_id: Optional[str] = None,
-    failed_scopes: Optional[List[str]] = None,
-) -> Dict[str, Any]:
+    version_id: str | None = None,
+    failed_scopes: list[str] | None = None,
+) -> dict[str, Any]:
     """把既有注册表结果补成 C9 收口投影，不改变原有字段。"""
     entry_id = str(result.get("recycle_entry_id") or result.get("entry_id") or "")
-    subject: Dict[str, str] = {}
+    subject: dict[str, str] = {}
     if asset_id:
         subject["asset_id"] = str(asset_id)
     if version_id:
@@ -146,7 +150,7 @@ def _asset_closure_projection(
     }
 
 
-def _recycle_entry_projection(entry: Dict[str, Any]) -> Dict[str, Any]:
+def _recycle_entry_projection(entry: dict[str, Any]) -> dict[str, Any]:
     """为回收站读模型补充稳定资产引用和恢复动作。"""
     if entry.get("closure_status") or entry.get("kind") != "asset":
         return entry
@@ -162,7 +166,7 @@ def _recycle_entry_projection(entry: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
-def _recycle_asset_subject(entry_id: str) -> tuple[Optional[str], Optional[str]]:
+def _recycle_asset_subject(entry_id: str) -> tuple[str | None, str | None]:
     """在删除回收条目真正消费前读取其中的稳定资产/版本引用。"""
     entry = repo.state().read().get("recycle_bin", {}).get(entry_id) or {}
     payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
@@ -170,7 +174,7 @@ def _recycle_asset_subject(entry_id: str) -> tuple[Optional[str], Optional[str]]
     return (str(asset_id) if asset_id else None, payload.get("version_id"))
 
 
-async def _json_body(request: Request) -> Dict[str, Any]:
+async def _json_body(request: Request) -> dict[str, Any]:
     """宽容读取 JSON 请求体；空体或非对象等价于空字典。"""
     try:
         payload = await request.json()
@@ -190,11 +194,11 @@ def _content_disposition(name: str, fallback: str, suffix: str) -> str:
     """RFC 5987 编码附件名，避免中文名触发 latin-1 头编码错误。"""
     from urllib.parse import quote
     clean = "".join(ch for ch in (name or "") if ch not in '\\/:*?"<>|\r\n').strip() or fallback
-    return "attachment; filename=\"%s%s\"; filename*=UTF-8''%s%s" % (
+    return "attachment; filename=\"{}{}\"; filename*=UTF-8''{}{}".format(
         _ascii_filename(clean, fallback), suffix, quote(clean, safe=""), suffix)
 
 
-def _pdf_response(asset_ids: List[str], name: str) -> Response:
+def _pdf_response(asset_ids: list[str], name: str) -> Response:
     """把素材清单导出为合法 PDF 字节流。"""
     content, exported = repo.export_pdf_bundle(asset_ids)
     return Response(
@@ -213,7 +217,7 @@ def _pdf_response(asset_ids: List[str], name: str) -> Response:
 # ---------------------------------------------------------------------------
 
 
-def _asset_has_provenance(item: Dict[str, Any]) -> bool:
+def _asset_has_provenance(item: dict[str, Any]) -> bool:
     """判定资产是否具备来源链登记（不触发磁盘 sidecar 读取，仅核对内存/主库快照）。"""
     prov = item.get("provenance")
     if isinstance(prov, dict) and prov:
@@ -250,7 +254,7 @@ def _annotate_list_has_provenance(payload: Any) -> Any:
 
 @router.get("", summary="读取素材注册表总览", status_code=status.HTTP_200_OK)
 def get_registry_root(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -279,10 +283,10 @@ _STATUS_ACTIVE_JOB_STATES = frozenset({"queued", "running"})
 
 
 def _project_status_index_job(
-    job: Optional[Dict[str, Any]],
+    job: dict[str, Any] | None,
     *,
-    fallback_roots: Optional[List[str]] = None,
-) -> Optional[Dict[str, Any]]:
+    fallback_roots: list[str] | None = None,
+) -> dict[str, Any] | None:
     """QIN-790：向前端 /status 投影统一字段的只读索引任务摘要。"""
     if not isinstance(job, dict):
         return None
@@ -330,7 +334,7 @@ def _project_status_index_job(
 
 @router.get("/status", summary="读取素材注册表状态", status_code=status.HTTP_200_OK)
 def get_registry_status(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     actor = _read_auth(authorization, x_user_role)
@@ -357,7 +361,7 @@ def get_registry_status(
         key=lambda item: str(item.get("created_at") or ""),
         reverse=True,
     )
-    raw_job_roots: Dict[str, List[str]] = {}
+    raw_job_roots: dict[str, list[str]] = {}
     if status_index_jobs:
         raw_jobs = (index_svc.store.read() or {}).get("jobs") or {}
         if isinstance(raw_jobs, dict):
@@ -443,39 +447,39 @@ FEATURE_NAMES = {
 
 @router.get("/assets", summary="分页读取素材登记", status_code=status.HTTP_200_OK)
 def list_registry_assets(
-    limit: Optional[str] = Query(None),
+    limit: str | None = Query(None),
     offset: int = Query(0, ge=0),
-    dynamic_limit: Optional[int] = Query(None, ge=1, le=1500),
-    cursor: Optional[str] = Query(None),
-    sort: Optional[str] = Query(None),
-    view: Optional[str] = Query(None),
-    query: Optional[str] = Query(None),
-    search: Optional[str] = Query(None),
-    project_id: Optional[str] = Query(None),
-    kind: Optional[str] = Query(None),
-    category: Optional[str] = Query(None),
-    tag: Optional[str] = Query(None),
-    include_tags: Optional[str] = Query(None),
-    exclude_tags: Optional[str] = Query(None),
-    root_id: Optional[str] = Query(None),
-    folder_path: Optional[str] = Query(None),
-    board_sources: Optional[str] = Query(None),
-    collection_id: Optional[str] = Query(None),
-    recent_days: Optional[int] = Query(None),
-    archived: Optional[bool] = Query(None),
-    scope: Optional[str] = Query(None),
-    text: Optional[str] = Query(None),
-    filters: Optional[str] = Query(None),
-    include: Optional[str] = Query(None),
-    entity_type: Optional[str] = Query(None),
-    entity_id: Optional[str] = Query(None),
-    shot_size: Optional[str] = Query(None),
-    camera_movement: Optional[str] = Query(None),
-    focal_length: Optional[str] = Query(None),
-    lighting_phase: Optional[str] = Query(None),
-    aspect_ratio: Optional[str] = Query(None),
+    dynamic_limit: int | None = Query(None, ge=1, le=1500),
+    cursor: str | None = Query(None),
+    sort: str | None = Query(None),
+    view: str | None = Query(None),
+    query: str | None = Query(None),
+    search: str | None = Query(None),
+    project_id: str | None = Query(None),
+    kind: str | None = Query(None),
+    category: str | None = Query(None),
+    tag: str | None = Query(None),
+    include_tags: str | None = Query(None),
+    exclude_tags: str | None = Query(None),
+    root_id: str | None = Query(None),
+    folder_path: str | None = Query(None),
+    board_sources: str | None = Query(None),
+    collection_id: str | None = Query(None),
+    recent_days: int | None = Query(None),
+    archived: bool | None = Query(None),
+    scope: str | None = Query(None),
+    text: str | None = Query(None),
+    filters: str | None = Query(None),
+    include: str | None = Query(None),
+    entity_type: str | None = Query(None),
+    entity_id: str | None = Query(None),
+    shot_size: str | None = Query(None),
+    camera_movement: str | None = Query(None),
+    focal_length: str | None = Query(None),
+    lighting_phase: str | None = Query(None),
+    aspect_ratio: str | None = Query(None),
     include_removed: bool = Query(False),
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _read_auth(authorization, x_user_role)
@@ -542,12 +546,12 @@ MAX_SHOT_SEARCH_LIMIT = 50
 DEFAULT_SHOT_SEARCH_LIMIT = 20
 
 
-def _round_ms(value: Optional[float]) -> Optional[float]:
+def _round_ms(value: float | None) -> float | None:
     """毫秒观测值统一保留 3 位小数；阶段未执行时如实返回 None。"""
     return round(value, 3) if value is not None else None
 
 
-def _shot_search_limit(raw: Optional[str]) -> int:
+def _shot_search_limit(raw: str | None) -> int:
     """按字符串解析镜头检索 limit，缺省 20，越界或非整数返回 400。"""
     if raw is None:
         return DEFAULT_SHOT_SEARCH_LIMIT
@@ -559,14 +563,14 @@ def _shot_search_limit(raw: Optional[str]) -> int:
         raise CleanroomException(
             400,
             "INVALID_LIMIT",
-            "limit 超出当前查询允许范围（1 到 %d）" % MAX_SHOT_SEARCH_LIMIT,
+            f"limit 超出当前查询允许范围（1 到 {MAX_SHOT_SEARCH_LIMIT}）",
         )
     return value
 
 
 def _keyword_recalled_assets(
-    query: str, limit: int, *, raw: Optional[Dict[str, Any]] = None
-) -> List[str]:
+    query: str, limit: int, *, raw: dict[str, Any] | None = None
+) -> list[str]:
     """补齐「镜头文本命中、但资产检索文档未命中」的候选资产（MVP1-AC4）。
 
     检索文档只收录资产级标签与路径，镜头标签与摘要由 ``list_assets`` 既有的
@@ -583,10 +587,10 @@ def _keyword_recalled_assets(
 
 def _exact_lexical_assets(
     query: str,
-    candidate_ids: List[str],
+    candidate_ids: list[str],
     *,
-    raw: Dict[str, Any],
-) -> List[str]:
+    raw: dict[str, Any],
+) -> list[str]:
     """筛选与查询严格匹配资产名、主名（stem）或稳定 ID 的精确词面候选。
 
     仅当查询整体与资产名/主名/ID 严格相等（忽略大小写）时才视为精确词面命中，
@@ -598,7 +602,7 @@ def _exact_lexical_assets(
     assets = raw.get("assets", {}) if isinstance(raw, dict) else {}
     if not isinstance(assets, dict):
         return []
-    exact: List[str] = []
+    exact: list[str] = []
     for asset_id in candidate_ids:
         record = assets.get(asset_id)
         if not isinstance(record, dict):
@@ -618,12 +622,12 @@ def _decode_shot_vector_frame(source: Path, sample_sec: float) -> bytes:
     return decode_keyframe_to_memory(source, sample_sec)
 
 
-def _shot_vector_model_status() -> Dict[str, Any]:
+def _shot_vector_model_status() -> dict[str, Any]:
     """检测依赖、权重缓存与真实 CPU 探针状态（不加载模型权重到内存）。"""
     return repo.shot_vector_model_status()
 
 
-def _asr_status() -> Dict[str, Any]:
+def _asr_status() -> dict[str, Any]:
     from gw.asset_registry import asr_transcription
 
     selected = asr_transcription.settings()
@@ -632,7 +636,7 @@ def _asr_status() -> Dict[str, Any]:
 
 @router.get("/asr/status", summary="读取本机 ASR 可选依赖状态")
 def get_asr_status(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -641,8 +645,8 @@ def get_asr_status(
 
 @router.post("/asr/settings", summary="保存本机 ASR 设置")
 def update_asr_settings(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -668,10 +672,10 @@ def update_asr_settings(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def submit_asr_job(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
-    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
 ):
     actor = _edit_auth(authorization, x_user_role)
     body = _payload(payload)
@@ -726,14 +730,14 @@ _QUERY_EMBED_CACHE: OrderedDict[tuple[str, str, str, str], tuple[float, ...]] = 
 )
 _QUERY_EMBED_CACHE_LOCK = threading.RLock()
 _QUERY_EMBED_CACHE_MAX_ENTRIES = 512
-_QUERY_EMBED_CACHE_STATS: Dict[str, Any] = {
+_QUERY_EMBED_CACHE_STATS: dict[str, Any] = {
     "hits": 0,
     "misses": 0,
     "model_version": None,
 }
 
 
-def _query_embed_cache_snapshot() -> Dict[str, Any]:
+def _query_embed_cache_snapshot() -> dict[str, Any]:
     """查询嵌入缓存状态快照（/shot-vectors/status 暴露）。
 
     bench/QA 逐轮取两次快照差值即得该轮命中数（bench 为串行请求，差值口径
@@ -749,7 +753,7 @@ def _query_embed_cache_snapshot() -> Dict[str, Any]:
         }
 
 
-def _embedding_runtime_snapshot() -> Dict[str, Any]:
+def _embedding_runtime_snapshot() -> dict[str, Any]:
     """嵌入运行时线程/CUDA 配置快照（QIN-616b 阶段0 env 指纹补项）。
 
     只读已加载的 torch（sys.modules），不主动触发导入与模型加载；未加载时
@@ -757,7 +761,7 @@ def _embedding_runtime_snapshot() -> Dict[str, Any]:
     此时 torch 已随编码器单例加载，读数完整。
     """
     torch_module = sys.modules.get("torch")
-    snapshot: Dict[str, Any] = {
+    snapshot: dict[str, Any] = {
         "torch_loaded": torch_module is not None,
         "torch_version": None,
         "torch_num_threads": None,
@@ -800,10 +804,10 @@ SHOT_VECTOR_REASON_ENGINE_SEARCH_DEGRADED = "engine_vector_search_degraded"  # �
 def _shot_vector_readiness(
     *,
     feature_enabled: bool,
-    model_status: Dict[str, Any],
+    model_status: dict[str, Any],
     engine: Any,
     index_metadata: Any,
-) -> tuple[bool, Optional[str]]:
+) -> tuple[bool, str | None]:
     """按判定链顺序评估向量轨就绪性，返回 (ready, reason)。
 
     reason 为 QIN-616c 枚举字符串，就绪时为 None。判定顺序与历史布尔链一致
@@ -824,7 +828,7 @@ def _shot_vector_readiness(
     return True, None
 
 
-def _encode_shot_query(query: str, *, expected_model_version: Optional[str]):
+def _encode_shot_query(query: str, *, expected_model_version: str | None):
     """按运行时数据根复用本地编码器，避免每次检索重复加载整模型。
 
     QIN-616b：模型单例之上加查询嵌入精确键缓存（键含数据根/模型 id/模型
@@ -837,7 +841,7 @@ def _encode_shot_query(query: str, *, expected_model_version: Optional[str]):
 
     key = (str(storage.data_root()), DEFAULT_MODEL_ID)
     with _SHOT_VECTOR_EMBEDDER_LOCK:
-        if _SHOT_VECTOR_EMBEDDER_KEY != key or _SHOT_VECTOR_EMBEDDER is None:
+        if key != _SHOT_VECTOR_EMBEDDER_KEY or _SHOT_VECTOR_EMBEDDER is None:
             _SHOT_VECTOR_EMBEDDER_KEY = key
             _SHOT_VECTOR_EMBEDDER = LocalMultimodalEmbedder(
                 DEFAULT_MODEL_ID, data_root=storage.data_root()
@@ -846,7 +850,7 @@ def _encode_shot_query(query: str, *, expected_model_version: Optional[str]):
         cache_key = (key[0], key[1], actual_version, query)
         embedding = None
         cleared_cache = False
-        previous_version: Optional[str] = None
+        previous_version: str | None = None
         with _QUERY_EMBED_CACHE_LOCK:
             previous_version = _QUERY_EMBED_CACHE_STATS["model_version"]
             if previous_version is not None and previous_version != actual_version:
@@ -905,8 +909,8 @@ def _encode_shot_query(query: str, *, expected_model_version: Optional[str]):
 
 
 _MODEL_DOWNLOAD_LOCK = threading.RLock()
-_MODEL_DOWNLOAD_THREADS: Dict[str, threading.Thread] = {}
-_MODEL_DOWNLOAD_CANCEL_EVENTS: Dict[str, threading.Event] = {}
+_MODEL_DOWNLOAD_THREADS: dict[str, threading.Thread] = {}
+_MODEL_DOWNLOAD_CANCEL_EVENTS: dict[str, threading.Event] = {}
 _MODEL_DOWNLOAD_RECOVERED: set[str] = set()
 _MODEL_DOWNLOAD_SHUTDOWN_ROOTS: set[str] = set()
 _MODEL_DOWNLOAD_TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
@@ -928,7 +932,7 @@ def _model_download_job_path(data_root: Path) -> Path:
     return data_root / "models" / "embeddings" / ".onnx-download" / "job.json"
 
 
-def _read_download_job_raw(data_root: Path) -> Optional[Dict[str, Any]]:
+def _read_download_job_raw(data_root: Path) -> dict[str, Any] | None:
     path = _model_download_job_path(data_root)
     if not path.is_file():
         return None
@@ -939,7 +943,7 @@ def _read_download_job_raw(data_root: Path) -> Optional[Dict[str, Any]]:
     return payload if isinstance(payload, dict) else None
 
 
-def _write_download_job(data_root: Path, job: Dict[str, Any]) -> None:
+def _write_download_job(data_root: Path, job: dict[str, Any]) -> None:
     path = _model_download_job_path(data_root)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -947,10 +951,8 @@ def _write_download_job(data_root: Path, job: Dict[str, Any]) -> None:
         with tmp_path.open("w", encoding="utf-8") as handle:
             json.dump(job, handle, ensure_ascii=False, indent=2)
             handle.flush()
-            try:
+            with contextlib.suppress(OSError):
                 os.fsync(handle.fileno())
-            except OSError:
-                pass
         os.replace(tmp_path, path)
     except OSError:
         logging.getLogger(__name__).warning("模型下载任务状态落盘失败")
@@ -1061,7 +1063,7 @@ def _recover_model_download_state(data_root: Path) -> None:
         _MODEL_DOWNLOAD_RECOVERED.add(root_key)
 
 
-def _public_download_job(job: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def _public_download_job(job: dict[str, Any] | None) -> dict[str, Any] | None:
     if not isinstance(job, dict):
         return None
     return dict(job)
@@ -1083,7 +1085,7 @@ def _stable_download_job_id() -> str:
 
 def _start_onnx_model_download(
     *, data_root: Path, mirror: str = "auto"
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     from gw.asset_registry import embedder as embedder_mod
 
     clean_mirror = str(mirror or "auto").strip()
@@ -1095,7 +1097,7 @@ def _start_onnx_model_download(
     _recover_model_download_state(data_root)
     root_key = str(data_root.resolve())
     job_id = _stable_download_job_id()
-    worker_holder: Dict[str, Any] = {}
+    worker_holder: dict[str, Any] = {}
     with _MODEL_DOWNLOAD_LOCK:
         existing = _read_download_job_raw(data_root)
         live_thread = _MODEL_DOWNLOAD_THREADS.get(root_key)
@@ -1108,7 +1110,7 @@ def _start_onnx_model_download(
             ):
                 return _public_download_job(existing) or existing
         attempt = int((existing or {}).get("attempt") or 0) + 1
-        state: Dict[str, Any] = {
+        state: dict[str, Any] = {
             "job_id": job_id,
             "attempt": attempt,
             "status": "running",
@@ -1140,7 +1142,7 @@ def _start_onnx_model_download(
         _MODEL_DOWNLOAD_THREADS[root_key] = thread
         snapshot = dict(state)
 
-    def _still_current(current: Optional[Dict[str, Any]]) -> bool:
+    def _still_current(current: dict[str, Any] | None) -> bool:
         return (
             isinstance(current, dict)
             and current.get("job_id") == job_id
@@ -1149,7 +1151,7 @@ def _start_onnx_model_download(
 
     progress_state = {"last_write": 0.0, "last_file": 0}
 
-    def _on_progress(progress: Dict[str, Any]) -> None:
+    def _on_progress(progress: dict[str, Any]) -> None:
         with _MODEL_DOWNLOAD_LOCK:
             current = _read_download_job_raw(data_root)
             if not _still_current(current) or current is None:
@@ -1348,7 +1350,7 @@ with contextlib.suppress(Exception):  # 兼容不支持路由生命周期事件�
 
 @router.get("/shot-vectors/status", summary="读取视觉向量状态")
 def get_shot_vector_status(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -1415,8 +1417,8 @@ def get_shot_vector_status(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def download_shot_vector_model(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -1445,7 +1447,7 @@ def download_shot_vector_model(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def cancel_shot_vector_model_download(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -1481,8 +1483,8 @@ def cancel_shot_vector_model_download(
 
 @router.post("/shot-vectors/settings", summary="保存镜头视觉向量开关")
 def update_shot_vector_settings(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -1499,10 +1501,10 @@ def update_shot_vector_settings(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def submit_shot_vector_job(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
-    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
 ):
     actor = _edit_auth(authorization, x_user_role)
     root_id = _payload(payload).get("root_id")
@@ -1526,7 +1528,7 @@ def submit_shot_vector_job(
 
 @router.get("/video-descriptions/settings", summary="读取 VLM 镜头描述设置")
 def get_video_description_settings(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -1544,8 +1546,8 @@ def get_video_description_settings(
 
 @router.put("/video-descriptions/settings", summary="保存 VLM 镜头描述设置")
 def update_video_description_settings(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -1571,10 +1573,10 @@ def update_video_description_settings(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def submit_video_description_job(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
-    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
 ):
     from uuid import uuid4
 
@@ -1631,10 +1633,10 @@ def submit_video_description_job(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def submit_content_label_job(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
-    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
 ):
     from uuid import uuid4
 
@@ -1652,7 +1654,7 @@ def submit_content_label_job(
     if not config["provider_id"] or not config["model"]:
         raise CleanroomException(409, "VLM_MODEL_UNAVAILABLE", "请先在智能检索与媒体分析中选择视觉模型")
     video_descriptions.validate_provider_selection(config["provider_id"], config["model"])
-    asset_ids: List[str] = []
+    asset_ids: list[str] = []
     if has_root:
         root_id = body.get("root_id")
         if not isinstance(root_id, str) or not root_id.strip():
@@ -1764,9 +1766,9 @@ def submit_content_label_job(
     },
 )
 def search_registry_shots(
-    q: Optional[str] = Query(None),
-    limit: Optional[str] = Query(None),
-    authorization: Optional[str] = Header(None),
+    q: str | None = Query(None),
+    limit: str | None = Query(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """把候选资产下钻到镜头，返回可直接跳转的起止时间戳（MVP1-AC4）。
@@ -1789,7 +1791,7 @@ def search_registry_shots(
 
     if len(query) > MAX_QUERY_LENGTH:
         raise CleanroomException(
-            400, "INVALID_QUERY", "检索词长度不得超过 %d 个字符" % MAX_QUERY_LENGTH
+            400, "INVALID_QUERY", f"检索词长度不得超过 {MAX_QUERY_LENGTH} 个字符"
         )
     db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
     if not db_path.is_file():
@@ -1819,17 +1821,17 @@ def search_registry_shots(
             removed_root_ids=removed_root_ids,
         ) is not None
 
-    located: Dict[str, Dict[str, Any]] = {}
+    located: dict[str, dict[str, Any]] = {}
     feature_enabled = repo.shot_vector_enabled()
     model_status = _shot_vector_model_status() if feature_enabled else {"ready": False}
     with SQLiteVecEngine(db_path) as engine:
-        prefetched_hashes: Dict[str, Dict[int, Optional[str]]] = {}
+        prefetched_hashes: dict[str, dict[int, str | None]] = {}
 
-        def _shot_prefetch(asset_ids: List[str]) -> None:
+        def _shot_prefetch(asset_ids: list[str]) -> None:
             """批量预取有镜头段落的候选资产 content_hash，消除 N+1 SQLite 往返。"""
             if not hasattr(engine, "list_shot_hashes_by_assets"):
                 return
-            video_ids: List[str] = []
+            video_ids: list[str] = []
             for asset_id in asset_ids:
                 record = repo.visible_asset_from_snapshot(
                     registry_snapshot,
@@ -1849,7 +1851,7 @@ def search_registry_shots(
             if video_ids:
                 prefetched_hashes.update(engine.list_shot_hashes_by_assets(video_ids))
 
-        def _shot_provider(asset_id: str) -> List[Dict[str, Any]]:
+        def _shot_provider(asset_id: str) -> list[dict[str, Any]]:
             """返回该资产已登记镜头；顺带补齐索引中的内容哈希。"""
             record = located.get(asset_id)
             if record is None:
@@ -2034,7 +2036,7 @@ def search_registry_shots(
     status_code=status.HTTP_200_OK,
 )
 def rebuild_asset_search_index(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """产品化的索引重建入口（MVP1-AC10 / T7-F2）。
@@ -2098,8 +2100,8 @@ def rebuild_asset_search_index(
 
 @router.post("/assets/produced", summary="回写生产链产物与来源链", status_code=status.HTTP_200_OK)
 def register_produced_registry_asset(
-    payload: Optional[Dict[str, Any]] = Body(default=None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(default=None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -2115,7 +2117,7 @@ def register_produced_registry_asset(
 @router.get("/assets/{asset_id}", summary="读取素材登记详情", status_code=status.HTTP_200_OK)
 def get_registry_asset(
     asset_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2129,7 +2131,7 @@ def get_registry_asset(
 )
 def get_registry_asset_content_labels(
     asset_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2143,8 +2145,8 @@ def get_registry_asset_content_labels(
 )
 def update_registry_asset_content_labels(
     asset_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _edit_auth(authorization, x_user_role)
@@ -2179,7 +2181,7 @@ def update_registry_asset_content_labels(
 @router.get("/assets/{asset_id}/provenance", summary="反查产物来源链", status_code=status.HTTP_200_OK)
 def get_registry_asset_provenance(
     asset_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2190,7 +2192,7 @@ def get_registry_asset_provenance(
 def list_image_versions(
     asset_id: str,
     limit: int = Query(500, ge=1, le=500),
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2200,7 +2202,7 @@ def list_image_versions(
 def _require_asset_project_read_access(
     asset_id: str,
     context: Any,
-    requested_project_id: Optional[str] = None,
+    requested_project_id: str | None = None,
 ) -> None:
     """校验项目归属资产的读权限与跨项目边界，拦截未授权与跨项目越权读取。"""
     try:
@@ -2209,7 +2211,7 @@ def _require_asset_project_read_access(
         if exc.code == "ASSET_NOT_FOUND":
             return
         raise
-    bound_projects: List[str] = []
+    bound_projects: list[str] = []
     primary_pid = str(record.get("project_id") or "").strip()
     if primary_pid:
         bound_projects.append(primary_pid)
@@ -2249,9 +2251,9 @@ def _require_asset_project_read_access(
 def get_image_version_media(
     asset_id: str,
     version_id: str,
-    project_id: Optional[str] = Query(None),
-    range_header: Optional[str] = Header(None, alias="Range"),
-    authorization: Optional[str] = Header(None),
+    project_id: str | None = Query(None),
+    range_header: str | None = Header(None, alias="Range"),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _read_auth(authorization, x_user_role)
@@ -2281,9 +2283,9 @@ def get_image_version_media(
 @router.get("/assets/{asset_id}/media", summary="读取素材媒体", status_code=status.HTTP_200_OK)
 def get_asset_media(
     asset_id: str,
-    project_id: Optional[str] = Query(None),
-    range_header: Optional[str] = Header(None, alias="Range"),
-    authorization: Optional[str] = Header(None),
+    project_id: str | None = Query(None),
+    range_header: str | None = Header(None, alias="Range"),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _read_auth(authorization, x_user_role)
@@ -2314,7 +2316,7 @@ def _header_safe(value: str) -> str:
     return (value or "").encode("ascii", "replace").decode("ascii")
 
 
-def _media_file_response(path, media_type: str, range_header: Optional[str], extra_headers=None):
+def _media_file_response(path, media_type: str, range_header: str | None, extra_headers=None):
     """流式返回本地媒体，支持单段 Range 且不把完整文件载入内存。"""
     size = path.stat().st_size
     base_headers = {
@@ -2415,8 +2417,8 @@ def _media_type(path) -> str:
 @router.get("/assets/{asset_id}/video/frame", summary="读取视频帧", status_code=status.HTTP_200_OK)
 def get_video_frame(
     asset_id: str,
-    at: Optional[float] = Query(None, ge=0),
-    authorization: Optional[str] = Header(None),
+    at: float | None = Query(None, ge=0),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2426,9 +2428,9 @@ def get_video_frame(
 @router.get("/assets/{asset_id}/video/storyboard", summary="读取视频分镜", status_code=status.HTTP_200_OK)
 def get_video_storyboard(
     asset_id: str,
-    version: Optional[str] = Query(None),
+    version: str | None = Query(None),
     cached_only: bool = Query(False),
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2445,7 +2447,7 @@ def get_video_storyboard(
 
 @router.get("/facets", summary="读取素材筛选维度", status_code=status.HTTP_200_OK)
 def get_registry_facets(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2456,7 +2458,7 @@ def get_registry_facets(
              status_code=status.HTTP_200_OK)
 def ensure_builtin_lut_assets(
     reveal: bool = Query(False, description="true 时恢复显示已隐藏的内置 LUT"),
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """QIN-553：把内置 LUT 登记为资产（重复调用不产生重复条目）。"""
@@ -2468,8 +2470,8 @@ def ensure_builtin_lut_assets(
 
 @router.get("/folders", summary="读取素材文件夹登记", status_code=status.HTTP_200_OK)
 def get_registry_folders(
-    root_id: Optional[str] = Query(None),
-    authorization: Optional[str] = Header(None),
+    root_id: str | None = Query(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2478,7 +2480,7 @@ def get_registry_folders(
 
 @router.get("/governance/overview", summary="读取治理回收概览", status_code=status.HTTP_200_OK)
 def get_governance_overview(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _governance_auth(authorization, x_user_role)
@@ -2489,7 +2491,7 @@ def get_governance_overview(
 def get_cascade_preview(
     target_type: str = Query(..., min_length=1),
     target_id: str = Query(..., min_length=1),
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _governance_auth(authorization, x_user_role)
@@ -2508,7 +2510,7 @@ def get_cascade_preview(
     }
 
 
-def _accepts_governance_gzip(value: Optional[str]) -> bool:
+def _accepts_governance_gzip(value: str | None) -> bool:
     """遵循客户端对 gzip 及通配编码的质量权重。"""
     weights = {}
     for item in (value or "").split(","):
@@ -2530,9 +2532,9 @@ def _accepts_governance_gzip(value: Optional[str]) -> bool:
 
 @router.get("/governance/suggestions", summary="读取治理建议清单（MVP1-T5，只建议）", status_code=status.HTTP_200_OK)
 def get_governance_suggestions(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
-    accept_encoding: Optional[str] = Header(None, alias="Accept-Encoding"),
+    accept_encoding: str | None = Header(None, alias="Accept-Encoding"),
 ):
     """治理建议清单：命名/相似名/查重/向量近重/受控打标，只读不落任何字段。"""
     context = _governance_auth(authorization, x_user_role)
@@ -2550,8 +2552,8 @@ def get_governance_suggestions(
 
 @router.post("/governance/suggestions/confirm", summary="确认单条治理建议（写入确认字段）", status_code=status.HTTP_200_OK)
 def confirm_governance_suggestion(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """逐条确认建议：强制 expected_version CAS；确认动作追加只读审计记录。"""
@@ -2570,7 +2572,7 @@ def confirm_governance_suggestion(
 
 @router.get("/governance/suggestions/confirmations", summary="读取治理建议确认记录", status_code=status.HTTP_200_OK)
 def get_governance_suggestion_confirmations(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _governance_auth(authorization, x_user_role)
@@ -2583,9 +2585,9 @@ def get_governance_suggestion_confirmations(
     status_code=status.HTTP_202_ACCEPTED,
 )
 def submit_dedup_confirm_job(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """按文件大小筛疑似重复候选并限速计算完整 SHA-256；返回 202 + job_id + poll_hint。"""
@@ -2600,7 +2602,7 @@ def submit_dedup_confirm_job(
 
 @router.get("/preferences/team", summary="读取团队素材偏好", status_code=status.HTTP_200_OK)
 def get_team_preferences(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2609,7 +2611,7 @@ def get_team_preferences(
 
 @router.get("/presets", summary="读取素材预设", status_code=status.HTTP_200_OK)
 def get_registry_presets(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2618,8 +2620,8 @@ def get_registry_presets(
 
 @router.get("/project-directory-templates", summary="读取项目目录模板", status_code=status.HTTP_200_OK)
 def get_project_directory_templates(
-    project_type: Optional[str] = Query(None),
-    authorization: Optional[str] = Header(None),
+    project_type: str | None = Query(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2629,7 +2631,7 @@ def get_project_directory_templates(
 
 @router.get("/recycle-bin", summary="读取素材回收站", status_code=status.HTTP_200_OK)
 def get_recycle_bin(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2648,7 +2650,7 @@ def get_recycle_bin(
 
 @router.get("/remote-assets", summary="读取远程素材登记", status_code=status.HTTP_200_OK)
 def get_remote_assets(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2658,7 +2660,7 @@ def get_remote_assets(
 @router.get("/workspace-jobs/{job_id}", summary="读取工作区任务", status_code=status.HTTP_200_OK)
 def get_workspace_job(
     job_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     actor = _read_auth(authorization, x_user_role)
@@ -2684,7 +2686,7 @@ def get_workspace_job(
 @router.post("/assets/import", summary="导入素材登记", status_code=status.HTTP_200_OK)
 async def import_registry_assets(
     request: Request,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """导入素材：JSON 批量登记，或 multipart 单文件真实落盘到数据目录。
@@ -2731,7 +2733,7 @@ async def import_registry_assets(
                 episode_code=episode_code,
                 create=True,
             )
-            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
             safe_base = storage.sanitize_ascii_media_filename(
                 raw_filename or name,
                 default_stem="upload",
@@ -2772,7 +2774,7 @@ async def import_registry_assets(
         # 丢失扩展名会让预览代理按无后缀文件处理。
         target = repo.stored_upload_path(asset_id, str(getattr(upload, "filename", "") or name))
 
-        def mutate(raw: Dict[str, Any]) -> Any:
+        def mutate(raw: dict[str, Any]) -> Any:
             item = raw["assets"][asset_id]
             item["display_path"] = None
             item["stored_name"] = target.name
@@ -2813,8 +2815,8 @@ def _kind_from_name(name: str) -> str:
 
 @router.post("/assets/archive", summary="打包下载所选素材", status_code=status.HTTP_200_OK)
 def archive_registry_assets(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """前端「打包下载」入口：把所选素材的真实本地文件打包为 zip。
@@ -2835,8 +2837,8 @@ def archive_registry_assets(
 
 @router.post("/assets/export-pdf", summary="导出素材 PDF", status_code=status.HTTP_200_OK)
 def export_registry_pdf(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2846,8 +2848,8 @@ def export_registry_pdf(
 
 @router.post("/assets/archive-bundle", include_in_schema=False)
 def export_registry_archive(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """把所选素材的本地文件真实打包为 zip（无可用文件即 503）。"""
@@ -2860,8 +2862,8 @@ def export_registry_archive(
 
 @router.post("/assets/relations", summary="建立素材关系", status_code=status.HTTP_200_OK)
 def create_asset_relation(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -2881,8 +2883,8 @@ def create_asset_relation(
 
 @router.post("/assets/resolve-reference", summary="解析素材引用", status_code=status.HTTP_200_OK)
 def resolve_asset_reference(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -2895,8 +2897,8 @@ def resolve_asset_reference(
 
 @router.post("/assets/tags", summary="批量添加标签", status_code=status.HTTP_200_OK)
 def add_asset_tags(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -2910,8 +2912,8 @@ def add_asset_tags(
 @router.patch("/assets/{asset_id}", summary="更新素材登记", status_code=status.HTTP_200_OK)
 def update_registry_asset(
     asset_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _read_auth(authorization, x_user_role)
@@ -2936,10 +2938,10 @@ def update_registry_asset(
 @router.delete("/assets/{asset_id}", summary="删除素材（移入回收站）", status_code=status.HTTP_200_OK)
 def delete_registry_asset(
     asset_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
-    x_gw_recycler_mode: Optional[str] = Header(None, alias="X-GW-Recycle-Mode"),
+    x_gw_recycler_mode: str | None = Header(None, alias="X-GW-Recycle-Mode"),
 ):
     context = _read_auth(authorization, x_user_role)
     raw_asset = repo.get_asset(asset_id)
@@ -3006,8 +3008,8 @@ def delete_registry_asset(
              status_code=status.HTTP_200_OK)
 def rename_asset_file(
     asset_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _edit_auth(authorization, x_user_role)
@@ -3031,7 +3033,7 @@ def rename_asset_file(
 @router.get("/file-operations/{op_id}", summary="读取单文件操作日志", status_code=status.HTTP_200_OK)
 def get_asset_file_operation(
     op_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -3042,8 +3044,8 @@ def get_asset_file_operation(
 @router.post("/assets/{asset_id}/image-versions", summary="创建图片版本", status_code=status.HTTP_200_OK)
 def create_image_version(
     asset_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -3059,8 +3061,8 @@ def create_image_version(
 @router.post("/assets/{asset_id}/derived-assets", summary="登记本地派生物", status_code=status.HTTP_200_OK)
 def register_derived_asset(
     asset_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -3085,7 +3087,7 @@ def _lut_render_http_status(code: str) -> int:
 
 def _render_lut_asset(
     kind: str, source_path: Path, lut_path: Path, strength: float, target: Path
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """QIN-581 渲染桥：把 media 层的稳定错误码翻成统一错误包。
 
     放在 API 层是刻意的：``gw.media`` 已依赖 ``gw.asset_registry``，若在
@@ -3114,8 +3116,8 @@ def _render_lut_asset(
 @router.post("/assets/{asset_id}/lut-renders", summary="保存套用 LUT 后的资产版本", status_code=status.HTTP_200_OK)
 def create_lut_render_asset(
     asset_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """把当前素材按指定 LUT 与强度渲染为新资产，原素材保持不变。"""
@@ -3135,8 +3137,8 @@ def create_lut_render_asset(
 def update_image_version(
     asset_id: str,
     version_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -3150,7 +3152,7 @@ def update_image_version(
 def delete_image_version(
     asset_id: str,
     version_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -3160,7 +3162,7 @@ def delete_image_version(
 @router.post("/assets/{asset_id}/open-local", summary="本机打开前路径准入校验", status_code=status.HTTP_200_OK)
 def open_asset_local(
     asset_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """只做路径准入校验，不启动任何外部程序（不调用 explorer/start/subprocess）。"""
@@ -3172,7 +3174,7 @@ def open_asset_local(
 def delete_asset_relation(
     asset_id: str,
     related_asset_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -3183,7 +3185,7 @@ def delete_asset_relation(
 def delete_asset_tag(
     asset_id: str,
     tag_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -3195,8 +3197,8 @@ def delete_asset_tag(
 @router.post("/assets/{asset_id}/video/clip", summary="真实剪辑视频片段", status_code=status.HTTP_200_OK)
 def create_video_clip(
     asset_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -3210,8 +3212,8 @@ def create_video_clip(
 
 @router.post("/folders", summary="创建素材文件夹", status_code=status.HTTP_200_OK)
 def create_registry_folder(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -3227,8 +3229,8 @@ def create_registry_folder(
 @router.post("/governance/asset-trash/{entry_id}/restore", summary="恢复回收站条目", status_code=status.HTTP_200_OK)
 def restore_asset_trash(
     entry_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _governance_auth(authorization, x_user_role)
@@ -3247,8 +3249,8 @@ def restore_asset_trash(
 @router.post("/governance/assets/{asset_id}/restore", summary="恢复已归档素材", status_code=status.HTTP_200_OK)
 def restore_asset(
     asset_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _governance_auth(authorization, x_user_role)
@@ -3265,7 +3267,7 @@ def restore_asset(
 
 @router.post("/governance/audit-outbox/reconcile", summary="重放审计 outbox", status_code=status.HTTP_200_OK)
 def reconcile_audit_outbox(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _governance_auth(authorization, x_user_role)
@@ -3274,8 +3276,8 @@ def reconcile_audit_outbox(
 
 @router.post("/governance/canvases/purge-expired", summary="清理过期画布（记录式）", status_code=status.HTTP_200_OK)
 def purge_expired_canvases(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """画布域不在本块范围：只记录真实操作条目，不伪造画布状态或删除画布。"""
@@ -3289,8 +3291,8 @@ def purge_expired_canvases(
 @router.post("/governance/canvases/{canvas_id}/restore", summary="恢复画布（记录式）", status_code=status.HTTP_200_OK)
 def restore_canvas(
     canvas_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """画布域不在本块范围：只记录真实操作条目，不伪造画布状态。"""
@@ -3323,8 +3325,8 @@ def restore_canvas(
 
 @router.post("/governance/operations", summary="登记治理操作", status_code=status.HTTP_200_OK)
 def execute_governance_operation(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _governance_auth(authorization, x_user_role)
@@ -3337,9 +3339,9 @@ def execute_governance_operation(
 
 @router.post("/index/sync", summary="同步素材索引统计", status_code=status.HTTP_200_OK)
 def sync_asset_index(
-    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     actor = _edit_auth(authorization, x_user_role)
@@ -3351,9 +3353,9 @@ def sync_asset_index(
 
 @router.post("/reindex", summary="重建素材索引", status_code=status.HTTP_200_OK)
 def reindex_registry(
-    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     actor = _edit_auth(authorization, x_user_role)
@@ -3424,7 +3426,7 @@ def reindex_registry(
 
 @router.get("/scan-schedule", summary="读取定时增量扫描配置", status_code=status.HTTP_200_OK)
 def get_scan_schedule(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _read_auth(authorization, x_user_role)
@@ -3433,8 +3435,8 @@ def get_scan_schedule(
 
 @router.put("/scan-schedule", summary="更新定时增量扫描配置", status_code=status.HTTP_200_OK)
 def put_scan_schedule(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -3445,7 +3447,7 @@ _LOGGER = logging.getLogger(__name__)
 _ROOT_ALIAS_CONFIRM_LOCK = threading.RLock()
 
 
-def _resolve_root_identity_for_path(raw_path: str) -> Optional[tuple[str, str, bool]]:
+def _resolve_root_identity_for_path(raw_path: str) -> tuple[str, str, bool] | None:
     """为任意历史/活跃来源路径解析其真实归属物理根 (root_id, canonical_relpath, root_active)。
 
     严禁用子目录路径自身生成顶层 root_id；若未命中任何已登记允许根/历史物理根则返回 None。
@@ -3525,12 +3527,12 @@ def _resolve_root_identity_for_path(raw_path: str) -> Optional[tuple[str, str, b
 
 def _root_alias_candidate(
     path: Path,
-    source: Dict[str, Any],
+    source: dict[str, Any],
     bound: Any,
     *,
     root_status: str = "active",
-    extra_known_paths: Optional[List[str]] = None,
-) -> Optional[Dict[str, Any]]:
+    extra_known_paths: list[str] | None = None,
+) -> dict[str, Any] | None:
     """为已登记（活跃或历史 removed）且经物理等价核验的来源生成别名候选。"""
     source_id = str(source.get("id") or "").strip()
     if not source_id:
@@ -3582,7 +3584,7 @@ def _root_alias_candidate(
     }
 
 
-def _collect_removed_root_sources(registry_state: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _collect_removed_root_sources(registry_state: dict[str, Any]) -> list[dict[str, Any]]:
     """收集历史已移除（active=False）物理根与 removed_extra_local_entries 对应的候选来源。"""
     purging_roots = registry_state.get("purging_roots") or {}
     purging_ids = {str(k) for k in purging_roots} if isinstance(purging_roots, dict) else set()
@@ -3598,7 +3600,7 @@ def _collect_removed_root_sources(registry_state: Dict[str, Any]) -> List[Dict[s
         if str(item.get("root_id") or "")
     }
 
-    sources: List[Dict[str, Any]] = []
+    sources: list[dict[str, Any]] = []
     consumed_lib_ids: set[str] = set()
 
     for root_rec in storage.storage_roots(allow_removed=True):
@@ -3732,8 +3734,8 @@ def _root_alias_path(raw_path: Any) -> tuple[str, Path, str, str]:
 
 @router.post("/root-aliases/suggestions", summary="建议已登记素材来源的路径别名")
 def suggest_root_aliases(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     actor = _edit_auth(authorization, x_user_role)
@@ -3743,7 +3745,7 @@ def suggest_root_aliases(
     )
     registry_state = repo.state().read()
     state_aliases = registry_state.get("root_aliases", {})
-    candidates: List[Dict[str, Any]] = []
+    candidates: list[dict[str, Any]] = []
     seen_storage_ids: set[str] = set()
 
     for source in default_storage_settings_service.get_snapshot().local_libraries:
@@ -3785,8 +3787,8 @@ def suggest_root_aliases(
 
 @router.post("/root-aliases/confirm", summary="确认素材来源路径别名")
 def confirm_root_alias(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     actor = _edit_auth(authorization, x_user_role)
@@ -3803,7 +3805,7 @@ def confirm_root_alias(
         state_aliases = registry_state.get("root_aliases", {})
 
         root_status = "active"
-        extra_known_paths: Optional[List[str]] = None
+        extra_known_paths: list[str] | None = None
         source = next(
             (
                 item
@@ -3875,8 +3877,8 @@ def confirm_root_alias(
         # 写盘前先在互斥锁内对注册表真源执行 CAS 预检，避免过期请求触发允许根/设置写盘
         repo._cas(registry_state, expected_version, required=True)
 
-        allowed_token: Optional[Dict[str, Any]] = None
-        settings_token: Optional[Dict[str, Any]] = None
+        allowed_token: dict[str, Any] | None = None
+        settings_token: dict[str, Any] | None = None
         actual_source_id = source_id
         actual_name = str(source.get("name") or source_id)
 
@@ -3913,7 +3915,7 @@ def confirm_root_alias(
                 )
 
             # Step 3：CAS 写资产注册表 root_aliases（保留全部既有 asset_id）
-            def bind(raw: Dict[str, Any]) -> Dict[str, Any]:
+            def bind(raw: dict[str, Any]) -> dict[str, Any]:
                 repo._cas(raw, expected_version, required=True)
                 aliases = raw.setdefault("root_aliases", {})
                 record = aliases.get(actual_source_id)
@@ -3947,7 +3949,7 @@ def confirm_root_alias(
 
             result = repo.state().mutate(bind)
         except Exception as primary_exc:
-            rollback_errors: List[str] = []
+            rollback_errors: list[str] = []
             if settings_token is not None:
                 try:
                     default_storage_settings_service.rollback_restored_entry(settings_token)
@@ -3982,8 +3984,8 @@ def confirm_root_alias(
 
 @router.patch("/preferences/team", summary="更新团队素材偏好", status_code=status.HTTP_200_OK)
 def update_team_preferences(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -3993,8 +3995,8 @@ def update_team_preferences(
 @router.patch("/settings/features/{feature_id}", summary="更新素材能力开关", status_code=status.HTTP_200_OK)
 def update_registry_feature(
     feature_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4010,8 +4012,8 @@ def update_registry_feature(
 
 @router.patch("/settings/index-automation", summary="更新索引自动化配置", status_code=status.HTTP_200_OK)
 def update_index_automation(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4029,8 +4031,8 @@ def update_index_automation(
 
 @router.post("/presets", summary="创建素材预设", status_code=status.HTTP_200_OK)
 def create_registry_preset(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4045,7 +4047,7 @@ def create_registry_preset(
 @router.delete("/presets/{preset_id}", summary="删除素材预设", status_code=status.HTTP_200_OK)
 def delete_registry_preset(
     preset_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4054,8 +4056,8 @@ def delete_registry_preset(
 
 @router.post("/project-directory-templates", summary="创建项目目录模板", status_code=status.HTTP_200_OK)
 def create_directory_template(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4067,8 +4069,8 @@ def create_directory_template(
 @router.patch("/project-directory-templates/{template_id}", summary="更新项目目录模板", status_code=status.HTTP_200_OK)
 def update_directory_template(
     template_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4080,8 +4082,8 @@ def update_directory_template(
 @router.post("/project-directory-templates/{template_id}/archive", summary="归档项目目录模板", status_code=status.HTTP_200_OK)
 def archive_directory_template(
     template_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4093,8 +4095,8 @@ def archive_directory_template(
 @router.post("/project-directory-templates/{template_id}/default", summary="设为默认目录模板", status_code=status.HTTP_200_OK)
 def set_default_directory_template(
     template_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4103,7 +4105,7 @@ def set_default_directory_template(
     return {**result, "template": _template_view(result["template"], body)}
 
 
-def _template_view(record: Dict[str, Any], request_body: Dict[str, Any]) -> Dict[str, Any]:
+def _template_view(record: dict[str, Any], request_body: dict[str, Any]) -> dict[str, Any]:
     """目录模板对外视图：补齐前端使用的字段名，不改变落盘结构。"""
     view = dict(record)
     view["id"] = record["template_id"]
@@ -4124,8 +4126,8 @@ def _template_view(record: Dict[str, Any], request_body: Dict[str, Any]) -> Dict
 @router.post("/projects/{project_id}/entities", summary="创建项目实体", status_code=status.HTTP_200_OK)
 def create_project_entity(
     project_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _read_auth(authorization, x_user_role)
@@ -4139,8 +4141,8 @@ def create_project_entity(
 @router.patch("/project-entities/{entity_id}", summary="更新项目实体", status_code=status.HTTP_200_OK)
 def update_project_entity(
     entity_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4154,8 +4156,8 @@ def update_project_entity(
 @router.post("/projects/{project_id}/assets", summary="关联项目素材", status_code=status.HTTP_200_OK)
 def link_project_assets(
     project_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _read_auth(authorization, x_user_role)
@@ -4171,7 +4173,7 @@ def link_project_assets(
 @router.get("/projects/{project_id}/gates", summary="按权限发现项目阶段门", status_code=status.HTTP_200_OK)
 def list_project_gates(
     project_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """owner与治理角色可读；其他已认证主体只得到空集合，不泄露门或owner。"""
@@ -4187,7 +4189,7 @@ def list_project_gates(
 @router.get("/project-gates/{gate_id}", summary="读取项目阶段门", status_code=status.HTTP_200_OK)
 def get_project_gate(
     gate_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """详情对无权主体隐藏为同一404。"""
@@ -4203,8 +4205,8 @@ def get_project_gate(
 @router.patch("/project-gates/{gate_id}", summary="更新项目门", status_code=status.HTTP_200_OK)
 def update_project_gate(
     gate_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """owner或治理角色按门自身版本执行状态迁移；项目生命周期屏障在域锁内校验。"""
@@ -4225,8 +4227,8 @@ def update_project_gate(
 @router.post("/project-recycle/{project_id}/restore", summary="恢复回收站项目（CAS）", status_code=status.HTTP_200_OK)
 def restore_project_recycle(
     project_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """治理权限下接入项目中心恢复状态机，未知项目404、过期版本409。"""
@@ -4252,8 +4254,8 @@ def restore_project_recycle(
 @router.post("/recycle-bin/{entry_id}/restore", summary="恢复回收站条目", status_code=status.HTTP_200_OK)
 def restore_recycle_entry(
     entry_id: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _governance_auth(authorization, x_user_role)
@@ -4279,7 +4281,7 @@ def restore_recycle_entry(
     )
 
 
-def _entity_view(record: Dict[str, Any]) -> Dict[str, Any]:
+def _entity_view(record: dict[str, Any]) -> dict[str, Any]:
     view = dict(record)
     view["id"] = record["entity_id"]
     view["status"] = record.get("status") or record.get("state") or "pending"
@@ -4294,8 +4296,8 @@ def _entity_view(record: Dict[str, Any]) -> Dict[str, Any]:
 
 @router.post("/remote-assets", summary="登记远程素材", status_code=status.HTTP_200_OK)
 def create_remote_asset(
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4313,7 +4315,7 @@ def create_remote_asset(
 @router.delete("/remote-assets/{asset_id}", summary="删除远程素材", status_code=status.HTTP_200_OK)
 def delete_remote_asset(
     asset_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     _edit_auth(authorization, x_user_role)
@@ -4324,8 +4326,8 @@ def delete_remote_asset(
 def operate_workspace_job(
     job_id: str,
     action: str,
-    payload: Optional[Dict[str, Any]] = Body(None),
-    authorization: Optional[str] = Header(None),
+    payload: dict[str, Any] | None = Body(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     if job_id.startswith(dedup_confirm.JOB_ID_PREFIX):
@@ -4457,7 +4459,7 @@ def _scan_jxl_transcode_assets() -> tuple[dict[str, Any], list[dict[str, Any]]]:
     status_code=status.HTTP_200_OK,
 )
 def scan_jxl_lossless_transcodes(
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _read_auth(authorization, x_user_role)
@@ -4477,7 +4479,7 @@ def scan_jxl_lossless_transcodes(
 )
 async def submit_jxl_lossless_transcodes(
     request: Request,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _edit_auth(authorization, x_user_role)
@@ -4502,7 +4504,7 @@ async def submit_jxl_lossless_transcodes(
 )
 def get_jxl_lossless_transcode_job(
     job_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _read_auth(authorization, x_user_role)
@@ -4516,7 +4518,7 @@ def get_jxl_lossless_transcode_job(
 )
 def cancel_jxl_lossless_transcode_job(
     job_id: str,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     context = _edit_auth(authorization, x_user_role)
@@ -4527,7 +4529,7 @@ def cancel_jxl_lossless_transcode_job(
 def list_unassigned_inbox(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """返回当前认证账户自己拥有、且没有 project_id 的资产；匿名一律 401。
@@ -4546,7 +4548,7 @@ def list_unassigned_inbox(
 async def move_unassigned_asset_to_project(
     asset_id: str,
     request: Request,
-    authorization: Optional[str] = Header(None),
+    authorization: str | None = Header(None),
     x_user_role: str = Header("editor", alias="X-User-Role"),
 ):
     """只有资产所有者且对目标项目有写权限才能移动；按资产 CAS，冲突 409；已归属资产 409 拒绝。

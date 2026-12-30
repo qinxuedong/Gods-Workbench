@@ -12,11 +12,11 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from PIL import Image
 from fastapi.testclient import TestClient
+from PIL import Image
 
-from gw.api.app import create_app
 from gw.api import routes_asset_registry
+from gw.api.app import create_app
 from gw.asset_registry import repository as repo
 from gw.asset_registry.hybrid_search import (
     HybridAssetSearcher,
@@ -25,7 +25,12 @@ from gw.asset_registry.hybrid_search import (
     shot_query_tokens,
 )
 from gw.core import storage
-from gw.core.sqlite_vec_engine import IndexMetadata, FTSMatch, ShotVectorMatch, SQLiteVecEngine
+from gw.core.sqlite_vec_engine import (
+    FTSMatch,
+    IndexMetadata,
+    ShotVectorMatch,
+    SQLiteVecEngine,
+)
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 SHOT_API = "/api/asset-registry/search/shots"

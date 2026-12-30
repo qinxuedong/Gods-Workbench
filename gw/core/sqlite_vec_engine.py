@@ -929,15 +929,13 @@ class SQLiteVecEngine:
             and metadata.model_id is None
         ):
             return False
-        if expected_model_version is not None and expected_model_version != "main":
-            if metadata.model_version != expected_model_version:
-                return False
         if (
-            expected_dimensions is not None
-            and int(metadata.dimensions) != int(expected_dimensions)
+            expected_model_version is not None
+            and expected_model_version != "main"
+            and metadata.model_version != expected_model_version
         ):
             return False
-        return True
+        return not (expected_dimensions is not None and int(metadata.dimensions) != int(expected_dimensions))
 
     def covered_image_hashes(
         self,
@@ -1177,12 +1175,12 @@ class SQLiteVecEngine:
         """按条件读取镜头行；默认按 asset_id、shot_index 稳定排序。"""
         self._ensure_open()
         limit = self._validate_limit(limit)
-        if asset_id is not None:
-            if not isinstance(asset_id, str) or not asset_id.strip():
-                raise ValueError("asset_id 不能为空")
-        if content_hash is not None:
-            if not isinstance(content_hash, str) or not content_hash.strip():
-                raise ValueError("content_hash 不能为空")
+        if asset_id is not None and (not isinstance(asset_id, str) or not asset_id.strip()):
+            raise ValueError("asset_id 不能为空")
+        if content_hash is not None and (
+            not isinstance(content_hash, str) or not content_hash.strip()
+        ):
+            raise ValueError("content_hash 不能为空")
         with self._lock:
             self._ensure_open()
             # WHERE 只从固定分支选取，语句为字面量，取值全部参数绑定。

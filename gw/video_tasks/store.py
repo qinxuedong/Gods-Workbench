@@ -486,9 +486,7 @@ class VideoTaskStore:
             ).fetchall()
             ready = []
             for row in rows:
-                if row["status"] == "queued":
-                    ready.append(dict(row))
-                elif row["operation"] == "video-generation" and row["upstream_task_id"]:
+                if row["status"] == "queued" or row["operation"] == "video-generation" and row["upstream_task_id"]:
                     ready.append(dict(row))
                 elif (
                     row["operation"] == "video-generation"

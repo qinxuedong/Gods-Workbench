@@ -1087,10 +1087,8 @@ def _resolve_onnx_download_bases(mirror: str = "auto") -> list[str]:
     bases: list[str] = []
     env_endpoint = os.environ.get("HF_ENDPOINT", "").strip()
     if env_endpoint:
-        try:
+        with contextlib.suppress(ValueError):
             bases.append(_validate_download_endpoint(env_endpoint))
-        except ValueError:
-            pass
     for key in ("hf-mirror", "huggingface"):
         url = ONNX_MIRROR_ENDPOINTS[key]
         if url not in bases:

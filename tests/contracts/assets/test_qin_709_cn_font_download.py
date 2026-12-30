@@ -10,7 +10,7 @@ import http.server
 import json
 import threading
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,7 +26,7 @@ LANGUAGES = [{"id": "zh_Hans", "name": "Chinese, Simplified", "autonym": "简体
 
 
 class _ReleaseHandler(http.server.BaseHTTPRequestHandler):
-    paths: List[str] = []
+    paths: list[str] = []
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 约定
         path = self.path.split("?", 1)[0]
@@ -70,7 +70,7 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _face(name: str, body: bytes) -> Dict[str, Any]:
+def _face(name: str, body: bytes) -> dict[str, Any]:
     return {
         "path": name,
         "size": len(body),

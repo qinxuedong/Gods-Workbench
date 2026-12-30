@@ -178,7 +178,7 @@ def _cas(raw: dict[str, Any], expected: int | None, label: str) -> None:
         raise VersionConflictException(
             expected_version=int(expected),
             current_version=int(raw.get("revision") or 1),
-            message="%s版本冲突，请重新读取后重试" % label,
+            message=f"{label}版本冲突，请重新读取后重试",
         )
 
 
@@ -538,7 +538,7 @@ def create_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
     def mutate(raw: dict[str, Any]) -> dict[str, Any]:
         _ensure_shot_state(raw)
         raw["seq"] = int(raw.get("seq") or 0) + 1
-        pipeline_id = "ep-%04d" % raw["seq"]
+        pipeline_id = f"ep-{raw['seq']:04d}"
         stage_seq = sum(1 for _ in raw["stages"].values())
         now = storage.now_iso()
         prompt_item_ids = payload.get("prompt_item_ids") or {}
@@ -567,7 +567,7 @@ def create_pipeline(payload: dict[str, Any]) -> dict[str, Any]:
         raw["pipelines"][pipeline_id] = record
         for key in STAGE_KEYS:
             stage_seq += 1
-            stage_id = "stg-%04d" % stage_seq
+            stage_id = f"stg-{stage_seq:04d}"
             raw["stages"][stage_id] = {
                 "stage_id": stage_id,
                 "pipeline_id": pipeline_id,
@@ -915,7 +915,7 @@ def create_timeline_manifest(pipeline_id: str, payload: Mapping[str, Any]) -> di
         if existing_id is not None:
             raise CleanroomException(409, "TIMELINE_MANIFEST_EXISTS", "该流水线已有 timeline_manifest")
         raw["timeline_seq"] = int(raw.get("timeline_seq") or 0) + 1
-        manifest_id = "timeline-%04d" % raw["timeline_seq"]
+        manifest_id = f"timeline-{raw['timeline_seq']:04d}"
         now = storage.now_iso()
         manifest = _validated_timeline(raw, pipeline_id, payload, version=1, manifest_id=manifest_id, now=now)
         raw["timeline_manifests"][manifest_id] = manifest
@@ -1214,7 +1214,7 @@ def reserve_single_shot(
              if item.get("pipeline_id") == pipeline_id and item.get("shot_id") == shot_id] or [0]
         )
         now = storage.now_iso()
-        generation_id = "shot-%04d" % sequence
+        generation_id = f"shot-{sequence:04d}"
         target = str(payload.get("target") or "local_comfy").strip().lower()
         if target == "comfyui":
             target = "local_comfy"
@@ -1305,7 +1305,7 @@ def bind_single_shot(pipeline_id: str, shot_id: str, task: dict[str, Any]) -> di
         if output is not None and job_id and status == "completed":
             asset_id = str(output.get("asset_id") or "").strip()
             item["asset_id"] = asset_id
-            item["version_id"] = "%s-v%03d" % (asset_id, int(item.get("version") or 1))
+            item["version_id"] = f"{asset_id}-v{int(item.get('version') or 1):03d}"
             item["source"] = _shot_source(target, str(item.get("workflow_id") or task.get("workflow_id") or ""), output, asset_id)
 
         item["updated_at"] = storage.now_iso()

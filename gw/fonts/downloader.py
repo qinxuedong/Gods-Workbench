@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import threading
@@ -28,7 +29,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 from urllib.parse import urlparse
 
 from gw.core import storage
@@ -48,7 +49,7 @@ SOURCE_ORDER_ALLOWED = ("jsdelivr", "mirror", "direct")
 
 _SETTINGS_LOCK = threading.Lock()
 _inflight_lock = threading.Lock()
-_inflight: Dict[str, threading.Event] = {}
+_inflight: dict[str, threading.Event] = {}
 _offline = False
 
 
@@ -92,7 +93,7 @@ def total_timeout() -> float:
     return _env_float("GW_FONT_TOTAL_TIMEOUT", TOTAL_TIMEOUT_SECONDS)
 
 
-def default_settings() -> Dict[str, Any]:
+def default_settings() -> dict[str, Any]:
     return {
         "revision": 1,
         "source_order": list(SOURCE_ORDER_ALLOWED),
@@ -107,7 +108,7 @@ def _state() -> storage.JsonState:
     return storage.JsonState(SETTINGS_NAMESPACE, default_settings)
 
 
-def get_settings() -> Dict[str, Any]:
+def get_settings() -> dict[str, Any]:
     with _SETTINGS_LOCK:
         payload = _state().read()
     merged = default_settings()
@@ -126,7 +127,7 @@ def _validate_url(value: str, label: str) -> str:
     return text
 
 
-def update_settings(patch: Dict[str, Any]) -> Dict[str, Any]:
+def update_settings(patch: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(patch, dict):
         raise CleanroomException(400, "FONT_SETTINGS_INVALID", "设置必须是对象")
     current = get_settings()
@@ -134,7 +135,7 @@ def update_settings(patch: Dict[str, Any]) -> Dict[str, Any]:
         order = patch.get("source_order")
         if not isinstance(order, list) or not order:
             raise CleanroomException(400, "FONT_SETTINGS_INVALID", "下载源顺序不合法")
-        normalized: List[str] = []
+        normalized: list[str] = []
         for item in order:
             value = str(item or "")
             if value not in SOURCE_ORDER_ALLOWED or value in normalized:
@@ -159,7 +160,7 @@ def update_settings(patch: Dict[str, Any]) -> Dict[str, Any]:
         current["system_install_default"] = value
     current["revision"] = int(current.get("revision") or 1) + 1
 
-    def mutator(state: Dict[str, Any]) -> Dict[str, Any]:
+    def mutator(state: dict[str, Any]) -> dict[str, Any]:
         state.clear()
         state.update(current)
         return state
@@ -173,7 +174,7 @@ def cache_limit_bytes() -> int:
     return int(get_settings().get("preview_cache_limit_bytes") or 256 * 1024 * 1024)
 
 
-def _override_bases() -> Optional[List[str]]:
+def _override_bases() -> list[str] | None:
     """测试专用：``GW_FONT_SOURCE_BASES`` 直接给出按顺序尝试的完整基础地址。"""
     raw = os.environ.get("GW_FONT_SOURCE_BASES", "").strip()
     if not raw:
@@ -182,7 +183,7 @@ def _override_bases() -> Optional[List[str]]:
     return bases or None
 
 
-def source_urls(path_in_repo: str, bases: Dict[str, str]) -> List[str]:
+def source_urls(path_in_repo: str, bases: dict[str, str]) -> list[str]:
     """按设置顺序返回候选 URL（jsdelivr → mirror → direct）。
 
     ``bases["release"]`` 存在时为 GitHub Releases 附件：jsDelivr 不代理
@@ -197,7 +198,7 @@ def source_urls(path_in_repo: str, bases: Dict[str, str]) -> List[str]:
     settings = get_settings()
     order = settings.get("source_order") or list(SOURCE_ORDER_ALLOWED)
     mirror_base = str(settings.get("mirror_base_url") or "").rstrip("/")
-    candidates: List[str] = []
+    candidates: list[str] = []
     release_base = str(bases.get("release") or "").rstrip("/")
     if release_base:
         for source in order:
@@ -243,10 +244,8 @@ def _download_once(url: str, part: Path, expected_size: int, proxy_url: str) -> 
         reason = getattr(exc, "reason", exc)
         raise _FetchFailure("FONT_OFFLINE", f"上游不可达：{reason}") from None
     # 连接已建立：把套接字超时切到读超时，连接超时只约束建连与首包。
-    try:
+    with contextlib.suppress(AttributeError, OSError, ValueError):
         response.fp.raw._sock.settimeout(read_timeout())
-    except (AttributeError, OSError, ValueError):
-        pass
     length = response.headers.get("content-length")
     if length and str(length).isdigit() and int(length) > MAX_FILE_BYTES:
         response.close()
@@ -292,7 +291,7 @@ def _single_flight(key: str):
 _LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 
 
-def _guard_test_mode(urls: List[str]) -> None:
+def _guard_test_mode(urls: list[str]) -> None:
     """测试态未注入镜像时只放行回环地址，绝不触达真实字体上游。"""
     if os.environ.get("GW_RUNTIME_MODE", "").strip() != "test":
         return
@@ -307,7 +306,7 @@ def _guard_test_mode(urls: List[str]) -> None:
 def download_verified(
     *,
     path_in_repo: str,
-    bases: Dict[str, str],
+    bases: dict[str, str],
     expected_sha256: str,
     expected_size: int,
     fmt: str,
@@ -338,7 +337,7 @@ def download_verified(
         raise CleanroomException(503, "FONT_UPSTREAM_UNAVAILABLE", "并发的字库下载未完成")
 
     part = final.with_name(final.name + ".part")
-    failures: List[_FetchFailure] = []
+    failures: list[_FetchFailure] = []
     try:
         for url in urls:
             try:

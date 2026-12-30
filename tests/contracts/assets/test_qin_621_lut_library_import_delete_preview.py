@@ -16,7 +16,6 @@
 
 import hashlib
 from pathlib import Path
-from typing import Optional
 
 from fastapi.testclient import TestClient
 
@@ -52,7 +51,7 @@ def _upload_lut(
     content: bytes,
     *,
     conflict_resolution: str = "ask",
-    client_request_id: Optional[str] = None,
+    client_request_id: str | None = None,
 ):
     data = {
         "target": "user-lut",
@@ -280,6 +279,7 @@ def test_import_publication_failure_does_not_commit(client: TestClient, monkeypa
 
 def test_concurrent_same_name_has_single_winner(client: TestClient):
     from concurrent.futures import ThreadPoolExecutor
+
     from gw.asset_registry import repository
     from gw.core.errors import CleanroomException
 

@@ -113,9 +113,7 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             return False
         if project_id == "prj-owned":
             return owner_key == owner_key_expected
-        if project_id == "prj-private":
-            return False
-        return True
+        return project_id != "prj-private"
 
     monkeypatch.setattr(default_projects_service, "can_read_project", _can_read)
     monkeypatch.setattr(obs_service_mod.default_projects_service, "can_read_project", _can_read)

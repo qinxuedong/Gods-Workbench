@@ -22,7 +22,7 @@ import struct
 import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 #: 单个文本块读取上限（票面 AC3）：超过只读前 1 MiB 并标记 truncated。
 MAX_TEXT_BLOCK_BYTES = 1024 * 1024
@@ -55,7 +55,7 @@ _MIDJOURNEY_ARGS = re.compile(
 _MIDJOURNEY_HINTS = ("midjourney", "--ar ", "--v ", "--niji")
 
 #: 设计表 §2.2 的位置优先级：同一文件命中多处时只写一条，`raw_keys` 记录全部命中。
-_CANDIDATES: Tuple[str, ...] = (
+_CANDIDATES: tuple[str, ...] = (
     "prompt",
     "exif:prompt",
     "parameters",
@@ -69,7 +69,7 @@ _CANDIDATES: Tuple[str, ...] = (
 )
 
 #: QIN-601 设计表 §2.3：只有这四个块参与 ComfyUI 图判定（PNG 文本块 / WebP EXIF）。
-_COMFYUI_BLOCK_KEYS: Tuple[str, ...] = (
+_COMFYUI_BLOCK_KEYS: tuple[str, ...] = (
     "prompt",
     "exif:prompt",
     "workflow",
@@ -85,7 +85,7 @@ def is_supported_image(path: Path) -> bool:
     return path.suffix.lower() in IMAGE_SUFFIXES
 
 
-def extract_generation(path: Path) -> Tuple[Optional[Dict[str, Any]], int]:
+def extract_generation(path: Path) -> tuple[dict[str, Any] | None, int]:
     """读取一张图片的生成元数据。
 
     返回 `(generation, warnings)`：
@@ -101,7 +101,7 @@ def extract_generation(path: Path) -> Tuple[Optional[Dict[str, Any]], int]:
     if not is_supported_image(path):
         return None, 0
 
-    blocks: Dict[str, str] = {}
+    blocks: dict[str, str] = {}
     block_truncated = False
     suffix = path.suffix.lower()
     try:
@@ -135,7 +135,7 @@ def extract_generation(path: Path) -> Tuple[Optional[Dict[str, Any]], int]:
 
     prompt, prompt_cut = _store_text(resolved["prompt"])
     negative, negative_cut = _store_text(resolved.get("negative_prompt") or "")
-    payload: Dict[str, Any] = {
+    payload: dict[str, Any] = {
         "prompt": prompt,
         "tool": resolved["tool"],
         "source": resolved["source"],
@@ -149,7 +149,7 @@ def extract_generation(path: Path) -> Tuple[Optional[Dict[str, Any]], int]:
     return payload, 0
 
 
-def _comfyui_marker(blocks: Dict[str, str]) -> Optional[Dict[str, Any]]:
+def _comfyui_marker(blocks: dict[str, str]) -> dict[str, Any] | None:
     """按设计表 §2.3 判定内嵌块是否为 ComfyUI 图，返回标记字典或 `None`。
 
     判定权威复用 `gw.god_workflow.parser.detect_comfyui_graph`（不新写第二套图
@@ -186,7 +186,7 @@ def _comfyui_marker(blocks: Dict[str, str]) -> Optional[Dict[str, Any]]:
     }
 
 
-def gw_task_generation(graph: Any) -> Optional[Dict[str, Any]]:
+def gw_task_generation(graph: Any) -> dict[str, Any] | None:
     """从 GW 任务的执行图快照取提示词，返回 `tool=gw` / `source=gw-task` 字段。
 
     任务的 `prompt_snapshot` 就是提交给执行器的 ComfyUI API 格式图，与 PNG
@@ -212,7 +212,7 @@ def gw_task_generation(graph: Any) -> Optional[Dict[str, Any]]:
         return None
     prompt, prompt_cut = _store_text(positive)
     negative_text, negative_cut = _store_text(negative)
-    payload: Dict[str, Any] = {
+    payload: dict[str, Any] = {
         "prompt": prompt,
         "tool": "gw",
         "source": "gw-task",
@@ -227,12 +227,12 @@ def gw_task_generation(graph: Any) -> Optional[Dict[str, Any]]:
 # --------------------------------------------------------------------------- #
 # 容器读取：只碰元数据段
 # --------------------------------------------------------------------------- #
-def _read_png_blocks(handle) -> Tuple[Dict[str, str], bool]:
+def _read_png_blocks(handle) -> tuple[dict[str, str], bool]:
     """读 PNG 的 tEXt / iTXt / zTXt 文本块，遇 `IDAT` 立即停止。"""
     handle.seek(0)
     if handle.read(8) != _PNG_SIGNATURE:
         raise ValueError("not a PNG file")
-    blocks: Dict[str, str] = {}
+    blocks: dict[str, str] = {}
     truncated = False
     while True:
         head = handle.read(8)
@@ -262,7 +262,7 @@ def _read_png_blocks(handle) -> Tuple[Dict[str, str], bool]:
     return blocks, truncated
 
 
-def _png_text_block(kind: bytes, data: bytes) -> Optional[Tuple[str, str]]:
+def _png_text_block(kind: bytes, data: bytes) -> tuple[str, str] | None:
     """解析单个 PNG 文本块的 (keyword, text)；结构非法返回 None。"""
     keyword, _, rest = data.partition(b"\x00")
     if not keyword:
@@ -331,7 +331,7 @@ def _trim_trailing_partial_utf8(raw: bytes) -> bytes:
     return raw
 
 
-def _read_jpeg_blocks(handle) -> Tuple[Dict[str, str], bool]:
+def _read_jpeg_blocks(handle) -> tuple[dict[str, str], bool]:
     """读 JPEG 的 APP1（EXIF / XMP）与 COM，遇 `SOS` 停止。"""
     handle.seek(0)
     if handle.read(2) != b"\xff\xd8":
@@ -380,7 +380,7 @@ def _read_jpeg_blocks(handle) -> Tuple[Dict[str, str], bool]:
             continue
         handle.seek(payload_length, os.SEEK_CUR)
 
-    blocks: Dict[str, str] = {}
+    blocks: dict[str, str] = {}
     if exif:
         entries = _exif_entries(exif)
         description = _decode_exif_text(entries.get(_TAG_IMAGE_DESCRIPTION) or b"")
@@ -396,7 +396,7 @@ def _read_jpeg_blocks(handle) -> Tuple[Dict[str, str], bool]:
     return blocks, truncated
 
 
-def _read_webp_blocks(handle) -> Tuple[Dict[str, str], bool]:
+def _read_webp_blocks(handle) -> tuple[dict[str, str], bool]:
     """读 WebP 的 `EXIF` / `XMP ` chunk（RIFF 结构，逐 chunk 跳读）。"""
     handle.seek(0)
     header = handle.read(12)
@@ -426,7 +426,7 @@ def _read_webp_blocks(handle) -> Tuple[Dict[str, str], bool]:
         if size % 2:
             handle.seek(1, os.SEEK_CUR)
 
-    blocks: Dict[str, str] = {}
+    blocks: dict[str, str] = {}
     if exif:
         blocks.update(_webp_exif_blocks(exif))
     if xmp:
@@ -436,9 +436,9 @@ def _read_webp_blocks(handle) -> Tuple[Dict[str, str], bool]:
     return blocks, truncated
 
 
-def _webp_exif_blocks(exif: bytes) -> Dict[str, str]:
+def _webp_exif_blocks(exif: bytes) -> dict[str, str]:
     """WebP EXIF 既可能是 TIFF 结构，也可能是 `prompt:{json}` 形式文本。"""
-    blocks: Dict[str, str] = {}
+    blocks: dict[str, str] = {}
     tiff = exif[len(_EXIF_PREFIX) :] if exif.startswith(_EXIF_PREFIX) else exif
     try:
         entries = _exif_entries(tiff)
@@ -465,7 +465,7 @@ def _webp_exif_blocks(exif: bytes) -> Dict[str, str]:
 # --------------------------------------------------------------------------- #
 # EXIF / XMP
 # --------------------------------------------------------------------------- #
-def _exif_entries(tiff: bytes) -> Dict[int, bytes]:
+def _exif_entries(tiff: bytes) -> dict[int, bytes]:
     """遍历 TIFF IFD（含 EXIF 子 IFD），返回关注的标签原始字节。"""
     if len(tiff) < 8:
         raise ValueError("EXIF payload too short")
@@ -477,7 +477,7 @@ def _exif_entries(tiff: bytes) -> Dict[int, bytes]:
     else:
         raise ValueError("invalid EXIF byte order")
     first_ifd = struct.unpack(endian + "I", tiff[4:8])[0]
-    entries: Dict[int, bytes] = {}
+    entries: dict[int, bytes] = {}
     visited = set()
     pending = [first_ifd]
     while pending:
@@ -564,7 +564,7 @@ def _xmp_description(xmp: bytes) -> str:
 # --------------------------------------------------------------------------- #
 # 各工具的提示词取法
 # --------------------------------------------------------------------------- #
-def _resolve(blocks: Dict[str, str]) -> Optional[Dict[str, Any]]:
+def _resolve(blocks: dict[str, str]) -> dict[str, Any] | None:
     """按设计表 §2.2 的优先级挑选一条结果。"""
     raw_keys = [key for key in _CANDIDATES if key in blocks]
     for key in _CANDIDATES:
@@ -589,7 +589,7 @@ def _resolve(blocks: Dict[str, str]) -> Optional[Dict[str, Any]]:
 
 def _parse_position(
     key: str, text: str
-) -> Optional[Tuple[str, str, str, List[str]]]:
+) -> tuple[str, str, str, list[str]] | None:
     """把某个位置上的文本解析成 (正向, 反向, tool, 追加的 raw_keys)。"""
     if key in ("prompt", "exif:prompt"):
         parsed = _comfy_api_prompt(text)
@@ -624,7 +624,7 @@ def _parse_position(
     return _strip_midjourney_args(plain), "", tool, []
 
 
-def _a1111_parts(text: str) -> Tuple[str, str]:
+def _a1111_parts(text: str) -> tuple[str, str]:
     """A1111 / Forge 的 `parameters`：末行参数行之前的正/反向提示词。"""
     lines = text.splitlines()
     parameter_index = len(lines)
@@ -632,8 +632,8 @@ def _a1111_parts(text: str) -> Tuple[str, str]:
         if _STEPS_LINE.match(lines[index].strip()):
             parameter_index = index
             break
-    positive: List[str] = []
-    negative: List[str] = []
+    positive: list[str] = []
+    negative: list[str] = []
     in_negative = False
     for line in lines[:parameter_index]:
         stripped = line.strip()
@@ -652,7 +652,7 @@ def _a1111_parts(text: str) -> Tuple[str, str]:
     return "\n".join(positive).strip(), "\n".join(negative).strip()
 
 
-def _novelai_parts(text: str) -> Optional[Tuple[str, str]]:
+def _novelai_parts(text: str) -> tuple[str, str] | None:
     """NovelAI 的 `Comment` / `Description`：JSON 里的 `prompt` 与 `uc`。"""
     try:
         payload = json.loads(text)
@@ -678,7 +678,7 @@ def _strip_midjourney_args(text: str) -> str:
     return _MIDJOURNEY_ARGS.sub("", first_line).strip()
 
 
-def _comfy_api_prompt(text: str) -> Optional[Tuple[str, str, List[str]]]:
+def _comfy_api_prompt(text: str) -> tuple[str, str, list[str]] | None:
     """ComfyUI API 格式：从采样器的 `inputs.positive` 追到文本编码节点。"""
     try:
         payload = json.loads(text)
@@ -686,7 +686,7 @@ def _comfy_api_prompt(text: str) -> Optional[Tuple[str, str, List[str]]]:
         return None
     if not isinstance(payload, dict) or not payload:
         return None
-    nodes: Dict[str, Dict[str, Any]] = {}
+    nodes: dict[str, dict[str, Any]] = {}
     for node_id, node in payload.items():
         if isinstance(node, dict) and "class_type" in node:
             nodes[str(node_id)] = node
@@ -720,8 +720,8 @@ def _comfy_api_prompt(text: str) -> Optional[Tuple[str, str, List[str]]]:
 
 
 def _follow_conditioning(
-    nodes: Dict[str, Dict[str, Any]], reference: Any, depth: int = 0
-) -> Optional[Tuple[str, str]]:
+    nodes: dict[str, dict[str, Any]], reference: Any, depth: int = 0
+) -> tuple[str, str] | None:
     """沿 conditioning 引用向上追到文本编码节点。"""
     if depth > _MAX_CONDITIONING_DEPTH:
         return None
@@ -744,7 +744,7 @@ def _follow_conditioning(
     return None
 
 
-def _reference_node_id(reference: Any) -> Optional[str]:
+def _reference_node_id(reference: Any) -> str | None:
     if isinstance(reference, str):
         return reference.strip() or None
     if isinstance(reference, _NODE_REF_TYPES) and reference:
@@ -754,7 +754,7 @@ def _reference_node_id(reference: Any) -> Optional[str]:
     return None
 
 
-def _encode_text(node: Dict[str, Any]) -> str:
+def _encode_text(node: dict[str, Any]) -> str:
     """文本编码节点的正向文本；SDXL 优先取 `text_g`。"""
     inputs = node.get("inputs") or {}
     keys = ("text_g", "text_l", "text") if "SDXL" in str(node.get("class_type")) else ("text", "text_g")
@@ -765,7 +765,7 @@ def _encode_text(node: Dict[str, Any]) -> str:
     return ""
 
 
-def _comfy_ui_prompt(text: str) -> Optional[Tuple[str, str]]:
+def _comfy_ui_prompt(text: str) -> tuple[str, str] | None:
     """ComfyUI UI 格式（`workflow` 块）：`nodes[].widgets_values[0]`。"""
     try:
         payload = json.loads(text)
@@ -811,7 +811,7 @@ def _comfy_ui_prompt(text: str) -> Optional[Tuple[str, str]]:
     return encoded[0][1], encoded[1][1] if len(encoded) > 1 else ""
 
 
-def _ui_input_link(node: Dict[str, Any], name: str) -> Any:
+def _ui_input_link(node: dict[str, Any], name: str) -> Any:
     inputs = node.get("inputs")
     if not isinstance(inputs, list):
         return None
@@ -821,7 +821,7 @@ def _ui_input_link(node: Dict[str, Any], name: str) -> Any:
     return None
 
 
-def _ui_link_source(links: Any, link_id: Any) -> Optional[str]:
+def _ui_link_source(links: Any, link_id: Any) -> str | None:
     if link_id is None or not isinstance(links, list):
         return None
     for link in links:
@@ -830,7 +830,7 @@ def _ui_link_source(links: Any, link_id: Any) -> Optional[str]:
     return None
 
 
-def _ui_widget_text(node: Optional[Dict[str, Any]]) -> str:
+def _ui_widget_text(node: dict[str, Any] | None) -> str:
     if not isinstance(node, dict):
         return ""
     widgets = node.get("widgets_values")
@@ -841,7 +841,7 @@ def _ui_widget_text(node: Optional[Dict[str, Any]]) -> str:
     return ""
 
 
-def _node_sort_key(node_id: str) -> Tuple[int, int, str]:
+def _node_sort_key(node_id: str) -> tuple[int, int, str]:
     """节点 id 升序：纯数字按数值，其余按字符串，保证遍历确定性。"""
     return (0, int(node_id), "") if node_id.isdigit() else (1, 0, node_id)
 
@@ -849,7 +849,7 @@ def _node_sort_key(node_id: str) -> Tuple[int, int, str]:
 # --------------------------------------------------------------------------- #
 # 落盘截断
 # --------------------------------------------------------------------------- #
-def _store_text(text: str) -> Tuple[str, bool]:
+def _store_text(text: str) -> tuple[str, bool]:
     """把提示词截到登记上限（8 KiB），按 UTF-8 边界安全截断。"""
     if not text:
         return "", False

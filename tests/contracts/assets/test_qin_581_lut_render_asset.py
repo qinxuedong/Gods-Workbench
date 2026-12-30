@@ -14,9 +14,9 @@ import io
 import json
 import logging
 import math
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -801,9 +801,11 @@ def test_search_cleanup_failure_is_observable_and_retryable(
     with monkeypatch.context() as patched:
         patched.setattr(registry_store, "commit_registry_transaction", flaky_commit)
         patched.setattr(asset_repo, "delete_asset_search_documents", broken_delete)
-        with caplog.at_level(logging.ERROR, logger=asset_repo.__name__):
-            with pytest.raises(OSError):
-                _render(client, source["id"], WARM, 1.0)
+        with (
+            caplog.at_level(logging.ERROR, logger=asset_repo.__name__),
+            pytest.raises(OSError),
+        ):
+            _render(client, source["id"], WARM, 1.0)
 
     assert fired
     assert len(attempts) == 2, "补偿应有限重试，不能一次失败就放弃"
@@ -840,11 +842,13 @@ def test_unlink_failure_keeps_original_error_and_code(
     with monkeypatch.context() as patched:
         patched.setattr(asset_repo, "_upsert_asset_search_documents", broken_upsert)
         patched.setattr(Path, "unlink", deny_lut_render_unlink)
-        with caplog.at_level(logging.ERROR, logger=asset_repo.__name__):
-            with pytest.raises(CleanroomException) as excinfo:
-                asset_repo.create_lut_render(
-                    source["id"], WARM, 1.0, None, render=_render_lut_asset
-                )
+        with (
+            caplog.at_level(logging.ERROR, logger=asset_repo.__name__),
+            pytest.raises(CleanroomException) as excinfo,
+        ):
+            asset_repo.create_lut_render(
+                source["id"], WARM, 1.0, None, render=_render_lut_asset
+            )
 
     assert excinfo.value.status_code == 503
     assert excinfo.value.code == "ASSET_SEARCH_INDEX_FAILED", "补偿失败不得覆盖原错误码"
@@ -909,11 +913,13 @@ def test_render_failure_cleanup_failure_is_aggregated(
 
     with monkeypatch.context() as patched:
         patched.setattr(Path, "unlink", deny_lut_render_unlink)
-        with caplog.at_level(logging.ERROR, logger=asset_repo.__name__):
-            with pytest.raises(CleanroomException) as excinfo:
-                asset_repo.create_lut_render(
-                    source["id"], WARM, 1.0, None, render=failing_render
-                )
+        with (
+            caplog.at_level(logging.ERROR, logger=asset_repo.__name__),
+            pytest.raises(CleanroomException) as excinfo,
+        ):
+            asset_repo.create_lut_render(
+                source["id"], WARM, 1.0, None, render=failing_render
+            )
 
     assert excinfo.value.status_code == 503
     assert excinfo.value.code == "LUT_RENDER_FAILED", "渲染错误码不得被补偿失败覆盖"
@@ -942,11 +948,13 @@ def test_compensation_crash_keeps_original_error(client: TestClient, monkeypatch
     with monkeypatch.context() as patched:
         patched.setattr(asset_repo, "_upsert_asset_search_documents", broken_upsert)
         patched.setattr(asset_repo, "_discard_rendered_file", crashing_discard)
-        with caplog.at_level(logging.ERROR, logger=asset_repo.__name__):
-            with pytest.raises(CleanroomException) as excinfo:
-                asset_repo.create_lut_render(
-                    source["id"], WARM, 1.0, None, render=_render_lut_asset
-                )
+        with (
+            caplog.at_level(logging.ERROR, logger=asset_repo.__name__),
+            pytest.raises(CleanroomException) as excinfo,
+        ):
+            asset_repo.create_lut_render(
+                source["id"], WARM, 1.0, None, render=_render_lut_asset
+            )
 
     assert excinfo.value.status_code == 503
     assert excinfo.value.code == "ASSET_SEARCH_INDEX_FAILED", "补偿崩溃不得覆盖原错误码"
@@ -1056,11 +1064,13 @@ def test_compensation_note_carries_real_media_triplet_and_replay_cleans_file(
     with monkeypatch.context() as patched:
         patched.setattr(asset_repo, "_upsert_asset_search_documents", broken_upsert)
         patched.setattr(Path, "unlink", deny_lut_render_unlink)
-        with caplog.at_level(logging.ERROR, logger=asset_repo.__name__):
-            with pytest.raises(CleanroomException) as excinfo:
-                asset_repo.create_lut_render(
-                    source["id"], WARM, 1.0, None, render=_render_lut_asset
-                )
+        with (
+            caplog.at_level(logging.ERROR, logger=asset_repo.__name__),
+            pytest.raises(CleanroomException) as excinfo,
+        ):
+            asset_repo.create_lut_render(
+                source["id"], WARM, 1.0, None, render=_render_lut_asset
+            )
 
     notes = "\n".join(getattr(excinfo.value, "__notes__", []))
     payload = _recovery_payload(notes)
@@ -1126,11 +1136,13 @@ def test_compensation_crash_keeps_recovery_payload_and_replay_cleans_file(
     with monkeypatch.context() as patched:
         patched.setattr(asset_repo, "_upsert_asset_search_documents", broken_upsert)
         patched.setattr(asset_repo, "_discard_rendered_file", crashing_discard)
-        with caplog.at_level(logging.ERROR, logger=asset_repo.__name__):
-            with pytest.raises(CleanroomException) as excinfo:
-                asset_repo.create_lut_render(
-                    source["id"], WARM, 1.0, None, render=_render_lut_asset
-                )
+        with (
+            caplog.at_level(logging.ERROR, logger=asset_repo.__name__),
+            pytest.raises(CleanroomException) as excinfo,
+        ):
+            asset_repo.create_lut_render(
+                source["id"], WARM, 1.0, None, render=_render_lut_asset
+            )
 
     assert excinfo.value.code == "ASSET_SEARCH_INDEX_FAILED", "崩溃不得覆盖原错误码"
     notes = "\n".join(getattr(excinfo.value, "__notes__", []))

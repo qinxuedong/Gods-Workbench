@@ -1,16 +1,18 @@
 import pytest
+
 from gw.agent_episode.prompts import (
+    ORCHESTRATOR_TEMPLATE,
+    PROMPT_CATALOG,
+    PROMPT_PACK_VERSION,
+    StageId,
+    _template,
+    _template_body,
+    output_schema,
     prompt_ref,
     prompt_ref_key,
-    output_schema,
-    StageId,
-    PROMPT_CATALOG,
-    ORCHESTRATOR_TEMPLATE,
-    PROMPT_PACK_VERSION,
-    _template_body,
-    _template,
 )
 from gw.agent_runtime.models import PromptTemplateRef
+
 
 def test_template_body_creator():
     body = _template_body(StageId.brief, "creator")

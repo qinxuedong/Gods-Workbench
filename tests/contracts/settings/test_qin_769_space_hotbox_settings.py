@@ -23,7 +23,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.core import storage as gw_storage
-from gw.settings.service import SPACE_HOTBOX_SETTINGS_FILE_NAME, SpaceHotboxSettingsService
+from gw.settings.service import (
+    SPACE_HOTBOX_SETTINGS_FILE_NAME,
+    SpaceHotboxSettingsService,
+)
 
 
 @pytest.fixture

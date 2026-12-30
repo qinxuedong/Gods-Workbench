@@ -498,9 +498,10 @@ def create_profile(
     if allowed_regions is not None:
         if not isinstance(region, str) or region not in allowed_regions:
             raise CleanroomException(400, "CLI_REGION_INVALID", "CLI 档案区域不合法")
-    elif provider_name == "kling":
-        if not isinstance(region, str) or region not in _KLING_VALID_REGIONS:
-            raise CleanroomException(400, "CLI_REGION_INVALID", "CLI 档案区域不合法")
+    elif provider_name == "kling" and (
+        not isinstance(region, str) or region not in _KLING_VALID_REGIONS
+    ):
+        raise CleanroomException(400, "CLI_REGION_INVALID", "CLI 档案区域不合法")
     namespace = namespace_for(provider_name)
     with storage.namespace_lock(namespace):
         metadata = _load_metadata(provider_name)
@@ -1413,9 +1414,7 @@ def is_lock_held_alive(lock_path: Path, gate_path: Path) -> bool:
             exists, existing = _read_lock_record(lock_path)
             return exists and _held_record_alive(existing)
     except CleanroomException as exc:
-        if exc.code in {"CLI_LOCK_BUSY", "CLI_LOCK_UNAVAILABLE", "CLI_LOCK_UNSUPPORTED", "CLI_LOCK_UNSAFE"}:
-            return True
-        return False
+        return exc.code in {"CLI_LOCK_BUSY", "CLI_LOCK_UNAVAILABLE", "CLI_LOCK_UNSUPPORTED", "CLI_LOCK_UNSAFE"}
 
 
 def is_provider_lock_held(provider: str, *, scope: str | None = None) -> bool:

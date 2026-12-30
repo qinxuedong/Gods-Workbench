@@ -164,11 +164,10 @@ def _tracks(
                 clip = dict(raw)
                 clip["_track_kind"] = kind
                 audio.append(clip)
-            elif kind in {"subtitle", "subtitles", "caption"}:
-                if clips:
-                    _fail(
-                        400, "UNSUPPORTED_SUBTITLE_TRACK", "母带导出暂不支持独立字幕轨"
-                    )
+            elif kind in {"subtitle", "subtitles", "caption"} and clips:
+                _fail(
+                    400, "UNSUPPORTED_SUBTITLE_TRACK", "母带导出暂不支持独立字幕轨"
+                )
     if not video:
         _fail(400, "EMPTY_VIDEO_TIMELINE", "时间线没有可导出的视频片段")
     return video, audio

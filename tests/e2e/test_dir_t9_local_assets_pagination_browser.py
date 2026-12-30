@@ -10,10 +10,10 @@ from __future__ import annotations
 
 import json
 
-from gw.asset_library import repository as local_repo
 from playwright.sync_api import expect
-
 from workflow_support import goto_ready, settings_browser
+
+from gw.asset_library import repository as local_repo
 
 
 def test_local_assets_show_error_retry_and_load_next_page(

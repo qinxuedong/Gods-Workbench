@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import os
 import sys
@@ -17,10 +18,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-try:
+with contextlib.suppress(ImportError):
     import str_enum_compat  # noqa: E402,F401
-except ImportError:
-    pass
 
 os.environ.setdefault("GW_DISABLE_AGENT_INTEGRATION", "1")
 

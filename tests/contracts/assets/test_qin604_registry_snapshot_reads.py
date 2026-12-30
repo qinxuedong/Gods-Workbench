@@ -194,7 +194,7 @@ def test_ac1_unchanged_registry_parsed_once_across_all_read_paths(
     assert repo.folders(None) is not None
 
     assert counter["calls"] == 1, (
-        "注册表文件未变时整段读路径应只解析一次；实际 %s 次" % counter["calls"]
+        "注册表文件未变时整段读路径应只解析一次；实际 {} 次".format(counter["calls"])
     )
 
 
@@ -274,7 +274,7 @@ def test_ac3_slow_concurrent_write_does_not_block_reads_or_expose_half_write(
     thread.join(timeout=5.0)
     assert not errors, errors
     assert not thread.is_alive()
-    assert elapsed < 0.25, "并发写期间读被阻塞到写完：%.3fs" % elapsed
+    assert elapsed < 0.25, f"并发写期间读被阻塞到写完：{elapsed:.3f}s"
     assert "asset_9999" not in ids, "读到半写/未提交的新数据"
     assert repo.list_assets(200, 0, None, None, None)["total"] == len(ids) + 1
 
@@ -350,8 +350,8 @@ def test_ac4_downstream_copy_deepcopy_pickle_yield_plain_mutable_containers(
         ("deepcopy", copy.deepcopy(snapshot)),
         ("pickle", pickle.loads(pickle.dumps(snapshot))),  # noqa: S301 - 本地夹具产生的对象，不加载外部数据
     ):
-        assert type(cloned) is dict, "%s 应返回普通 dict" % name
-        assert type(cloned["assets"]) is dict, "%s 嵌套层也应是普通 dict" % name
+        assert type(cloned) is dict, f"{name} 应返回普通 dict"
+        assert type(cloned["assets"]) is dict, f"{name} 嵌套层也应是普通 dict"
         assert type(cloned["assets"]["asset_0000"]["tags"]) is list
         cloned["assets"]["asset_0000"]["name"] = "可写副本"
         cloned["assets"]["asset_0000"]["tags"].append("ok")

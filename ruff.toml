@@ -14,8 +14,6 @@ ignore = [
     "B018",
     "E402",
     "E731",
-    "F541",
-    "I001",
     "RET503",
     "S101",
     "S104",
@@ -26,31 +24,14 @@ ignore = [
     "S310",
     "S603",
     "S607",
-    "SIM102",
-    "SIM103",
-    "SIM105",
-    "SIM108",
-    "SIM114",
-    "SIM115",
-    "SIM117",
-    "SIM300",
-    "SIM905",
-    "UP006",
-    "UP007",
-    "UP017",
-    "UP030",
-    "UP031",
-    "UP032",
-    "UP035",
-    "UP042",
-    "UP045",
 ]
 
 [lint.per-file-ignores]
 # 测试使用 assert 作为断言；仅在测试目录忽略 S101。
 "tests/**/*.py" = ["S101"]
-# 历史洁净室哈希锁定测试文件不可改写内容，仅豁免文件头 utf-8 编码声明（UP009）。
+# 历史洁净室哈希锁定测试文件不可改写内容，豁免存量风格/编码规则。
 "tests/contracts/agent/test_mvp2_t4_pipeline_tools.py" = ["S101", "UP009"]
 "tests/contracts/agent/test_mvp2_t5b_timeline_tool.py" = ["S101", "UP009"]
-"tests/contracts/assets/test_mvp1_t5_governance.py" = ["S101", "UP009"]
+"tests/contracts/assets/test_mvp1_t2_ingest_resume.py" = ["S101", "I001", "UP017"]
+"tests/contracts/assets/test_mvp1_t5_governance.py" = ["S101", "I001", "UP009"]
 "tests/contracts/assets/test_qin_431_restore_suffix_metadata.py" = ["S101", "UP009"]

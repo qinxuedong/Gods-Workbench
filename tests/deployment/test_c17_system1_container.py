@@ -6,7 +6,6 @@ from pathlib import Path
 
 import yaml
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO_ROOT / "deploy" / "docker" / "Dockerfile.system1"
 COMPOSE_FILE = REPO_ROOT / "deploy" / "docker" / "docker-compose.system1.yml"

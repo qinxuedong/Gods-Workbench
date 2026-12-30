@@ -8,9 +8,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.asset_registry import transcript_index
-from gw.asset_registry import asr_transcription
-from gw.asset_registry import index_jobs, repository
+from gw.asset_registry import (
+    asr_transcription,
+    index_jobs,
+    repository,
+    transcript_index,
+)
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 

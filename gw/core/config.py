@@ -239,9 +239,7 @@ def is_allowed_jwks_url(url: str) -> bool:
     parsed = urlparse(url.strip())
     if parsed.scheme in ALLOWED_JWKS_SCHEMES and parsed.netloc:
         return True
-    if parsed.scheme == "http" and parsed.hostname in LOCAL_JWKS_HOSTS:
-        return True
-    return False
+    return bool(parsed.scheme == "http" and parsed.hostname in LOCAL_JWKS_HOSTS)
 
 
 def _read_limited(

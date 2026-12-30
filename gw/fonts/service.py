@@ -24,19 +24,19 @@ import hashlib
 import threading
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from gw.asset_registry import repository as repo
 from gw.fonts import sfnt
 
 #: 分类枚举（顺序即筛选栏展示顺序）
-CATEGORY_ORDER: Tuple[str, ...] = ("sans-serif", "serif", "display", "handwriting", "monospace")
+CATEGORY_ORDER: tuple[str, ...] = ("sans-serif", "serif", "display", "handwriting", "monospace")
 
 #: 来源枚举（local 优先，其次 Google Fonts、Noto、国内开源中文字体）
-SOURCE_ORDER: Tuple[str, ...] = ("local", "google-fonts", "noto", "cn-fonts")
+SOURCE_ORDER: tuple[str, ...] = ("local", "google-fonts", "noto", "cn-fonts")
 
 #: 语言代码 → 中英文展示名（确定性内置映射，不编造；未收录 code 原样显示）
-LANGUAGE_LABELS: Dict[str, Dict[str, str]] = {
+LANGUAGE_LABELS: dict[str, dict[str, str]] = {
     "en": {"zh": "英文", "en": "English"},
     "zh": {"zh": "中文（未细分）", "en": "Chinese (undetermined)"},
     "zh_Hans": {"zh": "简体中文", "en": "Simplified Chinese"},
@@ -56,8 +56,8 @@ PAGE_SIZE = 1500
 INFLIGHT_WAIT_SECONDS = 30.0
 
 _cache_lock = threading.Lock()
-_cache: OrderedDict[Tuple[str, int, int], List[Dict[str, Any]]] = OrderedDict()
-_inflight: Dict[Tuple[str, int, int], threading.Event] = {}
+_cache: OrderedDict[tuple[str, int, int], list[dict[str, Any]]] = OrderedDict()
+_inflight: dict[tuple[str, int, int], threading.Event] = {}
 
 
 def reset_cache() -> None:
@@ -67,11 +67,11 @@ def reset_cache() -> None:
         _inflight.clear()
 
 
-def _language_label(code: str) -> Dict[str, str]:
+def _language_label(code: str) -> dict[str, str]:
     return dict(LANGUAGE_LABELS.get(code, {"zh": code, "en": code}))
 
 
-def unified_local_face(face: Dict[str, Any]) -> Dict[str, Any]:
+def unified_local_face(face: dict[str, Any]) -> dict[str, Any]:
     """把本地解析结果转换为三源统一 face 模型（QIN-708 §2.2.1）。"""
     asset_id = str(face.get("asset_id") or "")
     face_index = int(face.get("face_index") or 0)
@@ -100,7 +100,7 @@ def unified_local_face(face: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _family_identity(name: str) -> Tuple[str, str]:
+def _family_identity(name: str) -> tuple[str, str]:
     collapsed = " ".join(str(name or "").split())
     # 仅作稳定内容标识（非安全用途），按设计表口径取 sha1 前 16 位。
     digest = hashlib.sha1(
@@ -109,7 +109,7 @@ def _family_identity(name: str) -> Tuple[str, str]:
     return digest, collapsed
 
 
-def _parse_with_cache(asset_id: str, path: Path) -> List[Dict[str, Any]]:
+def _parse_with_cache(asset_id: str, path: Path) -> list[dict[str, Any]]:
     """带进程内 LRU 与同 key 单飞的解析入口。"""
     try:
         stat = path.stat()
@@ -146,9 +146,9 @@ def _parse_with_cache(asset_id: str, path: Path) -> List[Dict[str, Any]]:
         event.wait(INFLIGHT_WAIT_SECONDS)
 
 
-def _collect_font_assets() -> List[Dict[str, Any]]:
+def _collect_font_assets() -> list[dict[str, Any]]:
     """按既有可见性口径分页收齐全部 ``category=font`` 未删除资产。"""
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     offset = 0
     while True:
         result = repo.list_assets(PAGE_SIZE, offset, None, None, None, category="font")
@@ -166,11 +166,11 @@ def _collect_font_assets() -> List[Dict[str, Any]]:
     return items
 
 
-def _asset_id_of(asset: Dict[str, Any]) -> str:
+def _asset_id_of(asset: dict[str, Any]) -> str:
     return str(asset.get("id") or asset.get("asset_id") or "").strip()
 
 
-def _asset_display_name(asset: Dict[str, Any]) -> str:
+def _asset_display_name(asset: dict[str, Any]) -> str:
     name = str(asset.get("name") or "").strip()
     if name:
         return Path(name).stem or name
@@ -178,21 +178,21 @@ def _asset_display_name(asset: Dict[str, Any]) -> str:
     return Path(display).stem if display else ""
 
 
-def _installed_families() -> List[Dict[str, Any]]:
+def _installed_families() -> list[dict[str, Any]]:
     """已安装托管家族（账本为空时无额外条目）。"""
     from gw.fonts import install as font_install
 
     return font_install.installed_families()
 
 
-def build_library() -> Dict[str, Any]:
+def build_library() -> dict[str, Any]:
     """构建完整字库目录响应（families + facets）。"""
     assets = _collect_font_assets()
     asset_ids = [_asset_id_of(asset) for asset in assets]
     asset_ids = [asset_id for asset_id in asset_ids if asset_id]
     resolved_files = repo.media_files(asset_ids)
 
-    families: Dict[str, Dict[str, Any]] = {}
+    families: dict[str, dict[str, Any]] = {}
     for asset in assets:
         asset_id = _asset_id_of(asset)
         if not asset_id:
@@ -237,7 +237,7 @@ def build_library() -> Dict[str, Any]:
                 if entry[field] is None and face.get(field):
                     entry[field] = face.get(field)
 
-    result_families: List[Dict[str, Any]] = []
+    result_families: list[dict[str, Any]] = []
     for entry in families.values():
         faces = sorted(
             entry["faces"],
@@ -290,9 +290,9 @@ def build_library() -> Dict[str, Any]:
     result_families.sort(key=lambda family: family["family_name"].casefold())
 
     category_counts = {category: 0 for category in CATEGORY_ORDER}
-    script_counts: Dict[str, int] = {}
-    language_counts: Dict[str, int] = {}
-    source_counts: Dict[str, int] = {source: 0 for source in SOURCE_ORDER}
+    script_counts: dict[str, int] = {}
+    language_counts: dict[str, int] = {}
+    source_counts: dict[str, int] = {source: 0 for source in SOURCE_ORDER}
     for family in result_families:
         category = family["category"]
         category_counts[category] = category_counts.get(category, 0) + 1
@@ -334,7 +334,7 @@ def build_library() -> Dict[str, Any]:
     }
 
 
-def get_family(family_id: str) -> Optional[Dict[str, Any]]:
+def get_family(family_id: str) -> dict[str, Any] | None:
     """按稳定 family_id 取单个家族；不存在返回 None。"""
     for family in build_library()["families"]:
         if family["family_id"] == family_id:

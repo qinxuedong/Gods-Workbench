@@ -11,6 +11,7 @@
 
 import os
 import sqlite3
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -283,6 +284,7 @@ def test_existing_only_non_admin_rejects_and_requires_admin_login(trusted_env):
 def test_expired_ticket_rejected_without_state_change(trusted_env):
     """F4: 真实过期票据提交兑换返回 401，且票据未被消费、数据库无残留变更。"""
     import time
+
     from gw.core import trusted_local
 
     # 签发一张在过去时间戳签发且在当前时间已过期的真实有效签名票据
@@ -317,9 +319,11 @@ def test_bootstrap_rollback_on_failure_leaves_no_traces(trusted_env, monkeypatch
 
     monkeypatch.setattr(local_accounts, "_issue_recovery_codes", failing_issue_recovery_codes)
 
-    with make_client() as client:
-        with pytest.raises(RuntimeError, match="模拟恢复码生成故障回滚"):
-            client.post(BOOTSTRAP_PATH, json={"ticket": ticket})
+    with (
+        make_client() as client,
+        pytest.raises(RuntimeError, match="模拟恢复码生成故障回滚"),
+    ):
+        client.post(BOOTSTRAP_PATH, json={"ticket": ticket})
 
     # 验证事务完全原子回滚：无用户、无恢复码、无所有者
     assert read_table("local_users") == []

@@ -6,8 +6,8 @@ from pathlib import Path, PurePosixPath
 
 from fastapi.testclient import TestClient
 
-from gw.asset_library.repository import _local_root_identity
 from gw.api.app import create_app
+from gw.asset_library.repository import _local_root_identity
 from gw.core import storage
 
 BASE = "/api/asset-registry"

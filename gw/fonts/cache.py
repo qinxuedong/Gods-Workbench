@@ -19,10 +19,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 from gw.core import storage
 from gw.core.errors import CleanroomException
@@ -70,9 +71,7 @@ def cache_exists(sha256: str, fmt: str, size: int = 0) -> bool:
     try:
         if not path.is_file():
             return False
-        if size and path.stat().st_size != int(size):
-            return False
-        return True
+        return not (size and path.stat().st_size != int(size))
     except OSError:
         return False
 
@@ -137,10 +136,8 @@ def admit(source: Path, sha256: str, fmt: str, limit_bytes: int) -> Path:
         if target.is_file():
             # 已缓存：刷新 mtime 视为最近使用，丢弃本次临时副本。
             _safe_unlink(source)
-            try:
+            with contextlib.suppress(OSError):
                 os.utime(target, None)
-            except OSError:
-                pass
             return target
         if size > limit:
             _safe_unlink(source)
@@ -207,7 +204,7 @@ def cleanup_partials() -> int:
     return removed
 
 
-def stats(limit_bytes: Optional[int] = None) -> Dict[str, Any]:
+def stats(limit_bytes: int | None = None) -> dict[str, Any]:
     entries = _entries()
     used = sum(size for _, size, _ in entries)
     return {

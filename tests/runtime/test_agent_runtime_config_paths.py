@@ -1,9 +1,12 @@
 import pytest
+
 from gw.agent_runtime.config import (
     PathIsolationError,
-    resolve_workspace_path,
     resolve_trusted_path,
+    resolve_workspace_path,
 )
+
+
 @pytest.fixture
 def mock_workspace(tmp_path, monkeypatch):
     monkeypatch.setattr("gw.agent_runtime.config.workspace_root", lambda: tmp_path)

@@ -33,7 +33,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.asset_registry import lifecycle, repository as repo
+from gw.asset_registry import lifecycle
+from gw.asset_registry import repository as repo
 from gw.core import storage
 from gw.core.errors import CleanroomException
 

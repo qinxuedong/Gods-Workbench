@@ -21,7 +21,7 @@
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
@@ -33,7 +33,7 @@ class _ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid", use_enum_values=False)
 
 
-class ShotSize(str, Enum):
+class ShotSize(StrEnum):
     """按人体解剖切线定义的六级景别。"""
 
     EWS = "EWS"
@@ -44,7 +44,7 @@ class ShotSize(str, Enum):
     ECU = "ECU"
 
 
-class CameraAngle(str, Enum):
+class CameraAngle(StrEnum):
     """摄影机视角与高度。"""
 
     EYE_LEVEL = "EYE_LEVEL"
@@ -55,7 +55,7 @@ class CameraAngle(str, Enum):
     GROUND_LEVEL = "GROUND_LEVEL"
 
 
-class CameraMovement(str, Enum):
+class CameraMovement(StrEnum):
     """ASC/SMPTE 受控运镜代码（共 11 种）。"""
 
     STATIC = "STATIC"
@@ -71,7 +71,7 @@ class CameraMovement(str, Enum):
     WHIP_PAN = "WHIP_PAN"
 
 
-class FocalLengthTier(str, Enum):
+class FocalLengthTier(StrEnum):
     """五档工业焦段。"""
 
     ULTRA_WIDE = "ULTRA_WIDE"
@@ -81,7 +81,7 @@ class FocalLengthTier(str, Enum):
     TELEPHOTO = "TELEPHOTO"
 
 
-class CompositionRule(str, Enum):
+class CompositionRule(StrEnum):
     """登记的构图法则。"""
 
     RULE_OF_THIRDS = "RULE_OF_THIRDS"
@@ -92,7 +92,7 @@ class CompositionRule(str, Enum):
     LOOK_ROOM = "LOOK_ROOM"
 
 
-class BreakdownCategory(str, Enum):
+class BreakdownCategory(StrEnum):
     """好莱坞八大拆解元素代码。"""
 
     CAST = "01_CAST"
@@ -105,13 +105,13 @@ class BreakdownCategory(str, Enum):
     VEHICLES = "08_VEHICLES"
 
 
-class SceneSettingType(str, Enum):
+class SceneSettingType(StrEnum):
     INT = "INT"
     EXT = "EXT"
     INT_EXT = "INT/EXT"
 
 
-class LightingPhase(str, Enum):
+class LightingPhase(StrEnum):
     DAY = "DAY"
     NIGHT = "NIGHT"
     GOLDEN_HOUR = "GOLDEN_HOUR"
@@ -122,7 +122,7 @@ class LightingPhase(str, Enum):
     MOMENTS_LATER = "MOMENTS_LATER"
 
 
-class WeatherAtmosphere(str, Enum):
+class WeatherAtmosphere(StrEnum):
     CLEAR = "CLEAR"
     OVERCAST = "OVERCAST"
     HEAVY_RAIN = "HEAVY_RAIN"
@@ -131,7 +131,7 @@ class WeatherAtmosphere(str, Enum):
     SMOKE_HAZE = "SMOKE_HAZE"
 
 
-class MasterEntityType(str, Enum):
+class MasterEntityType(StrEnum):
     """C12-T1 首批母库实体类型。"""
 
     CHARACTER = "character"

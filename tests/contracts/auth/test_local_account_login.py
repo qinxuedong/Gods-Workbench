@@ -86,7 +86,8 @@ def test_database_persists_and_contains_no_plain_secrets(local_client, monkeypat
     client = local_client
     assert setup(client).status_code == 201
     token = client.cookies.get("gw_session")
-    data = open(os.environ["GW_LOCAL_AUTH_DB"], "rb").read()
+    with open(os.environ["GW_LOCAL_AUTH_DB"], "rb") as _db_fh:
+        data = _db_fh.read()
     assert PASSWORD.encode() not in data and token.encode() not in data
     with TestClient(
         app, base_url="http://localhost", client=("127.0.0.1", 50000)

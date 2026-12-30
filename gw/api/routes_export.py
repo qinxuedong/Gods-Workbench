@@ -16,9 +16,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from datetime import datetime, timezone
+import contextlib
 import os
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -166,7 +167,7 @@ async def export_master_mp4(
         or None
     )
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     unique_suffix = uuid4().hex[:8]
     filename = f"master_{stamp}_{unique_suffix}.mp4"
     registered_asset_id: str | None = None
@@ -203,10 +204,8 @@ async def export_master_mp4(
                 raise CleanroomException(500, "EXPORT_OUTPUT_MISSING", "母带导出未生成有效产物文件")
             os.replace(partial_path, output_path)
         except Exception:
-            try:
+            with contextlib.suppress(OSError):
                 partial_path.unlink(missing_ok=True)
-            except OSError:
-                pass
             raise
 
         try:
@@ -229,10 +228,8 @@ async def export_master_mp4(
                 },
             )
         except Exception:
-            try:
+            with contextlib.suppress(OSError):
                 output_path.unlink(missing_ok=True)
-            except OSError:
-                pass
             raise
         registered_asset_id = registered["asset_id"]
         storage_domain = registered.get("storage_domain", "project_owned")

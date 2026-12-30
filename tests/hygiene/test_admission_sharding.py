@@ -16,7 +16,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from cleanroom_admission import (
     BASE_METADATA_PATH,
     SHARD_DIR_PATH,

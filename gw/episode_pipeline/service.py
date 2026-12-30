@@ -16,14 +16,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from copy import deepcopy
 import contextlib
 import json
 import math
 import os
-from typing import Any
 import uuid
+from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from typing import Any
 
 from gw.core import storage
 from gw.core.errors import CleanroomException, VersionConflictException

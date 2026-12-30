@@ -5,8 +5,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
+
 from gw.api.app import create_app
-from gw.asset_registry import repository as repo, audit_sink
+from gw.asset_registry import audit_sink
+from gw.asset_registry import repository as repo
 from gw.asset_registry import store as registry_store
 from gw.core import storage
 from gw.core.errors import CleanroomException

@@ -27,14 +27,13 @@
 
 from __future__ import annotations
 
-import contextlib
-import io
 import base64
+import contextlib
 import copy
 import hashlib
 import importlib.util
+import io
 import json
-import uuid
 import logging
 import math
 import os
@@ -42,21 +41,22 @@ import re
 import sqlite3
 import struct
 import threading
-from collections import Counter
-from datetime import datetime, timedelta, timezone
+import uuid
 import zipfile
+from collections import Counter
+from collections.abc import Iterable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 
 from pydantic import ValidationError
 
-from gw.core import runtime_paths, storage
-from gw.cinematography.schema import MasterEntityType
-from gw.asset_registry import audit_sink
-from gw.asset_registry import media_probe
+from gw.asset_registry import audit_sink, media_probe
 from gw.asset_registry import store as registry_store
 from gw.asset_registry.models import CinematographyAssetFilters
 from gw.asset_registry.service import normalize_asset_query, parse_utc_datetime
+from gw.cinematography.schema import MasterEntityType
+from gw.core import runtime_paths, storage
 from gw.core.errors import CleanroomException
 from gw.workspaces import context as workspace_context
 from gw.workspaces.model import MODE_NAS
@@ -66,15 +66,15 @@ NS_REGISTRY = "asset_registry"
 ASSET_SEARCH_INDEX_FILENAME = "asset_registry_search.sqlite3"
 _SHOT_VECTOR_SETTINGS_NAMESPACE = "asset_shot_vector_settings"
 DATA_STATUS_OK = "ok"
-_ENTITY_FILTER_INDEX_CACHE_KEY: Optional[Tuple[str, str]] = None
-_ENTITY_FILTER_INDEX_CACHE_VALUE: Tuple[
-    Dict[str, Tuple[str, str]], Dict[str, set[str]], Dict[Tuple[str, str], set[str]]
+_ENTITY_FILTER_INDEX_CACHE_KEY: tuple[str, str] | None = None
+_ENTITY_FILTER_INDEX_CACHE_VALUE: tuple[
+    dict[str, tuple[str, str]], dict[str, set[str]], dict[tuple[str, str], set[str]]
 ] = ({}, {}, {})
 _ENTITY_FILTER_INDEX_CACHE_LOCK = threading.RLock()
 _LOGGER = logging.getLogger(__name__)
 
 
-def _blank() -> Dict[str, Any]:
+def _blank() -> dict[str, Any]:
     return {
         "revision": 1,
         "assets": {},
@@ -166,7 +166,7 @@ def update_registry_section(name: str, updater: Any) -> Any:
         if active:
             return updater_method(name, updater)
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         base = raw.get(name)
         if base is None:
             base = {}
@@ -231,7 +231,7 @@ class _FrozenDict(dict):
         return _plain_snapshot_container(self)
 
     def __deepcopy__(self, memo):
-        result: Dict[str, Any] = {}
+        result: dict[str, Any] = {}
         memo[id(self)] = result
         for key, value in self.items():
             result[copy.deepcopy(key, memo)] = copy.deepcopy(value, memo)
@@ -263,7 +263,7 @@ class _FrozenList(list):
         return _plain_snapshot_container(self)
 
     def __deepcopy__(self, memo):
-        result: List[Any] = []
+        result: list[Any] = []
         memo[id(self)] = result
         for value in self:
             result.append(copy.deepcopy(value, memo))
@@ -299,17 +299,17 @@ def _freeze_snapshot(value: Any) -> Any:
 #: 只读注册表快照缓存：键为注册表文件的 (规范路径, mtime_ns, 字节数) 签名。
 #: 写操作经 storage.save 原子替换文件，签名随之变化，缓存自然失效；外部进程
 #: 改写同样会被签名识别。缓存值只允许只读，调用方不得原地修改（QIN-565）。
-_REGISTRY_SNAPSHOT_CACHE: Optional[Tuple[Tuple[str, int, int, int], Dict[str, Any]]] = None
+_REGISTRY_SNAPSHOT_CACHE: tuple[tuple[str, int, int, int], dict[str, Any]] | None = None
 _REGISTRY_SNAPSHOT_LOCK = threading.Lock()
 
 
 #: 快照文件路径缓存：``storage.file_for`` 每次都会重跑三态路径校验（含逐级
 #: lstat），在检索热路径上按运行时环境变量组合复用即可，环境切换自动失效。
-_SNAPSHOT_PATHS_CACHE: Optional[Tuple[Tuple[Any, ...], Path, Path]] = None
+_SNAPSHOT_PATHS_CACHE: tuple[tuple[Any, ...], Path, Path] | None = None
 _SNAPSHOT_PATHS_CACHE_LOCK = threading.Lock()
 
 
-def _snapshot_paths() -> Tuple[Path, Path]:
+def _snapshot_paths() -> tuple[Path, Path]:
     global _SNAPSHOT_PATHS_CACHE
 
     configuration = tuple(
@@ -326,7 +326,7 @@ def _snapshot_paths() -> Tuple[Path, Path]:
     return registry_path, allowed_roots_path
 
 
-def _registry_snapshot_signature(path: Path) -> Tuple[str, int, int, int]:
+def _registry_snapshot_signature(path: Path) -> tuple[str, int, int, int]:
     try:
         info = path.stat()
     except OSError:
@@ -339,7 +339,7 @@ def _registry_snapshot_signature(path: Path) -> Tuple[str, int, int, int]:
     )
 
 
-def _registry_storage_signature(registry_path: Path) -> Tuple[Any, ...]:
+def _registry_storage_signature(registry_path: Path) -> tuple[Any, ...]:
     """注册表存储签名（QIN-722）：SQLite 激活时纳入 change_seq，否则沿用 JSON 文件签名。"""
     db_path = registry_store.db_path_for_registry(registry_path)
     seq = registry_store.read_change_seq(db_path)
@@ -354,7 +354,7 @@ def _registry_storage_signature(registry_path: Path) -> Tuple[Any, ...]:
     return ("json", json_signature)
 
 
-def readonly_registry_snapshot() -> Dict[str, Any]:
+def readonly_registry_snapshot() -> dict[str, Any]:
     """返回只读注册表快照，同一文件版本内复用已解析的 JSON 对象。
 
     ``JsonState.read`` 每次都重新反序列化整份注册表；镜头检索单请求原本要
@@ -426,12 +426,12 @@ def removed_root_ids_for_search() -> set[str]:
 
 
 def visible_asset_from_snapshot(
-    raw: Dict[str, Any],
+    raw: dict[str, Any],
     asset_id: str,
     *,
     hidden_filter=None,
-    removed_root_ids: Optional[set[str]] = None,
-) -> Optional[Dict[str, Any]]:
+    removed_root_ids: set[str] | None = None,
+) -> dict[str, Any] | None:
     """从只读快照取镜头搜索可见登记；缺失、不可见、来源根移除或扫描排除返回 ``None``。
 
     供镜头检索下钻及最终输出复核使用：除 ``_visible`` 权限判定外，还沿用
@@ -479,20 +479,18 @@ def mounted_asset_hidden_filter():
 
 #: 词面召回索引缓存：与某个只读注册表快照对象绑定，文件改写后快照对象随之更换，
 #: 缓存自动失效。只保留最近一份，不累积历史版本。
-_SHOT_LEXICAL_CACHE: Optional[
-    Tuple[Dict[str, Any], Tuple[Tuple[Any, str, Tuple[str, ...], bool, bool, str, str, bool], ...]]
-] = None
+_SHOT_LEXICAL_CACHE: tuple[dict[str, Any], tuple[tuple[Any, str, tuple[str, ...], bool, bool, str, str, bool], ...]] | None = None
 _SHOT_LEXICAL_CACHE_LOCK = threading.Lock()
 
 
 def _resolved_asset_tag_names(
-    asset: Dict[str, Any], tags_map: Optional[Dict[str, Any]] = None
-) -> List[str]:
+    asset: dict[str, Any], tags_map: dict[str, Any] | None = None
+) -> list[str]:
     """解析资产标签文本：同时保留原始标签值及经 tags 表映射后的中文标签名。"""
     raw_tags = asset.get("tags")
     if not isinstance(raw_tags, list):
         return []
-    resolved: List[str] = []
+    resolved: list[str] = []
     seen: set[str] = set()
     for tag_value in raw_tags:
         if not isinstance(tag_value, str):
@@ -512,8 +510,8 @@ def _resolved_asset_tag_names(
 
 
 def _shot_lexical_fields(
-    asset: Dict[str, Any], tags_map: Optional[Dict[str, Any]] = None
-) -> Tuple[str, ...]:
+    asset: dict[str, Any], tags_map: dict[str, Any] | None = None
+) -> tuple[str, ...]:
     """按 ``list_assets`` 的 ``_matches_query`` 逐字段口径预收敛词面文本。
 
     字段分别保留、不做拼接，避免跨字段边界拼出原本不存在的子串命中；每项提前
@@ -541,8 +539,8 @@ def _shot_lexical_fields(
 _SHOT_LEXICAL_CHUNK_SIZE = 512
 
 
-def _shot_lexical_rows(raw: Dict[str, Any]) -> Tuple[
-    Tuple[str, Tuple[Tuple[Any, str, Tuple[str, ...], str, str], ...]], ...
+def _shot_lexical_rows(raw: dict[str, Any]) -> tuple[
+    tuple[str, tuple[tuple[Any, str, tuple[str, ...], str, str], ...]], ...
 ]:
     """构造（或复用）只读快照的分块词面召回行，保持与 ``list_assets`` 相同的过滤维度。
 
@@ -560,7 +558,7 @@ def _shot_lexical_rows(raw: Dict[str, Any]) -> Tuple[
     assets = raw.get("assets") if isinstance(raw, dict) else None
     tags_map = raw.get("tags") if isinstance(raw, dict) and isinstance(raw.get("tags"), dict) else None
     records = assets.values() if isinstance(assets, dict) else ()
-    rows: List[Tuple[Any, str, Tuple[str, ...], str, str]] = []
+    rows: list[tuple[Any, str, tuple[str, ...], str, str]] = []
     for asset in records:
         if not isinstance(asset, dict):
             continue
@@ -579,7 +577,7 @@ def _shot_lexical_rows(raw: Dict[str, Any]) -> Tuple[
                 str(asset.get("storage_root_id") or ""),
             )
         )
-    chunks: List[Tuple[str, Tuple[Tuple[Any, str, Tuple[str, ...], str, str], ...]]] = []
+    chunks: list[tuple[str, tuple[tuple[Any, str, tuple[str, ...], str, str], ...]]] = []
     for start in range(0, len(rows), _SHOT_LEXICAL_CHUNK_SIZE):
         chunk_rows = tuple(rows[start : start + _SHOT_LEXICAL_CHUNK_SIZE])
         chunk_blob = "\x00".join(
@@ -593,7 +591,7 @@ def _shot_lexical_rows(raw: Dict[str, Any]) -> Tuple[
 
 
 #: 已停用来源根集合的签名缓存：键为（允许根文件, 注册表文件, 存储设置文件）签名。
-_REMOVED_ROOTS_CACHE: Optional[Tuple[Tuple[Any, ...], set[str]]] = None
+_REMOVED_ROOTS_CACHE: tuple[tuple[Any, ...], set[str]] | None = None
 _REMOVED_ROOTS_CACHE_LOCK = threading.Lock()
 
 
@@ -631,8 +629,8 @@ def _removed_root_ids_for_search() -> set[str]:
 
 
 def keyword_recalled_asset_ids(
-    raw: Dict[str, Any], query: str, limit: int
-) -> List[str]:
+    raw: dict[str, Any], query: str, limit: int
+) -> list[str]:
     """镜头检索的词面候选 id：与 ``list_assets`` 旧口径逐项等价，仅去掉无关开销。
 
     等价口径：可见性 / 隐藏内置 / 已移除来源根过滤，名称、稳定 ID、资产标签、
@@ -645,7 +643,7 @@ def keyword_recalled_asset_ids(
     removed_ids = _removed_root_ids_for_search()
     hidden_filter = mounted_asset_hidden_filter()
     assets_by_id = raw.get("assets", {}) if isinstance(raw, dict) else {}
-    matched: List[Tuple[Any, str]] = []
+    matched: list[tuple[Any, str]] = []
     can_block_skip = bool(needle) and "\x00" not in needle
     for chunk_blob, chunk_rows in _shot_lexical_rows(raw):
         if can_block_skip and needle not in chunk_blob:
@@ -660,14 +658,14 @@ def keyword_recalled_asset_ids(
             ):
                 matched.append((sort_key, asset_id))
     matched.sort(key=lambda row: str(row[0]))
-    asset_ids: List[str] = []
+    asset_ids: list[str] = []
     for _, asset_id in matched[:candidate_limit]:
         if asset_id and asset_id not in asset_ids:
             asset_ids.append(asset_id)
     return asset_ids
 
 
-def _seq(raw: Dict[str, Any], prefix: str, taken: Any = None) -> str:
+def _seq(raw: dict[str, Any], prefix: str, taken: Any = None) -> str:
     """生成确定性序号 ID；同时参考 sequences 与目标集合已有键，避免跨集合冲突。
 
     注意：必须传入目标集合的现有键（如 raw["tags"].keys()），否则不同集合会
@@ -679,7 +677,7 @@ def _seq(raw: Dict[str, Any], prefix: str, taken: Any = None) -> str:
     return storage.next_sequence(prefix, keys)
 
 
-def _asset_sequence_start(raw: Dict[str, Any]) -> int:
+def _asset_sequence_start(raw: dict[str, Any]) -> int:
     """一次读取现有资产 ID 高水位，避免扫描时每新增一条都重扫完整集合。"""
     next_id = storage.next_sequence(
         "ast_", [*raw.get("sequences", {}).keys(), *raw.get("assets", {}).keys()]
@@ -716,14 +714,14 @@ _SCAN_BASELINE_META_FIELDS = (
 
 def _project_scan_baseline_record(
     asset: Any, *, fallback_asset_id: str = ""
-) -> Optional[Tuple[Tuple[str, str], Dict[str, Any]]]:
+) -> tuple[tuple[str, str], dict[str, Any]] | None:
     if not isinstance(asset, dict):
         return None
     root_id = str(asset.get("root_id") or "")
     canonical_relpath = str(asset.get("canonical_relpath") or "")
     if not root_id or not canonical_relpath:
         return None
-    projected: Dict[str, Any] = {}
+    projected: dict[str, Any] = {}
     for field in _SCAN_BASELINE_TOP_FIELDS:
         if field in asset:
             projected[field] = asset[field]
@@ -742,16 +740,16 @@ def _project_scan_baseline_record(
 
 
 def read_scan_baseline(
-    root_ids: Optional[Iterable[str]] = None,
+    root_ids: Iterable[str] | None = None,
     *,
-    data_root: Optional[Path] = None,
-) -> Dict[Tuple[str, str], Dict[str, Any]]:
+    data_root: Path | None = None,
+) -> dict[tuple[str, str], dict[str, Any]]:
     """QIN-723：扫描与续跑轻量基线只读投影。
 
     SQLite 激活时通过单只读连接按目标 root_id 投影最小字段集合，避免加载无关根
     与冗余字段；JSON 模式下回退 readonly_registry_snapshot() 并按同一字段集投影。
     """
-    scoped_roots: Optional[List[str]] = None
+    scoped_roots: list[str] | None = None
     if root_ids is not None:
         scoped_roots = sorted({str(r) for r in root_ids if str(r or "")})
         if not scoped_roots:
@@ -792,7 +790,7 @@ def read_scan_baseline(
                     rows = conn.execute(
                         "SELECT asset_id, payload FROM registry_assets ORDER BY rowid"
                     ).fetchall()
-                baseline: Dict[Tuple[str, str], Dict[str, Any]] = {}
+                baseline: dict[tuple[str, str], dict[str, Any]] = {}
                 for asset_id, payload in rows:
                     try:
                         asset = json.loads(payload)
@@ -830,7 +828,7 @@ def allocate_asset_sequence_in_tx(
     tx: Any,
     count: int,
     *,
-    cache: Optional[Dict[str, Any]] = None,
+    cache: dict[str, Any] | None = None,
 ) -> int:
     """QIN-723：在 SQLite 注册表行级事务内按数值口径分配连续 ast_XXXX 序号。
 
@@ -869,19 +867,19 @@ def allocate_asset_sequence_in_tx(
     return start
 
 
-def _bump(raw: Dict[str, Any]) -> int:
+def _bump(raw: dict[str, Any]) -> int:
     raw["revision"] = int(raw.get("revision", 1)) + 1
     return raw["revision"]
 
 
-def _collection_revision(raw: Dict[str, Any]) -> int:
+def _collection_revision(raw: dict[str, Any]) -> int:
     """列表分页游标版本：排除仅回写技术元数据的 enrich-only 递增（QIN-735）。"""
     revision = int(raw.get("revision", 1))
     enrich_only = int(raw.get("enrich_only_revisions", 0) or 0)
     return max(1, revision - max(0, enrich_only))
 
 
-def _cas(raw: Dict[str, Any], expected: Optional[int], *, required: bool = False) -> None:
+def _cas(raw: dict[str, Any], expected: int | None, *, required: bool = False) -> None:
     """CAS：需要版本的写操作拒绝缺失值，过期版本返回 409。"""
     current = int(raw.get("revision", 1))
     if expected is None and not required:
@@ -896,7 +894,7 @@ def _cas(raw: Dict[str, Any], expected: Optional[int], *, required: bool = False
         )
 
 
-def _visible(record: Dict[str, Any]) -> bool:
+def _visible(record: dict[str, Any]) -> bool:
     """asset_visible 的旧数据容错：metadata 为 None 或非 dict 时按空 metadata 判定。"""
     from gw.core.asset_visibility import asset_visible
     if not isinstance(record.get("metadata"), dict):
@@ -904,19 +902,19 @@ def _visible(record: Dict[str, Any]) -> bool:
     return asset_visible(record)
 
 
-def _is_builtin_record(record: Dict[str, Any]) -> bool:
+def _is_builtin_record(record: dict[str, Any]) -> bool:
     """QIN-553：内置分发资产（QIN-553 内置 LUT 包以 metadata.builtin=True 标记）。"""
     metadata = record.get("metadata")
     return isinstance(metadata, dict) and metadata.get("builtin") is True
 
 
-def _hidden_builtin(record: Dict[str, Any]) -> bool:
+def _hidden_builtin(record: dict[str, Any]) -> bool:
     """QIN-621：已取消内置 LUT 隐藏功能，所有未删内置条目一律可见。"""
     del record
     return False
 
 
-def _read_json_snapshot_no_lock(path: Path) -> Dict[str, Any]:
+def _read_json_snapshot_no_lock(path: Path) -> dict[str, Any]:
     """无锁读取由 os.replace 原子落盘的 JSON 快照，避免与并发写锁相互阻塞。"""
     try:
         with path.open(encoding="utf-8") as handle:
@@ -927,9 +925,9 @@ def _read_json_snapshot_no_lock(path: Path) -> Dict[str, Any]:
 
 
 def _extract_removed_root_ids(
-    allowed_state: Dict[str, Any],
-    settings_state: Dict[str, Any],
-    reg_state: Dict[str, Any],
+    allowed_state: dict[str, Any],
+    settings_state: dict[str, Any],
+    reg_state: dict[str, Any],
 ) -> set[str]:
     removed: set[str] = set()
     for record in allowed_state.get("roots") or []:
@@ -956,7 +954,7 @@ def _extract_removed_root_ids(
     return removed
 
 
-def _removed_root_ids(data_root: Optional[Path] = None) -> set[str]:
+def _removed_root_ids(data_root: Path | None = None) -> set[str]:
     """停用/正在清除的来源根 ID；覆盖允许根、已移出登记来源与清除墓碑。
 
     QIN-598：除 `allowed_roots.json` 中 `active=False` 的允许根 ID 外，同步读取
@@ -968,7 +966,7 @@ def _removed_root_ids(data_root: Optional[Path] = None) -> set[str]:
         db_path = registry_store.db_path_for_registry(Path(data_root) / "asset_registry.json")
         if registry_store.read_change_seq(db_path) is not None:
             sections = registry_store.read_sections(db_path, ("purging_roots",))
-            reg_state: Dict[str, Any] = {
+            reg_state: dict[str, Any] = {
                 "purging_roots": sections.get("purging_roots") or {}
             }
         else:
@@ -982,7 +980,7 @@ def _removed_root_ids(data_root: Optional[Path] = None) -> set[str]:
         allowed_state = storage._allowed_roots_state()
     except Exception:
         allowed_state = {}
-    registry_path: Optional[Path] = None
+    registry_path: Path | None = None
     try:
         registry_path, _ = _snapshot_paths()
         settings_state = _read_json_snapshot_no_lock(
@@ -990,7 +988,7 @@ def _removed_root_ids(data_root: Optional[Path] = None) -> set[str]:
         )
     except Exception:
         settings_state = {}
-    reg_state: Dict[str, Any] = {}
+    reg_state: dict[str, Any] = {}
     try:
         # QIN-775：SQLite 激活时只读根相关 section，既不反序列化也不冻结全库资产；
         # 旧 JSON 模式下才回退到整份只读快照。
@@ -1008,16 +1006,14 @@ def _removed_root_ids(data_root: Optional[Path] = None) -> set[str]:
     return _extract_removed_root_ids(allowed_state, settings_state, reg_state)
 
 
-def _is_removed_asset(asset: Dict[str, Any], removed_root_ids: set[str]) -> bool:
+def _is_removed_asset(asset: dict[str, Any], removed_root_ids: set[str]) -> bool:
     if asset.get("root_availability") == "removed":
         return True
     root_id = str(asset.get("root_id") or "")
     if root_id and root_id in removed_root_ids:
         return True
     storage_root_id = str(asset.get("storage_root_id") or "")
-    if storage_root_id and storage_root_id in removed_root_ids:
-        return True
-    return False
+    return bool(storage_root_id and storage_root_id in removed_root_ids)
 
 
 def _iso_from_epoch(seconds: Any) -> str:
@@ -1028,12 +1024,12 @@ def _iso_from_epoch(seconds: Any) -> str:
         return ""
     if not math.isfinite(value) or value <= 0:
         return ""
-    return datetime.fromtimestamp(value, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(value, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _source_display_names(
-    facets: Optional[Iterable[Dict[str, Any]]] = None,
-) -> Dict[str, str]:
+    facets: Iterable[dict[str, Any]] | None = None,
+) -> dict[str, str]:
     """来源 ID 到显示名映射：与左栏资产库同源（``root_facets``），不另存副本。
 
     调用方可传入同一请求内已算好的 ``root_facets`` 结果（QIN-582 请求内复用），
@@ -1042,7 +1038,7 @@ def _source_display_names(
     """
     from gw.asset_registry import index_jobs
 
-    names: Dict[str, str] = {}
+    names: dict[str, str] = {}
     try:
         resolved = list(facets) if facets is not None else index_jobs.root_facets()
     except Exception:
@@ -1055,7 +1051,7 @@ def _source_display_names(
     return names
 
 
-def _asset_source_names(asset: Dict[str, Any], names: Dict[str, str]) -> List[str]:
+def _asset_source_names(asset: dict[str, Any], names: dict[str, str]) -> list[str]:
     """返回素材登记所在来源库的显示名；来源登记不可解析时退回物理根名。"""
     for key in ("storage_root_id", "root_id"):
         name = names.get(str(asset.get(key) or ""), "")
@@ -1064,7 +1060,7 @@ def _asset_source_names(asset: Dict[str, Any], names: Dict[str, str]) -> List[st
     return []
 
 
-def _asset_modified_at(asset: Dict[str, Any], raw: Dict[str, Any]) -> str:
+def _asset_modified_at(asset: dict[str, Any], raw: dict[str, Any]) -> str:
     """按素材登记位置读取真实文件修改时间；读不到就返回空串，不伪造时间。"""
     asset_id = str(asset.get("asset_id") or asset.get("id") or "")
     if not asset_id:
@@ -1082,12 +1078,12 @@ def _asset_modified_at(asset: Dict[str, Any], raw: Dict[str, Any]) -> str:
 
 
 def annotate_asset_provenance(
-    items: Iterable[Dict[str, Any]],
+    items: Iterable[dict[str, Any]],
     *,
-    raw: Optional[Dict[str, Any]] = None,
+    raw: dict[str, Any] | None = None,
     resolve_modified: bool = True,
-    root_facets: Optional[Iterable[Dict[str, Any]]] = None,
-) -> List[Dict[str, Any]]:
+    root_facets: Iterable[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     """补下发真实来源库名与文件修改时间（QIN-539 / GitHub #592）。
 
     - ``source_names``：素材登记所在来源库的显示名（与左栏一致）；前端在多来源
@@ -1100,10 +1096,10 @@ def annotate_asset_provenance(
     """
     snapshot = raw if raw is not None else state().read()
     names = _source_display_names(root_facets)
-    decorated: List[Dict[str, Any]] = []
+    decorated: list[dict[str, Any]] = []
     # QIN-604：同一展示路径在当前页出现多次时（重复登记、批量造数），只解析
     # 一次真实文件与 stat；键含版本标记，带图片版本的条目仍逐条按原口径解析。
-    modified_cache: Dict[str, str] = {}
+    modified_cache: dict[str, str] = {}
     for item in items:
         entry = dict(item)
         source_names = _asset_source_names(entry, names)
@@ -1159,14 +1155,14 @@ def annotate_asset_provenance(
     return decorated
 
 
-def _require(raw: Dict[str, Any], asset_id: str) -> Dict[str, Any]:
+def _require(raw: dict[str, Any], asset_id: str) -> dict[str, Any]:
     item = raw["assets"].get(asset_id)
     if item is None or not _visible(item):
-        raise CleanroomException(404, "ASSET_NOT_FOUND", "素材 %s 不存在" % asset_id)
+        raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在")
     return item
 
 
-def _plain_asset(asset_id: str, name: str, kind: str, **extra: Any) -> Dict[str, Any]:
+def _plain_asset(asset_id: str, name: str, kind: str, **extra: Any) -> dict[str, Any]:
     payload = {
         "id": asset_id, "asset_id": asset_id, "name": name, "kind": kind, "archived": False,
         "hidden": False, "version": 1, "created_at": storage.now_iso(), "updated_at": storage.now_iso(),
@@ -1184,9 +1180,9 @@ _RELATED_ASSET_FIELDS = (
 )
 
 
-def _relation_target_index(raw: Dict[str, Any]) -> Dict[str, List[str]]:
+def _relation_target_index(raw: dict[str, Any]) -> dict[str, list[str]]:
     """按来源素材聚合出向关系的目标 id，保持登记顺序且去重。"""
-    index: Dict[str, List[str]] = {}
+    index: dict[str, list[str]] = {}
     for relation in raw.get("relations", []):
         from_id = str(relation.get("from_asset_id") or "")
         to_id = str(relation.get("to_asset_id") or "")
@@ -1199,10 +1195,10 @@ def _relation_target_index(raw: Dict[str, Any]) -> Dict[str, List[str]]:
 
 
 def _related_assets_for(
-    raw: Dict[str, Any],
-    asset: Dict[str, Any],
-    index: Optional[Dict[str, List[str]]] = None,
-) -> List[Dict[str, Any]]:
+    raw: dict[str, Any],
+    asset: dict[str, Any],
+    index: dict[str, list[str]] | None = None,
+) -> list[dict[str, Any]]:
     """回填该素材已关联的素材摘要。
 
     关系是单向登记（来源 → 目标），这里只给出来源素材可见的关联对象，
@@ -1215,7 +1211,7 @@ def _related_assets_for(
     if not targets:
         return []
     assets = raw.get("assets", {})
-    related: List[Dict[str, Any]] = []
+    related: list[dict[str, Any]] = []
     for target_id in targets:
         target = assets.get(target_id)
         if target is None:
@@ -1231,7 +1227,7 @@ def _related_assets_for(
     return related
 
 
-def _asset_shot_text(asset: Dict[str, Any]) -> List[str]:
+def _asset_shot_text(asset: dict[str, Any]) -> list[str]:
     """收集资产登记镜头的标签与摘要，供检索文档收录镜头文本（MVP1-T7/F2）。
 
     镜头索引行只存起止时间戳与内容哈希，不含可检索文本；若资产文档也不收
@@ -1242,7 +1238,7 @@ def _asset_shot_text(asset: Dict[str, Any]) -> List[str]:
     segments = metadata.get("video_segments") if isinstance(metadata, dict) else None
     if not isinstance(segments, list):
         return []
-    values: List[str] = []
+    values: list[str] = []
     for segment in segments:
         if not isinstance(segment, dict):
             continue
@@ -1257,12 +1253,12 @@ def _asset_shot_text(asset: Dict[str, Any]) -> List[str]:
     return values
 
 
-def _asset_content_label_text(asset: Dict[str, Any]) -> List[str]:
+def _asset_content_label_text(asset: dict[str, Any]) -> list[str]:
     """提取未屏蔽（auto / confirmed）的内容级标签文本，供 FTS5 检索投影。"""
     raw = asset.get("content_labels")
     if not isinstance(raw, list):
         return []
-    values: List[str] = []
+    values: list[str] = []
     for entry in raw:
         if not isinstance(entry, dict):
             continue
@@ -1278,8 +1274,8 @@ def _asset_content_label_text(asset: Dict[str, Any]) -> List[str]:
 
 
 def _asset_search_document(
-    asset: Dict[str, Any], tags_map: Optional[Dict[str, Any]] = None
-) -> Optional[Dict[str, str]]:
+    asset: dict[str, Any], tags_map: dict[str, Any] | None = None
+) -> dict[str, str] | None:
     """从资产记录提取可检索文档；缺 id 或名称的记录不进入索引。"""
     if not isinstance(asset, dict):
         return None
@@ -1300,7 +1296,7 @@ def _asset_search_document(
     return {"asset_id": asset_id, "title": title, "content": content}
 
 
-def shot_source_key(asset: Dict[str, Any]) -> str:
+def shot_source_key(asset: dict[str, Any]) -> str:
     """素材侧内容指纹：镜头 hash 的「来源素材」维度（QIN-468）。
 
     优先使用扫描期写入的真实文件 `sha256`，让同一素材的字节副本（不同
@@ -1315,7 +1311,7 @@ def shot_source_key(asset: Dict[str, Any]) -> str:
     return "asset:" + asset_id
 
 
-def shot_content_hash(segment: Dict[str, Any], source_key: str) -> str:
+def shot_content_hash(segment: dict[str, Any], source_key: str) -> str:
     """按登记内容稳定计算镜头内容哈希（MVP1-AC2/AC10 幂等与重建键）。
 
     哈希输入为来源素材指纹 + 注册表中登记的镜头内容字段（起止时间戳、
@@ -1341,7 +1337,7 @@ def shot_content_hash(segment: Dict[str, Any], source_key: str) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _asset_shot_rows(asset: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], int]:
+def _asset_shot_rows(asset: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
     """把资产登记的 video_segments 转成镜头级索引行（MVP1-T1 契约）。
 
     只收敛字段完整且时间戳合法的段落，序号按收敛后顺序从 0 连续编号；
@@ -1356,7 +1352,7 @@ def _asset_shot_rows(asset: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], int]:
         return [], 0
     root_id = str(asset.get("root_id") or asset.get("storage_root_id") or "")
     source_key = shot_source_key(asset)
-    rows: List[Dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     skipped = 0
     for segment in segments:
         if not isinstance(segment, dict):
@@ -1395,7 +1391,7 @@ def _asset_shot_rows(asset: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], int]:
 
 def _sync_asset_shot_rows(
     engine: Any,
-    asset: Dict[str, Any],
+    asset: dict[str, Any],
     *,
     embedder: Any = None,
     frame_decoder: Any = None,
@@ -1432,7 +1428,7 @@ def _sync_asset_shot_rows(
 
 def _sync_asset_shot_rows_batch(
     engine: Any,
-    assets: Iterable[Dict[str, Any]],
+    assets: Iterable[dict[str, Any]],
     *,
     embedder: Any = None,
     frame_decoder: Any = None,
@@ -1445,8 +1441,8 @@ def _sync_asset_shot_rows_batch(
     ``batch_upsert_shots`` 一次提交，仅在确实需要删除旧镜头或超出探测上限
     时回退逐资产原子替换，语义与 ``_sync_asset_shot_rows`` 保持一致。
     """
-    pending_rows: List[Dict[str, Any]] = []
-    vector_jobs: List[Tuple[Dict[str, Any], List[Dict[str, Any]]]] = []
+    pending_rows: list[dict[str, Any]] = []
+    vector_jobs: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
     total_rows = 0
     for asset in assets:
         metadata = asset.get("metadata")
@@ -1501,7 +1497,7 @@ def set_shot_vector_enabled(enabled: bool) -> bool:
     return enabled
 
 
-def shot_vector_model_status() -> Dict[str, Any]:
+def shot_vector_model_status() -> dict[str, Any]:
     """检测本地轻量 ONNX（FP16）或可选 PyTorch 嵌入依赖、权重缓存与真实探针状态。"""
     from gw.asset_registry.embedder import (
         DEFAULT_MODEL_ID,
@@ -1595,7 +1591,7 @@ def shot_vector_model_status() -> Dict[str, Any]:
     }
 
 
-def _asset_local_video_path(asset: Dict[str, Any]) -> Optional[Path]:
+def _asset_local_video_path(asset: dict[str, Any]) -> Path | None:
     """只从当前允许根解析资产相对路径，并拒绝符号链接越界。"""
     root_id = str(asset.get("root_id") or "")
     relpath = str(asset.get("canonical_relpath") or "")
@@ -1764,12 +1760,12 @@ def _covered_shot_hashes(
 def _reuse_shot_embeddings_by_content_hash(
     engine: Any,
     asset_id: str,
-    pending_rows: List[Dict[str, Any]],
+    pending_rows: list[dict[str, Any]],
     *,
     model_id: str | None = None,
     model_version: str | None = None,
     dimensions: int | None = None,
-) -> tuple[List[Dict[str, Any]], int, int]:
+) -> tuple[list[dict[str, Any]], int, int]:
     """QIN-721：按镜头内容哈希复刻其他资产既有向量，零抽帧零编码。
 
     同一检索索引中模型元数据兼容时，直接从其他资产同 ``content_hash`` 的
@@ -1803,7 +1799,7 @@ def _reuse_shot_embeddings_by_content_hash(
         dimensions = int(getattr(engine, "dimensions", 0) or 0)
     if dimensions <= 0:
         return pending_rows, 0, 0
-    hashes: List[str] = []
+    hashes: list[str] = []
     seen: set[str] = set()
     for row in pending_rows:
         content_hash = str(row.get("content_hash") or "")
@@ -1814,7 +1810,7 @@ def _reuse_shot_embeddings_by_content_hash(
         return pending_rows, 0, 0
     expected_bytes = dimensions * 4
     fmt = f"<{dimensions}f"
-    reusable: Dict[str, List[Dict[str, Any]]] = {}
+    reusable: dict[str, list[dict[str, Any]]] = {}
     try:
         for start in range(0, len(hashes), 400):
             chunk_hashes = hashes[start:start + 400]
@@ -1833,7 +1829,7 @@ def _reuse_shot_embeddings_by_content_hash(
                         ORDER BY s.asset_id ASC, er.sample_index ASC""",  # noqa: S608 - 仅由参数化占位符拼接
                     (*chunk_hashes, asset_id),
                 ).fetchall()
-            source_by_hash: Dict[str, str] = {}
+            source_by_hash: dict[str, str] = {}
             for source_asset, content_hash, sample_index, sample_sec, blob in rows:
                 content_hash = str(content_hash)
                 source_asset = str(source_asset)
@@ -1856,7 +1852,7 @@ def _reuse_shot_embeddings_by_content_hash(
         return pending_rows, 0, 0
     if not reusable:
         return pending_rows, 0, 0
-    remaining: List[Dict[str, Any]] = []
+    remaining: list[dict[str, Any]] = []
     copied_shots = 0
     copied_frames = 0
     for row in pending_rows:
@@ -1880,11 +1876,11 @@ def _reuse_shot_embeddings_by_content_hash(
 
 
 def search_index_presence(
-    *, expected_model_id: str | None = None, data_root: Optional[Path] = None
+    *, expected_model_id: str | None = None, data_root: Path | None = None
 ) -> tuple[
     set[str],
-    Dict[str, set[Tuple[int, str]]],
-    Dict[str, set[Tuple[int, str]]],
+    dict[str, set[tuple[int, str]]],
+    dict[str, set[tuple[int, str]]],
 ]:
     """只读返回 SQLite 已落盘文档资产集合、及按资产聚合的镜头/已覆盖向量 `(shot_index, content_hash)` 映射。"""
     base_root = Path(data_root) if data_root is not None else storage.data_root()
@@ -1907,8 +1903,8 @@ def search_index_presence(
                 and meta_model is not None
                 and meta_model != expected_model_id
             )
-            shot_pairs: Dict[str, set[Tuple[int, str]]] = {}
-            vector_pairs: Dict[str, set[Tuple[int, str]]] = {}
+            shot_pairs: dict[str, set[tuple[int, str]]] = {}
+            vector_pairs: dict[str, set[tuple[int, str]]] = {}
             for row in conn.execute(
                 """SELECT s.asset_id, s.shot_index, s.content_hash,
                           EXISTS(
@@ -1955,12 +1951,12 @@ def count_shots_missing_vectors() -> int:
 
 def refresh_asset_shot_vectors(
     engine: Any,
-    asset: Dict[str, Any],
+    asset: dict[str, Any],
     *,
     embedder: Any = None,
     frame_decoder: Any = None,
     checkpoint: Any = None,
-) -> Dict[str, int]:
+) -> dict[str, int]:
     """内存抽帧、像素去重并逐镜头原子写入向量；已存在匹配向量的镜头直接跳过，支持镜头级取消检查。"""
     if not _visible(asset):
         return {"shots": 0, "frames": 0, "failed": 0}
@@ -2168,18 +2164,18 @@ def refresh_asset_shot_vectors(
 
 
 def refresh_missing_shot_vectors(
-    assets: Iterable[Dict[str, Any]],
+    assets: Iterable[dict[str, Any]],
     *,
     frame_decoder: Any = None,
     checkpoint: Any = None,
-) -> Dict[str, int]:
+) -> dict[str, int]:
     """锁外批量补齐缺失或已变更的镜头帧向量；全部命中已有内容哈希则零推理直接返回。"""
     summary = {"assets": 0, "shots": 0, "frames": 0, "failed": 0}
     if frame_decoder is None or not shot_vector_enabled():
         return summary
     if not shot_vector_model_status()["ready"]:
         return summary
-    candidates: List[Dict[str, Any]] = []
+    candidates: list[dict[str, Any]] = []
     for asset in assets:
         if not isinstance(asset, dict) or not _visible(asset):
             continue
@@ -2232,7 +2228,7 @@ IMAGE_VECTOR_EXTENSIONS = frozenset(
 _IMAGE_VECTOR_DECODE_MAX_SIDE = 512
 
 
-def is_vectorizable_image_asset(asset: Dict[str, Any]) -> bool:
+def is_vectorizable_image_asset(asset: dict[str, Any]) -> bool:
     """判断资产是否为可建立静态图片视觉向量的本地图片。"""
     if not isinstance(asset, dict) or not _visible(asset):
         return False
@@ -2245,12 +2241,12 @@ def is_vectorizable_image_asset(asset: Dict[str, Any]) -> bool:
     return ext in IMAGE_VECTOR_EXTENSIONS
 
 
-def _asset_local_image_path(asset: Dict[str, Any]) -> Optional[Path]:
+def _asset_local_image_path(asset: dict[str, Any]) -> Path | None:
     """从允许根解析本地图片路径，复用符号链接越界防护。"""
     return _asset_local_video_path(asset)
 
 
-def _image_content_hash(asset: Dict[str, Any], source: Optional[Path] = None) -> str:
+def _image_content_hash(asset: dict[str, Any], source: Path | None = None) -> str:
     """生成稳定的图片内容哈希，优先使用扫描期 sha256 或内容指纹。"""
     for field in ("sha256", "content_fingerprint"):
         value = asset.get(field)
@@ -2286,12 +2282,12 @@ def _load_image_for_embedding(source: Path) -> Any:
 
 def refresh_asset_image_vectors(
     engine: Any,
-    assets: Iterable[Dict[str, Any]],
+    assets: Iterable[dict[str, Any]],
     *,
     embedder: Any = None,
     checkpoint: Any = None,
-    tags_map: Optional[Dict[str, Any]] = None,
-) -> Dict[str, int]:
+    tags_map: dict[str, Any] | None = None,
+) -> dict[str, int]:
     """批量补跑静态图片视觉向量并原子写入 c18_vectors（float32 存储）。
 
     - 批前解析真实目标模型版本并做单次兼容性判定，不在任何 skipped/复用前
@@ -2332,7 +2328,7 @@ def refresh_asset_image_vectors(
         dimensions=target_dimensions,
     )
     asset_ids = [str(a.get("asset_id") or a.get("id") or "") for a in candidates]
-    covered: Dict[str, str] = {}
+    covered: dict[str, str] = {}
     if (
         model_compatible
         and meta is not None
@@ -2349,9 +2345,9 @@ def refresh_asset_image_vectors(
             covered = engine.covered_image_hashes(asset_ids)
     batch_size = resolve_image_batch_size(getattr(encoder, "batch_size", None))
     model_prepared = False
-    pending_batch: List[Dict[str, Any]] = []
-    pending_by_hash: Dict[str, List[Dict[str, Any]]] = {}
-    batch_hash_cache: Dict[str, Any] = {}
+    pending_batch: list[dict[str, Any]] = []
+    pending_by_hash: dict[str, list[dict[str, Any]]] = {}
+    batch_hash_cache: dict[str, Any] = {}
 
     def ensure_model_metadata() -> None:
         nonlocal model_prepared
@@ -2379,8 +2375,8 @@ def refresh_asset_image_vectors(
         model_prepared = True
 
     def _expand_batch_rows(
-        entry: Dict[str, Any], vec: Any
-    ) -> Tuple[List[Dict[str, Any]], int]:
+        entry: dict[str, Any], vec: Any
+    ) -> tuple[list[dict[str, Any]], int]:
         chash = entry["content_hash"]
         batch_hash_cache[chash] = vec
         rows = [
@@ -2411,14 +2407,14 @@ def refresh_asset_image_vectors(
         if checkpoint is not None:
             checkpoint()
         pil_images = [entry["image"] for entry in pending_batch]
-        vectors: Optional[List[Any]] = None
+        vectors: list[Any] | None = None
         try:
             vectors = list(encoder.encode_images(pil_images, batch_size=batch_size))
         except Exception:
             vectors = None
         if vectors is not None and len(vectors) == len(pending_batch):
             ensure_model_metadata()
-            rows_to_write: List[Dict[str, Any]] = []
+            rows_to_write: list[dict[str, Any]] = []
             reused_in_batch = 0
             for entry, vec in zip(pending_batch, vectors, strict=True):
                 expanded, dup_cnt = _expand_batch_rows(entry, vec)
@@ -2534,11 +2530,11 @@ def refresh_asset_image_vectors(
 
 
 def refresh_missing_image_vectors(
-    assets: Iterable[Dict[str, Any]],
+    assets: Iterable[dict[str, Any]],
     *,
     checkpoint: Any = None,
-    tags_map: Optional[Dict[str, Any]] = None,
-) -> Dict[str, int]:
+    tags_map: dict[str, Any] | None = None,
+) -> dict[str, int]:
     """锁外批量补齐缺失或已变更的静态图片视觉向量。"""
     summary = {"images": 0, "reused": 0, "skipped": 0, "failed": 0}
     if not shot_vector_enabled() or not shot_vector_model_status()["ready"]:
@@ -2588,15 +2584,15 @@ def _configure_search_index_engine(engine: Any) -> None:
 
 def _write_asset_search_documents_with_engine(
     engine: Any,
-    documents: Dict[str, Dict[str, str]],
-    records: List[Dict[str, Any]],
+    documents: dict[str, dict[str, str]],
+    records: list[dict[str, Any]],
     *,
     frame_decoder: Any = None,
     base_root: Path,
-) -> List[bool]:
+) -> list[bool]:
     """用已打开的检索索引连接写入文档、镜头行与索引元数据。"""
     _configure_search_index_engine(engine)
-    image_hashes: Dict[str, str] = {}
+    image_hashes: dict[str, str] = {}
     for asset in records:
         if not is_vectorizable_image_asset(asset):
             continue
@@ -2648,9 +2644,9 @@ def _upsert_asset_search_documents(
     assets: Any,
     *,
     frame_decoder: Any = None,
-    data_root: Optional[Path] = None,
+    data_root: Path | None = None,
     engine: Any = None,
-) -> List[bool]:
+) -> list[bool]:
     """把资产文档、镜头行与索引元数据写入本地检索索引。
 
     这是入库（JSON 批量登记、后台索引任务提交）的产品化写入入口（MVP1-T7/F2）：
@@ -2663,8 +2659,8 @@ def _upsert_asset_search_documents(
     写入失败一律抛 ``CleanroomException``：调用方的 ``state().mutate()`` 随之放弃
     提交，不产生「注册表已入库、检索索引缺失」的半成功状态。
     """
-    documents: Dict[str, Dict[str, str]] = {}
-    records: List[Dict[str, Any]] = []
+    documents: dict[str, dict[str, str]] = {}
+    records: list[dict[str, Any]] = []
     for asset in assets:
         document = _asset_search_document(asset)
         if document is None:
@@ -2759,7 +2755,7 @@ _IMPORT_HASH_MODES = frozenset({"full", "sampled"})
 _SHA256_HEX_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
-def _import_content_hash(entry: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+def _import_content_hash(entry: dict[str, Any]) -> tuple[str | None, str | None]:
     """校验并归一导入条目携带的 `sha256` / `hash_mode`（QIN-577）。
 
     往返保真：导出记录回灌时哈希身份与降级标记必须原样落盘，否则素材会
@@ -2790,9 +2786,9 @@ def _import_content_hash(entry: Dict[str, Any]) -> Tuple[Optional[str], Optional
     return (digest or None), (mode or None)
 
 
-def import_assets(items: List[Dict[str, Any]], source_kind: str, expected_version: Optional[int]) -> Dict[str, Any]:
+def import_assets(items: list[dict[str, Any]], source_kind: str, expected_version: int | None) -> dict[str, Any]:
     """真实创建资产登记；稳定 asset_id 由确定性序号生成。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         _cas(raw, expected_version)
         created = []
         for entry in items:
@@ -2805,7 +2801,7 @@ def import_assets(items: List[Dict[str, Any]], source_kind: str, expected_versio
             if "video_segments" in entry:
                 metadata["video_segments"] = entry["video_segments"]
             tags = list(entry.get("tags") or [])
-            extra: Dict[str, Any] = {
+            extra: dict[str, Any] = {
                 "size_bytes": entry.get("size_bytes"),
                 "tags": tags,
                 "metadata": metadata,
@@ -2842,12 +2838,12 @@ def import_assets(items: List[Dict[str, Any]], source_kind: str, expected_versio
 
 
 def _apply_asset_update(
-    raw: Dict[str, Any],
+    raw: dict[str, Any],
     asset_id: str,
-    payload: Dict[str, Any],
+    payload: dict[str, Any],
     *,
-    expected_version: Optional[int],
-) -> Dict[str, Any]:
+    expected_version: int | None,
+) -> dict[str, Any]:
     """资产登记写入共享体：外部与内部入口都必须执行 CAS（注册表 revision 口径）。"""
     item = _require(raw, asset_id)
     _cas(raw, expected_version, required=True)
@@ -2898,9 +2894,9 @@ def _apply_asset_update(
     return {"asset": dict(item), "revision": revision, "data_status": DATA_STATUS_OK}
 
 
-def update_asset(asset_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+def update_asset(asset_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     """外部/显式写入口：强制携带 expected_version 执行 CAS。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         return _apply_asset_update(
             raw, asset_id, payload, expected_version=payload.get("expected_version")
         )
@@ -2909,12 +2905,12 @@ def update_asset(asset_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def update_asset_internal(
     asset_id: str,
-    payload: Dict[str, Any],
+    payload: dict[str, Any],
     *,
-    expected_version: Optional[int] = None,
-) -> Dict[str, Any]:
+    expected_version: int | None = None,
+) -> dict[str, Any]:
     """后台受控内部写入口：缺省时在写事务内绑定当前 revision，仍走同一 CAS 语义。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         bound = int(raw.get("revision", 1)) if expected_version is None else expected_version
         return _apply_asset_update(raw, asset_id, payload, expected_version=bound)
     return state().mutate(mutate)
@@ -2943,10 +2939,10 @@ def _content_label_text(value: Any) -> str:
     return text
 
 
-def _normalize_manual_content_labels(labels: Any) -> List[Tuple[str, str]]:
+def _normalize_manual_content_labels(labels: Any) -> list[tuple[str, str]]:
     if not isinstance(labels, list) or not labels:
         raise CleanroomException(400, "INVALID_REQUEST", "labels 必须为非空数组")
-    normalized: List[Tuple[str, str]] = []
+    normalized: list[tuple[str, str]] = []
     seen: set[str] = set()
     for entry in labels:
         if not isinstance(entry, dict) or set(entry) != {"label", "status"}:
@@ -2963,10 +2959,10 @@ def _normalize_manual_content_labels(labels: Any) -> List[Tuple[str, str]]:
     return normalized
 
 
-def _normalize_auto_content_labels(labels: Any) -> List[Tuple[str, float]]:
+def _normalize_auto_content_labels(labels: Any) -> list[tuple[str, float]]:
     if not isinstance(labels, list) or not labels:
         raise CleanroomException(400, "INVALID_REQUEST", "labels 必须为非空数组")
-    normalized: List[Tuple[str, float]] = []
+    normalized: list[tuple[str, float]] = []
     seen: set[str] = set()
     for entry in labels:
         if not isinstance(entry, dict) or set(entry) != {"label", "confidence"}:
@@ -2988,15 +2984,15 @@ def _normalize_auto_content_labels(labels: Any) -> List[Tuple[str, float]]:
     return normalized
 
 
-def _stored_content_labels(asset: Dict[str, Any]) -> List[Any]:
+def _stored_content_labels(asset: dict[str, Any]) -> list[Any]:
     raw = asset.get("content_labels")
     if not isinstance(raw, list):
         return []
     return [dict(entry) if isinstance(entry, dict) else entry for entry in raw]
 
 
-def _content_label_index(entries: List[Any]) -> Dict[str, int]:
-    index: Dict[str, int] = {}
+def _content_label_index(entries: list[Any]) -> dict[str, int]:
+    index: dict[str, int] = {}
     for position, entry in enumerate(entries):
         if not isinstance(entry, dict):
             continue
@@ -3012,11 +3008,11 @@ def _content_label_entry(
     label: str,
     *,
     source: str,
-    confidence: Optional[float],
+    confidence: float | None,
     status: str,
-    model: Optional[str],
+    model: str | None,
     updated_at: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     return {
         "label": label,
         "source": source,
@@ -3027,7 +3023,7 @@ def _content_label_entry(
     }
 
 
-def _require_asset_version(item: Dict[str, Any], asset_id: str, expected_version: Any) -> int:
+def _require_asset_version(item: dict[str, Any], asset_id: str, expected_version: Any) -> int:
     if type(expected_version) is not int or expected_version < 1:
         raise CleanroomException(400, "INVALID_REQUEST", "expected_version 必须为正整数")
     current = int(item.get("version", 1))
@@ -3042,7 +3038,7 @@ def _require_asset_version(item: Dict[str, Any], asset_id: str, expected_version
     return current
 
 
-def _refresh_asset_fts_document_only(asset: Dict[str, Any]) -> bool:
+def _refresh_asset_fts_document_only(asset: dict[str, Any]) -> bool:
     """仅增量刷新单条资产的 FTS5 检索文档，保留既有向量行与 vector_hash，不触发向量重编码。"""
     document = _asset_search_document(asset)
     if document is None:
@@ -3099,10 +3095,10 @@ def _content_label_result(
     asset_id: str,
     *,
     version: int,
-    entries: List[Any],
+    entries: list[Any],
     updated: bool,
     revision: int,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     return {
         "asset_id": asset_id,
         "version": version,
@@ -3112,7 +3108,7 @@ def _content_label_result(
     }
 
 
-def get_content_labels(asset_id: str) -> Dict[str, Any]:
+def get_content_labels(asset_id: str) -> dict[str, Any]:
     """读取素材内容级标签；旧记录缺字段与空列表同义，不写盘。"""
     raw = state().read()
     item = _require(raw, asset_id)
@@ -3123,13 +3119,13 @@ def get_content_labels(asset_id: str) -> Dict[str, Any]:
     }
 
 
-def update_content_labels(asset_id: str, *, expected_version: int, labels: Any) -> Dict[str, Any]:
+def update_content_labels(asset_id: str, *, expected_version: int, labels: Any) -> dict[str, Any]:
     """人工审校/录入内容标签：资产级 version CAS，人工结论优先于自动结论。"""
     if type(expected_version) is not int or expected_version < 1:
         raise CleanroomException(400, "INVALID_REQUEST", "expected_version 必须为正整数")
     requests = _normalize_manual_content_labels(labels)
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         item = _require(raw, asset_id)
         current = _require_asset_version(item, asset_id, expected_version)
         entries = _stored_content_labels(item)
@@ -3198,7 +3194,7 @@ def merge_auto_content_labels(
     provider_id: str,
     model: str,
     labels: Any,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """自动写内容标签（仅服务端受控任务调用）：平台白名单校验、CAS 与人工优先。
 
     本方法不发起任何网络调用、不读取或返回凭据；模型调用仍由服务端安全网关负责。
@@ -3216,7 +3212,7 @@ def merge_auto_content_labels(
 
     video_descriptions.validate_whitelisted_model(provider_name, model_name)
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         item = _require(raw, asset_id)
         current = _require_asset_version(item, asset_id, expected_version)
         entries = _stored_content_labels(item)
@@ -3277,8 +3273,8 @@ def update_video_segment_descriptions(
     asset_id: str,
     *,
     expected_version: int,
-    expected_scan_version: Dict[str, Any],
-    updates: Dict[int, Dict[str, Any]],
+    expected_scan_version: dict[str, Any],
+    updates: dict[int, dict[str, Any]],
 ) -> bool:
     """以资产版本 CAS 写入 VLM 文本，并只更新 FTS 文档，不重建镜头向量。"""
     if type(expected_version) is not int or expected_version < 1 or not updates:
@@ -3411,9 +3407,9 @@ def update_video_segment_descriptions(
 
 def rename_asset_file(
     asset_id: str, expected_version: int, new_name: str, display_path: str
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """物理重命名已在事务内完成；本函数在同一注册表事务内记账并做 CAS。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         item = _require(raw, asset_id)
         current = int(item.get("version", 1))
         if expected_version != current:
@@ -3447,9 +3443,9 @@ def rename_asset_file(
     return result
 
 
-def archive_assets(asset_ids: List[str], expected_version: Optional[int]) -> Dict[str, Any]:
+def archive_assets(asset_ids: list[str], expected_version: int | None) -> dict[str, Any]:
     """归档资产（不是删除）：移出活跃集合，可被 restore 恢复。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         _cas(raw, expected_version)
         archived = []
         for asset_id in asset_ids:
@@ -3471,7 +3467,7 @@ def archive_assets(asset_ids: List[str], expected_version: Optional[int]) -> Dic
     return state().mutate(mutate)
 
 
-def delete_asset(asset_id: str, expected_version: Optional[int], context=None) -> Dict[str, Any]:
+def delete_asset(asset_id: str, expected_version: int | None, context=None) -> dict[str, Any]:
     """删除资产：移入回收站并保留可恢复副本。
 
     同进同出裁定（C4-AC6 / issue #12）：资产注册表是资产存在性的唯一真源。工作流产物与
@@ -3491,7 +3487,7 @@ def delete_asset(asset_id: str, expected_version: Optional[int], context=None) -
     affected_pids = _collect_asset_project_ids([existing_item])
     library_item = default_asset_library_service.remove_item_snapshot(asset_id)
     try:
-        def mutate(raw: Dict[str, Any]) -> Any:
+        def mutate(raw: dict[str, Any]) -> Any:
             item = _require(raw, asset_id)
             _cas(raw, expected_version, required=True)
             is_builtin = _is_builtin_record(item)
@@ -3521,7 +3517,7 @@ def delete_asset(asset_id: str, expected_version: Optional[int], context=None) -
         raise
 
 
-def restore_from_recycle(entry_id: str, context=None, expected_version: Optional[int] = None) -> Dict[str, Any]:
+def restore_from_recycle(entry_id: str, context=None, expected_version: int | None = None) -> dict[str, Any]:
     """从回收站恢复条目（同进同出：见 delete_asset docstring 的裁定）。
 
     回收站条目 payload["library_item"] 暂存过素材库条目时，恢复会把该条目原样放回
@@ -3545,7 +3541,7 @@ def restore_from_recycle(entry_id: str, context=None, expected_version: Optional
             raise CleanroomException(409, "ASSET_RESTORE_CONFLICT", "恢复目标资产已经存在")
         inserted = default_asset_library_service.insert_item_snapshot(stashed)
     try:
-        def mutate(raw: Dict[str, Any]) -> Any:
+        def mutate(raw: dict[str, Any]) -> Any:
             _cas(raw, expected_version, required=True)
             entry = raw["recycle_bin"].get(entry_id)
             if entry is None:
@@ -3583,9 +3579,9 @@ def restore_from_recycle(entry_id: str, context=None, expected_version: Optional
         raise
 
 
-def restore_asset(asset_id: str, context=None, expected_version: Optional[int] = None) -> Dict[str, Any]:
+def restore_asset(asset_id: str, context=None, expected_version: int | None = None) -> dict[str, Any]:
     """从归档状态恢复资产：强制 expected_version CAS（注册表 revision 口径）。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         item = _require(raw, asset_id)
         _cas(raw, expected_version, required=True)
         was_archived = bool(item.get("archived"))
@@ -3599,7 +3595,7 @@ def restore_asset(asset_id: str, context=None, expected_version: Optional[int] =
     return state().mutate(mutate)
 
 
-def get_asset(asset_id: str) -> Dict[str, Any]:
+def get_asset(asset_id: str) -> dict[str, Any]:
     from gw.asset_registry import builtin_luts
     raw = state().read()
     item = annotate_asset_provenance([_require(raw, asset_id)], raw=raw)[0]
@@ -3609,7 +3605,7 @@ def get_asset(asset_id: str) -> Dict[str, Any]:
     return {**item, "related_assets": _related_assets_for(raw, item)}
 
 
-def _content_registry_snapshot() -> Dict[str, Any]:
+def _content_registry_snapshot() -> dict[str, Any]:
     """按当前执行上下文选择正文读取用的注册表快照（NAS 读实时状态，本机复用只读快照）。"""
     context = workspace_context.current_execution_context()
     if context is None:
@@ -3619,12 +3615,12 @@ def _content_registry_snapshot() -> Dict[str, Any]:
     return readonly_registry_snapshot()
 
 
-def get_asset_for_content(asset_id: str) -> Dict[str, Any]:
+def get_asset_for_content(asset_id: str) -> dict[str, Any]:
     """读取正文所需的登记信息，不构造详情投影。"""
     return dict(_require(_content_registry_snapshot(), asset_id))
 
 
-def resolve_content_file(asset_id: str) -> Tuple[Dict[str, Any], Path]:
+def resolve_content_file(asset_id: str) -> tuple[dict[str, Any], Path]:
     """单一受管入口：基于注册表记录的 (relative_path/display_path, root_id) 单次解析正文原文件。
 
     安全口径（QIN-788）：
@@ -3757,7 +3753,7 @@ _ASSET_CATEGORY_BY_EXTENSION = {
 }
 
 
-def _asset_extension(asset: Dict[str, Any]) -> str:
+def _asset_extension(asset: dict[str, Any]) -> str:
     metadata = asset.get("metadata")
     metadata = metadata if isinstance(metadata, dict) else {}
     values = [
@@ -3776,7 +3772,7 @@ def _asset_extension(asset: Dict[str, Any]) -> str:
     return ""
 
 
-def _asset_category(asset: Dict[str, Any]) -> str:
+def _asset_category(asset: dict[str, Any]) -> str:
     extension_category = _ASSET_CATEGORY_BY_EXTENSION.get(_asset_extension(asset))
     if extension_category:
         return extension_category
@@ -3811,7 +3807,7 @@ _ASSET_LIST_SOURCE_CONTEXT_FIELDS = ("project_id", "canvas_id")
 _ASSET_LIST_COMFYUI_FIELDS = ("source", "has_workflow", "has_prompt_graph")
 
 
-def _project_asset_metadata_for_list(metadata: Any) -> Dict[str, Any]:
+def _project_asset_metadata_for_list(metadata: Any) -> dict[str, Any]:
     """为列表视图保留轻量卡片字段，丢弃工作流、提示词与任意原始载荷。"""
     if not isinstance(metadata, dict):
         return {}
@@ -3849,7 +3845,7 @@ def _project_asset_metadata_for_list(metadata: Any) -> Dict[str, Any]:
 
     generation = metadata.get("generation")
     if isinstance(generation, dict):
-        projected_generation: Dict[str, Any] = {}
+        projected_generation: dict[str, Any] = {}
         comfyui = generation.get("comfyui")
         if isinstance(comfyui, dict):
             projected_comfyui = {
@@ -3868,7 +3864,7 @@ def _project_asset_metadata_for_list(metadata: Any) -> Dict[str, Any]:
     return result
 
 
-def _project_asset_list_response(payload: Dict[str, Any], view: Optional[str]) -> Dict[str, Any]:
+def _project_asset_list_response(payload: dict[str, Any], view: str | None) -> dict[str, Any]:
     """只投影显式卡片视图的分页结果，不改变存储记录或分页元数据。"""
     if view not in {"card", "grid", "list"}:
         return payload
@@ -3905,8 +3901,8 @@ def _resolve_visual_max_distance() -> float:
 
 
 def _encode_visual_search_query(
-    query: str, *, expected_model_version: Optional[str]
-) -> Optional[Tuple[float, ...]]:
+    query: str, *, expected_model_version: str | None
+) -> tuple[float, ...] | None:
     """委托 routes_asset_registry 的共享编码器单例与 _QUERY_EMBED_CACHE（按调用期动态导入防循环引用）。"""
     from gw.api import routes_asset_registry
 
@@ -3920,7 +3916,7 @@ def _encode_visual_search_query(
 
 def _semantic_visual_recall_for_assets(
     query: str,
-) -> Tuple[str, Optional[str], str, Dict[str, Dict[str, Any]]]:
+) -> tuple[str, str | None, str, dict[str, dict[str, Any]]]:
     """素材库顶部搜索框的视觉语义召回轨（覆盖 c18_vectors 图片 + mvp1_shot_vectors 视频镜头）。
 
     任一前置条件未满足时诚实降级为 ``("lexical_only", reason, strategy, {})``。
@@ -3935,7 +3931,11 @@ def _semantic_visual_recall_for_assets(
         ASSET_VISUAL_RRF_WEIGHT,
         resolve_visual_retrieval_strategy,
     )
-    from gw.core.sqlite_vec_engine import MAX_QUERY_LENGTH, MAX_SEARCH_LIMIT, SQLiteVecEngine
+    from gw.core.sqlite_vec_engine import (
+        MAX_QUERY_LENGTH,
+        MAX_SEARCH_LIMIT,
+        SQLiteVecEngine,
+    )
 
     clean = (query or "").strip()
     if not clean or len(clean) > MAX_QUERY_LENGTH:
@@ -3994,7 +3994,7 @@ def _semantic_visual_recall_for_assets(
         if engine.last_vector_search_degraded and engine.last_shot_vector_search_degraded:
             return "lexical_only", "engine_vector_search_degraded", strategy, {}
 
-        best_by_asset: Dict[str, Tuple[float, str]] = {}
+        best_by_asset: dict[str, tuple[float, str]] = {}
         for m in img_matches:
             dist = float(m.distance)
             if dist <= max_dist:
@@ -4015,7 +4015,7 @@ def _semantic_visual_recall_for_assets(
         ordered = sorted(best_by_asset.items(), key=lambda pair: (pair[1][0], pair[0]))
         best_dist = ordered[0][1][0]
         cutoff_dist = min(max_dist, best_dist + 0.16)
-        hits: Dict[str, Dict[str, Any]] = {}
+        hits: dict[str, dict[str, Any]] = {}
         rank = 0
         for aid, (dist, source) in ordered:
             if dist > cutoff_dist:
@@ -4032,25 +4032,25 @@ def _semantic_visual_recall_for_assets(
         return "hybrid", None, strategy, hits
 
 
-def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[str],
-                archived: Optional[bool], *, cursor: Optional[str] = None, sort: Optional[str] = None,
-                view: Optional[str] = None, category: Optional[str] = None, tag: Optional[str] = None,
-                project_id: Optional[str] = None, include_tags: Optional[str] = None,
-                exclude_tags: Optional[str] = None, root_id: Optional[str] = None,
-                collection_id: Optional[str] = None, recent_days: Optional[int] = None,
-                structured: bool = False, scope: Any = None, text: Optional[str] = None,
+def list_assets(limit: int, offset: int, query: str | None, kind: str | None,
+                archived: bool | None, *, cursor: str | None = None, sort: str | None = None,
+                view: str | None = None, category: str | None = None, tag: str | None = None,
+                project_id: str | None = None, include_tags: str | None = None,
+                exclude_tags: str | None = None, root_id: str | None = None,
+                collection_id: str | None = None, recent_days: int | None = None,
+                structured: bool = False, scope: Any = None, text: str | None = None,
                 filters: Any = None, include: Any = None,
-                entity_type: Optional[str] = None,
-                entity_id: Optional[str] = None,
-                shot_size: Optional[str] = None,
-                camera_movement: Optional[str] = None,
-                focal_length: Optional[str] = None,
-                lighting_phase: Optional[str] = None,
-                aspect_ratio: Optional[str] = None,
+                entity_type: str | None = None,
+                entity_id: str | None = None,
+                shot_size: str | None = None,
+                camera_movement: str | None = None,
+                focal_length: str | None = None,
+                lighting_phase: str | None = None,
+                aspect_ratio: str | None = None,
                 include_removed: bool = False,
-                dynamic_limit: Optional[int] = None,
-                folder_path: Optional[str] = None,
-                board_sources: Optional[str] = None) -> Dict[str, Any]:
+                dynamic_limit: int | None = None,
+                folder_path: str | None = None,
+                board_sources: str | None = None) -> dict[str, Any]:
     if structured:
         if (
             root_id
@@ -4096,7 +4096,7 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
     if recent_days is not None:
         if type(recent_days) is not int or not 1 <= recent_days <= 36500:
             raise CleanroomException(400, "INVALID_REQUEST", "recent_days必须是1到36500的整数")
-        cutoff = (datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        cutoff = (datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
                   - timedelta(days=recent_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     raw = readonly_registry_snapshot()
     explicit_sort = sort
@@ -4106,7 +4106,7 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
     if view and view not in {"card", "grid", "list"}:
         raise CleanroomException(400, "UNSUPPORTED_OPTION", "不支持的资产显示方式")
 
-    cinematography_input: Dict[str, Any] = {}
+    cinematography_input: dict[str, Any] = {}
     for key, val in (
         ("entity_type", entity_type),
         ("entity_id", entity_id),
@@ -4119,7 +4119,7 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
         if val is not None:
             cinematography_input[key] = val
 
-    normalized_cinematography: Dict[str, Any] = {}
+    normalized_cinematography: dict[str, Any] = {}
     if cinematography_input:
         try:
             validated = CinematographyAssetFilters.model_validate(cinematography_input)
@@ -4247,7 +4247,7 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
     if board_scope is not None:
         visible_sources = set(board_scope["visible"])
         known_sources = set(board_scope["known"])
-        def belongs_to_board(asset: Dict[str, Any]) -> bool:
+        def belongs_to_board(asset: dict[str, Any]) -> bool:
             # QIN-553：内置分发资产无用户来源根，放行到看板后由前端
             # customAssetLibraryBaseItems 按 kinds/extensions 收敛，只在
             # 匹配类型的看板（如 LUT 库）显示，不混入其他看板。
@@ -4262,7 +4262,7 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
         items = [item for item in items if belongs_to_board(item)]
     if folder_path:
         selected_folder = folder_path.replace("\\", "/").strip("/")
-        def in_folder(asset: Dict[str, Any]) -> bool:
+        def in_folder(asset: dict[str, Any]) -> bool:
             relative = str(asset.get("relative_path") or asset.get("canonical_relpath") or "").replace("\\", "/").strip("/")
             folder = relative.rpartition("/")[0]
             if selected_folder == "__root__":
@@ -4270,7 +4270,7 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
             return folder == selected_folder or folder.startswith(selected_folder + "/")
         items = [item for item in items if in_folder(item)]
     if collection_id:
-        def belongs_to_collection(asset: Dict[str, Any]) -> bool:
+        def belongs_to_collection(asset: dict[str, Any]) -> bool:
             value = asset.get("collection_id")
             if value is None:
                 value = asset.get("folder_id")
@@ -4286,12 +4286,12 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
             items = [a for a in items if _asset_category(a) == normalized_kind]
         else:
             items = [a for a in items if str(a.get("kind") or "") == kind]
-    transcript_matches: dict[str, list[Dict[str, Any]]] = {}
+    transcript_matches: dict[str, list[dict[str, Any]]] = {}
     transcript_asset_ids: set[str] = set()
     search_mode = "lexical_only"
-    semantic_reason: Optional[str] = None
+    semantic_reason: str | None = None
     retrieval_strategy = "exact_float32"
-    semantic_hits: Dict[str, Dict[str, Any]] = {}
+    semantic_hits: dict[str, dict[str, Any]] = {}
     lexical_hit_ids: set[str] = set()
     if query:
         try:
@@ -4317,9 +4317,9 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
 
         needle = query.casefold()
         tags_map = raw.get("tags") if isinstance(raw.get("tags"), dict) else None
-        lexical_tiers: Dict[str, int] = {}
+        lexical_tiers: dict[str, int] = {}
 
-        def _classify_lexical_tier(a: Dict[str, Any]) -> Optional[int]:
+        def _classify_lexical_tier(a: dict[str, Any]) -> int | None:
             name_cf = str(a.get("name", "")).casefold()
             stem_cf = Path(str(a.get("name", ""))).stem.casefold() if a.get("name") else ""
             aid_cf = str(a.get("asset_id", "")).casefold()
@@ -4354,7 +4354,7 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
                         return 2
             return None
 
-        matched_items: List[Dict[str, Any]] = []
+        matched_items: list[dict[str, Any]] = []
         for a in items:
             aid = str(a.get("asset_id") or "")
             tier = _classify_lexical_tier(a)
@@ -4507,7 +4507,7 @@ def list_assets(limit: int, offset: int, query: Optional[str], kind: Optional[st
     )
 
 
-def _structured_cursor_fingerprint(normalized: Dict[str, Any]) -> str:
+def _structured_cursor_fingerprint(normalized: dict[str, Any]) -> str:
     """游标只绑定规范化查询和当前认证主体的不可逆归属键。"""
     from gw.core.asset_visibility import asset_owner_key, current_auth_context
 
@@ -4519,7 +4519,7 @@ def _structured_cursor_fingerprint(normalized: Dict[str, Any]) -> str:
     ).hexdigest()
 
 
-def _structured_asset_facets(items: List[Dict[str, Any]], raw: Dict[str, Any]) -> Dict[str, Any]:
+def _structured_asset_facets(items: list[dict[str, Any]], raw: dict[str, Any]) -> dict[str, Any]:
     kinds = Counter(str(asset.get("kind") or "unknown") for asset in items)
     categories = Counter(_asset_category(asset) for asset in items)
     tag_counts = Counter(tag for asset in items for tag in set(asset.get("tags", [])))
@@ -4538,7 +4538,7 @@ def _structured_asset_facets(items: List[Dict[str, Any]], raw: Dict[str, Any]) -
     }
 
 
-def _structured_asset_projection(asset: Dict[str, Any], *, include_preview: bool) -> Dict[str, Any]:
+def _structured_asset_projection(asset: dict[str, Any], *, include_preview: bool) -> dict[str, Any]:
     """把旧资产记录投影为 C11 稳定实体字段，不改变落盘记录。"""
     item = dict(asset)
     item.pop("id", None)
@@ -4556,7 +4556,7 @@ def _structured_asset_projection(asset: Dict[str, Any], *, include_preview: bool
     return item
 
 
-def _separate_cinematography_filters(filters: Any) -> Tuple[Dict[str, Any], Any]:
+def _separate_cinematography_filters(filters: Any) -> tuple[dict[str, Any], Any]:
     """把新摄制筛选从旧过滤器中分出，其余字段仍交给 C11 校验器。"""
     parsed = filters
     if isinstance(filters, str):
@@ -4595,7 +4595,7 @@ def _separate_cinematography_filters(filters: Any) -> Tuple[Dict[str, Any], Any]
     return normalized.model_dump(mode="json", exclude_unset=True), legacy
 
 
-def _asset_metadata_value(asset: Dict[str, Any], field: str) -> Any:
+def _asset_metadata_value(asset: dict[str, Any], field: str) -> Any:
     metadata = asset.get("metadata")
     if not isinstance(metadata, dict):
         metadata = {}
@@ -4611,7 +4611,7 @@ def _asset_metadata_value(asset: Dict[str, Any], field: str) -> Any:
 
 
 def _matches_metadata_values(
-    asset: Dict[str, Any], field: str, expected: set[str]
+    asset: dict[str, Any], field: str, expected: set[str]
 ) -> bool:
     value = _asset_metadata_value(asset, field)
     values = value if isinstance(value, (list, tuple, set)) else (value,)
@@ -4622,7 +4622,7 @@ def _matches_metadata_values(
     )
 
 
-def _asset_master_entity_ids(asset: Dict[str, Any]) -> set[str]:
+def _asset_master_entity_ids(asset: dict[str, Any]) -> set[str]:
     metadata = asset.get("metadata")
     if not isinstance(metadata, dict):
         metadata = {}
@@ -4638,11 +4638,11 @@ def _asset_master_entity_ids(asset: Dict[str, Any]) -> set[str]:
     }
 
 
-def _entity_filter_index() -> Tuple[
-    Tuple[
-        Dict[str, Tuple[str, str]],
-        Dict[str, set[str]],
-        Dict[Tuple[str, str], set[str]],
+def _entity_filter_index() -> tuple[
+    tuple[
+        dict[str, tuple[str, str]],
+        dict[str, set[str]],
+        dict[tuple[str, str], set[str]],
     ],
     int,
 ]:
@@ -4661,12 +4661,12 @@ def _entity_filter_index() -> Tuple[
         hashlib.sha256(content_bytes).hexdigest(),
     )
     with _ENTITY_FILTER_INDEX_CACHE_LOCK:
-        if _ENTITY_FILTER_INDEX_CACHE_KEY == cache_key:
+        if cache_key == _ENTITY_FILTER_INDEX_CACHE_KEY:
             return _ENTITY_FILTER_INDEX_CACHE_VALUE, revision
 
-    by_id: Dict[str, Tuple[str, str]] = {}
-    by_type: Dict[str, set[str]] = {}
-    by_project_type: Dict[Tuple[str, str], set[str]] = {}
+    by_id: dict[str, tuple[str, str]] = {}
+    by_type: dict[str, set[str]] = {}
+    by_project_type: dict[tuple[str, str], set[str]] = {}
     for key, record in records.items():
         if not isinstance(record, dict) or record.get("archived"):
             continue
@@ -4699,24 +4699,18 @@ def _entity_filter_index() -> Tuple[
 
     index = (by_id, by_type, by_project_type)
     with _ENTITY_FILTER_INDEX_CACHE_LOCK:
-        if _ENTITY_FILTER_INDEX_CACHE_KEY != cache_key:
+        if cache_key != _ENTITY_FILTER_INDEX_CACHE_KEY:
             _ENTITY_FILTER_INDEX_CACHE_KEY = cache_key
             _ENTITY_FILTER_INDEX_CACHE_VALUE = index
         return _ENTITY_FILTER_INDEX_CACHE_VALUE, revision
 
 
 def _apply_cinematography_filters(
-    items: List[Dict[str, Any]],
-    filters: Dict[str, Any],
+    items: list[dict[str, Any]],
+    filters: dict[str, Any],
     *,
-    entity_indexes: Optional[
-        Tuple[
-            Dict[str, Tuple[str, str]],
-            Dict[str, set[str]],
-            Dict[Tuple[str, str], set[str]],
-        ]
-    ] = None,
-) -> List[Dict[str, Any]]:
+    entity_indexes: tuple[dict[str, tuple[str, str]], dict[str, set[str]], dict[tuple[str, str], set[str]]] | None = None,
+) -> list[dict[str, Any]]:
     for field in (
         "shot_size",
         "camera_movement",
@@ -4780,14 +4774,14 @@ def _list_structured_assets(
     *,
     limit: int,
     offset: int,
-    cursor: Optional[str],
+    cursor: str | None,
     scope: Any,
     text: Any,
     filters: Any,
-    sort: Optional[str],
+    sort: str | None,
     include: Any,
     include_removed: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     cinematography_filters, legacy_filters = _separate_cinematography_filters(filters)
     normalized = normalize_asset_query(
         scope=scope,
@@ -4803,18 +4797,12 @@ def _list_structured_assets(
     has_entity_filter = bool(
         filter_values.get("entity_id") or filter_values.get("entity_type")
     )
-    entity_indexes: Optional[
-        Tuple[
-            Dict[str, Tuple[str, str]],
-            Dict[str, set[str]],
-            Dict[Tuple[str, str], set[str]],
-        ]
-    ] = None
-    entity_revision: Optional[int] = None
+    entity_indexes: tuple[dict[str, tuple[str, str]], dict[str, set[str]], dict[tuple[str, str], set[str]]] | None = None
+    entity_revision: int | None = None
     if has_entity_filter:
         entity_indexes, entity_revision = _entity_filter_index()
     fingerprint = _structured_cursor_fingerprint(normalized)
-    cursor_last_id: Optional[str] = None
+    cursor_last_id: str | None = None
     if cursor:
         try:
             if len(cursor) > 2048:
@@ -4880,7 +4868,7 @@ def _list_structured_assets(
     ]
     needle = normalized["text"].casefold()
     if needle:
-        def _matches_text(asset: Dict[str, Any]) -> bool:
+        def _matches_text(asset: dict[str, Any]) -> bool:
             if needle in str(asset.get("name") or "").casefold():
                 return True
             if needle in str(asset.get("asset_id") or "").casefold():
@@ -4924,7 +4912,7 @@ def _list_structured_assets(
         window = filter_values["created_at"]
         start = parse_utc_datetime(window["from"]) if window.get("from") else None
         end = parse_utc_datetime(window["to"]) if window.get("to") else None
-        filtered: List[Dict[str, Any]] = []
+        filtered: list[dict[str, Any]] = []
         for asset in items:
             try:
                 created = parse_utc_datetime(asset.get("created_at"))
@@ -4982,7 +4970,7 @@ def _list_structured_assets(
         }
         for asset in page
     ]
-    applied_filters: Dict[str, Any] = {"scope": normalized["scope"], "sort": normalized["sort"]}
+    applied_filters: dict[str, Any] = {"scope": normalized["scope"], "sort": normalized["sort"]}
     if normalized["text"]:
         applied_filters["text"] = normalized["text"]
     applied_filters.update(filter_values)
@@ -5011,7 +4999,7 @@ def _list_structured_assets(
     }
 
 
-def _record_owner(record: Dict[str, Any]) -> Optional[str]:
+def _record_owner(record: dict[str, Any]) -> str | None:
     """读取资产可证明的归属键；只有工作流桥接写入的 workflow_owner 算归属。
 
     与 gw/core/asset_visibility.py 同口径：先取顶层 workflow_owner，缺失时再取
@@ -5022,7 +5010,7 @@ def _record_owner(record: Dict[str, Any]) -> Optional[str]:
     return str(owner) if owner else None
 
 
-def asset_is_unassigned(record: Dict[str, Any]) -> bool:
+def asset_is_unassigned(record: dict[str, Any]) -> bool:
     """未归属 = 没有 project_id 投影，也没有任何 project_ids 关联。"""
     if record.get("project_id"):
         return False
@@ -5033,7 +5021,7 @@ def asset_is_unassigned(record: Dict[str, Any]) -> bool:
 SOURCE_UNKNOWN_LABEL = "来源未知"
 
 
-def _annotate_inbox_asset(item: Dict[str, Any]) -> Dict[str, Any]:
+def _annotate_inbox_asset(item: dict[str, Any]) -> dict[str, Any]:
     """收件箱视图字段：无主资产标记来源未知，有主资产显式为否。
 
     asset_version 复用资产自身的 version 计数（保留原 version 字段），
@@ -5047,7 +5035,7 @@ def _annotate_inbox_asset(item: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def list_unassigned_assets(owner_key: str, limit: int = 100, offset: int = 0, *,
-                           role: str = "") -> Dict[str, Any]:
+                           role: str = "") -> dict[str, Any]:
     """未归属收件箱：返回可证明属于该主体、且未归属任何项目的资产。
 
     无 workflow_owner 的登记资产只进入本地实例管理员（role == 'admin'）的收件箱，
@@ -5060,7 +5048,7 @@ def list_unassigned_assets(owner_key: str, limit: int = 100, offset: int = 0, *,
     admin_inbox = role == "admin"
     raw = state().read()
 
-    def inbox_member(record: Dict[str, Any]) -> bool:
+    def inbox_member(record: dict[str, Any]) -> bool:
         owner = _record_owner(record)
         return owner == owner_key if owner is not None else admin_inbox
 
@@ -5083,7 +5071,7 @@ def list_unassigned_assets(owner_key: str, limit: int = 100, offset: int = 0, *,
 
 
 def move_asset_to_project(asset_id: str, project_id: str, expected_asset_version: int,
-                          owner_key: str, *, role: str = "") -> Dict[str, Any]:
+                          owner_key: str, *, role: str = "") -> dict[str, Any]:
     """未归属资产移入项目：资产所有者可执行；无主资产仅本地实例管理员（role == 'admin'）
     可执行，且在同一次 CAS 写入内把 metadata.workflow_owner 回填为管理员归属键。
     CAS 按资产自身版本（item 的 version，即收件箱 asset_version）比对，而非库级 revision：
@@ -5098,11 +5086,11 @@ def move_asset_to_project(asset_id: str, project_id: str, expected_asset_version
         raise CleanroomException(400, "INVALID_REQUEST", "缺少 project_id")
     admin_may_claim = role == "admin"
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         item = _require(raw, asset_id)
         owner = _record_owner(item)
         if owner != owner_key and not (owner is None and admin_may_claim):
-            raise CleanroomException(404, "ASSET_NOT_FOUND", "素材 %s 不存在" % asset_id)
+            raise CleanroomException(404, "ASSET_NOT_FOUND", f"素材 {asset_id} 不存在")
         if not asset_is_unassigned(item):
             raise CleanroomException(409, "ASSET_ALREADY_ASSIGNED",
                                      "素材已归属项目，未归属收件箱接口不能更改归属")
@@ -5135,7 +5123,7 @@ def move_asset_to_project(asset_id: str, project_id: str, expected_asset_version
     return state().mutate(mutate)
 
 
-def project_asset_counts() -> Dict[str, int]:
+def project_asset_counts() -> dict[str, int]:
     """统计各可见项目关联的资产总数。"""
     raw = state().read()
     from gw.core.asset_visibility import asset_visible
@@ -5161,7 +5149,7 @@ def project_asset_counts() -> Dict[str, int]:
     return dict(counts)
 
 
-def facets() -> Dict[str, Any]:
+def facets() -> dict[str, Any]:
     raw = state().read()
     from gw.core.asset_visibility import asset_visible
     removed_ids = _removed_root_ids()
@@ -5183,7 +5171,7 @@ def facets() -> Dict[str, Any]:
             "data_status": DATA_STATUS_OK, "data_gaps": []}
 
 
-def preview_asset_ids() -> List[str]:
+def preview_asset_ids() -> list[str]:
     """全库可预热素材 id：与 ``facets()`` 同一口径（可见 + 未移除 + 未归档）。
 
     QIN-525：预热范围覆盖全部素材类型，**不按顶层 ``kind`` 过滤**——索引素材的
@@ -5196,7 +5184,7 @@ def preview_asset_ids() -> List[str]:
     from gw.core.asset_visibility import asset_visible
 
     removed_ids = _removed_root_ids()
-    asset_ids: List[str] = []
+    asset_ids: list[str] = []
     for asset_id, record in sorted(raw["assets"].items()):
         if record.get("archived"):
             continue
@@ -5207,13 +5195,13 @@ def preview_asset_ids() -> List[str]:
     return asset_ids
 
 
-def _root_identity_groups(facets: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+def _root_identity_groups(facets: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """QIN-596：从 root_facets 结果构建 身份 → {primary, members} 映射。
 
     合并 facet 携带 aliases；主 ID 与任一 alias 身份请求都展开为同一组，
     使旧身份（root_xxx）与主 ID（登记来源 local_extra_*）请求同结果。
     """
-    groups: Dict[str, Dict[str, Any]] = {}
+    groups: dict[str, dict[str, Any]] = {}
     for facet in facets:
         facet_id = str(facet.get("id") or "")
         if not facet_id:
@@ -5248,7 +5236,7 @@ def _folder_path_is_system_excluded(folder_path: str, excluded_names: frozenset[
     return any(seg.casefold() in excluded_names for seg in segments)
 
 
-def folders(root_id: Optional[str]) -> Dict[str, Any]:
+def folders(root_id: str | None) -> dict[str, Any]:
     raw = readonly_registry_snapshot()
     # QIN-596：请求身份展开为身份组并把返回身份归一到主 ID；未知身份保持
     # 现状（无 404，返回空），静态目录与索引目录混布旧 alias 时树不重复不断链。
@@ -5351,8 +5339,8 @@ def folders(root_id: Optional[str]) -> Dict[str, Any]:
             "data_status": DATA_STATUS_OK, "data_gaps": []}
 
 
-def create_folder(name: str, parent_id: Optional[str], expected_version: Optional[int]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def create_folder(name: str, parent_id: str | None, expected_version: int | None) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         _cas(raw, expected_version)
         clean = (name or "").strip()
         if not clean:
@@ -5369,8 +5357,8 @@ def create_folder(name: str, parent_id: Optional[str], expected_version: Optiona
 # 关系与标签
 # ---------------------------------------------------------------------------
 
-def create_relation(from_asset_id: str, to_asset_id: str, kind: str, expected_version: Optional[int]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def create_relation(from_asset_id: str, to_asset_id: str, kind: str, expected_version: int | None) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         _require(raw, from_asset_id)
         _require(raw, to_asset_id)
         _cas(raw, expected_version)
@@ -5385,8 +5373,8 @@ def create_relation(from_asset_id: str, to_asset_id: str, kind: str, expected_ve
     return state().mutate(mutate)
 
 
-def delete_relation(asset_id: str, related_asset_id: str) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def delete_relation(asset_id: str, related_asset_id: str) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         _require(raw, asset_id)
         _require(raw, related_asset_id)
         before = len(raw["relations"])
@@ -5404,8 +5392,8 @@ def delete_relation(asset_id: str, related_asset_id: str) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def add_tags(asset_ids: List[str], names: List[str], expected_version: Optional[int]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def add_tags(asset_ids: list[str], names: list[str], expected_version: int | None) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         for asset_id in asset_ids:
             if asset_id in raw['assets']:
                 _require(raw, asset_id)
@@ -5433,8 +5421,8 @@ def add_tags(asset_ids: List[str], names: List[str], expected_version: Optional[
     return state().mutate(mutate)
 
 
-def delete_tag(asset_id: str, tag_id: str) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def delete_tag(asset_id: str, tag_id: str) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         item = _require(raw, asset_id)
         tags = item.setdefault("tags", [])
         if tag_id not in tags:
@@ -5446,11 +5434,11 @@ def delete_tag(asset_id: str, tag_id: str) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def resolve_reference(reference: str) -> Dict[str, Any]:
+def resolve_reference(reference: str) -> dict[str, Any]:
     """真实解析已存在的 asset_id 引用；未登记即 404。"""
     item = state().read()["assets"].get(reference)
     if item is None:
-        raise CleanroomException(404, "ASSET_NOT_FOUND", "引用 %s 未登记" % reference)
+        raise CleanroomException(404, "ASSET_NOT_FOUND", f"引用 {reference} 未登记")
     return {"reference": reference, "resolved": True, "asset": dict(item), "data_status": DATA_STATUS_OK}
 
 
@@ -5458,12 +5446,12 @@ def resolve_reference(reference: str) -> Dict[str, Any]:
 # 图片版本
 # ---------------------------------------------------------------------------
 
-def create_image_version(asset_id: str, source_path: str, expected_version: Optional[int],
-                         edit: Optional[Dict[str, Any]] = None,
-                         canvas_id: Optional[str] = None,
-                         root_id: Optional[str] = None) -> Dict[str, Any]:
+def create_image_version(asset_id: str, source_path: str, expected_version: int | None,
+                         edit: dict[str, Any] | None = None,
+                         canvas_id: str | None = None,
+                         root_id: str | None = None) -> dict[str, Any]:
     """创建图片版本；edit 为前端序列化的非破坏性编辑参数（原样落盘，不做推测）。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         _require(raw, asset_id)
         _cas(raw, expected_version)
         display = None
@@ -5493,10 +5481,10 @@ def create_image_version(asset_id: str, source_path: str, expected_version: Opti
     return state().mutate(mutate)
 
 
-def update_image_version(asset_id: str, version_id: str, label: Optional[str] = None,
-                         expected_version: Optional[int] = None,
-                         hidden: Optional[bool] = None) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def update_image_version(asset_id: str, version_id: str, label: str | None = None,
+                         expected_version: int | None = None,
+                         hidden: bool | None = None) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         _require(raw, asset_id)
         _cas(raw, expected_version)
         record = raw["image_versions"].get(asset_id, {}).get(version_id)
@@ -5513,8 +5501,8 @@ def update_image_version(asset_id: str, version_id: str, label: Optional[str] = 
     return state().mutate(mutate)
 
 
-def delete_image_version(asset_id: str, version_id: str) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def delete_image_version(asset_id: str, version_id: str) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         _require(raw, asset_id)
         versions = raw["image_versions"].get(asset_id, {})
         if version_id not in versions:
@@ -5525,7 +5513,7 @@ def delete_image_version(asset_id: str, version_id: str) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def list_image_versions(asset_id: str) -> Dict[str, Any]:
+def list_image_versions(asset_id: str) -> dict[str, Any]:
     raw = state().read()
     _require(raw, asset_id)
     items = [dict(v) for v in sorted(raw["image_versions"].get(asset_id, {}).values(),
@@ -5534,7 +5522,7 @@ def list_image_versions(asset_id: str) -> Dict[str, Any]:
             "data_status": DATA_STATUS_OK, "data_gaps": []}
 
 
-def get_image_version_media(asset_id: str, version_id: str) -> Dict[str, Any]:
+def get_image_version_media(asset_id: str, version_id: str) -> dict[str, Any]:
     raw = state().read()
     _require(raw, asset_id)
     record = raw["image_versions"].get(asset_id, {}).get(version_id)
@@ -5546,7 +5534,7 @@ def get_image_version_media(asset_id: str, version_id: str) -> Dict[str, Any]:
     return {"version": dict(record), "data_status": DATA_STATUS_OK}
 
 
-def get_asset_media(asset_id: str) -> Dict[str, Any]:
+def get_asset_media(asset_id: str) -> dict[str, Any]:
     """读取资产媒体描述；无可用媒体时显式 503，不伪造 URL。"""
     raw = state().read()
     _require(raw, asset_id)
@@ -5557,13 +5545,13 @@ def get_asset_media(asset_id: str) -> Dict[str, Any]:
     return {"asset_id": asset_id, "versions": readable, "data_status": DATA_STATUS_OK}
 
 
-def derived_files(asset_id: str, *, cache_root: str | None = None) -> Dict[str, Path]:
+def derived_files(asset_id: str, *, cache_root: str | None = None) -> dict[str, Path]:
     """返回已登记派生物的稳定名称到产物路径映射。
 
     分镜产物位于媒体缓存根内，缓存根由调用方注入；未注入时只列旧版固定根，
     本模块不反向依赖 gw.media（避免领域循环导入）。
     """
-    result: Dict[str, Path] = {}
+    result: dict[str, Path] = {}
     raw = state().read()
     item = raw["assets"].get(asset_id)
     metadata = item.get("metadata") if item else None
@@ -5596,7 +5584,7 @@ def derived_files(asset_id: str, *, cache_root: str | None = None) -> Dict[str, 
     return result
 
 
-def register_derived_asset(asset_id: str, name: str, raw_path: str) -> Dict[str, Any]:
+def register_derived_asset(asset_id: str, name: str, raw_path: str) -> dict[str, Any]:
     """登记已存在的产物文件；文件必须在允许根内且真实存在。"""
     clean_name = "".join(ch for ch in (name or "") if ch.isalnum() or ch in "-_. ").strip()
     if not clean_name or not raw_path:
@@ -5608,7 +5596,7 @@ def register_derived_asset(asset_id: str, name: str, raw_path: str) -> Dict[str,
         raise CleanroomException(404, "FILE_NOT_FOUND", "派生物文件不存在")
     root_id, canonical_relpath = storage.location_identity(path)
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         item = _require(raw, asset_id)
         records = item.setdefault("metadata", {}).setdefault("derived_assets", {})
         records[clean_name] = {
@@ -5639,7 +5627,7 @@ def _lut_render_display_name(source_name: str, lut_name: str, extension: str) ->
     return f"{stem(source_name)}_{stem(lut_name)}_{LUT_RENDER_VERSION}{extension}"
 
 
-def _project_scope(record: Dict[str, Any]) -> set:
+def _project_scope(record: dict[str, Any]) -> set:
     """记录上声明的项目范围（``project_id`` 与 ``project_ids`` 并集）。"""
     ids = {str(pid) for pid in (record.get("project_ids") or []) if pid}
     if record.get("project_id"):
@@ -5647,7 +5635,7 @@ def _project_scope(record: Dict[str, Any]) -> set:
     return ids
 
 
-def _inherited_scope(source: Dict[str, Any], lut_asset: Dict[str, Any]) -> Dict[str, Any]:
+def _inherited_scope(source: dict[str, Any], lut_asset: dict[str, Any]) -> dict[str, Any]:
     """派生资产的可视范围：取两个输入的交集，绝不扩大其中任一方。
 
     ``asset_visible`` 的判定顺序是「有归属只看归属，否则看项目成员，都没有就是
@@ -5665,7 +5653,7 @@ def _inherited_scope(source: Dict[str, Any], lut_asset: Dict[str, Any]) -> Dict[
             403, "LUT_SCOPE_MISMATCH", "原素材与 LUT 的归属不一致，无法生成派生版本"
         )
 
-    scope: Dict[str, Any] = {}
+    scope: dict[str, Any] = {}
     if owners:
         scope["workflow_owner"] = next(iter(owners))
 
@@ -5693,7 +5681,7 @@ def _normalized_display(value: Any) -> str:
     return str(value or "").replace("\\", "/").strip()
 
 
-def _discard_rendered_file(path: Path) -> Optional[str]:
+def _discard_rendered_file(path: Path) -> str | None:
     """删除单个半成品产物；失败返回错误描述而不抛出。
 
     补偿阶段 ``unlink`` 失败（只读、被占用、权限）不能覆盖调用方原本的错误码，
@@ -5704,14 +5692,12 @@ def _discard_rendered_file(path: Path) -> Optional[str]:
     except OSError as exc:
         _LOGGER.error("LUT 派生产物清理失败: %s (%s: %s)", path, type(exc).__name__, exc)
         return f"{type(exc).__name__}: {exc}"
-    try:
+    with contextlib.suppress(OSError):
         path.parent.rmdir()  # 只有目录空时才成功，不会误删同源的其他产物
-    except OSError:
-        pass
     return None
 
 
-def _delete_search_documents_with_retry(asset_ids: List[str], attempts: int = 2) -> Optional[str]:
+def _delete_search_documents_with_retry(asset_ids: list[str], attempts: int = 2) -> str | None:
     """撤销检索文档；允许有限重试，仍失败时返回错误描述。
 
     只在 ``compensate_lut_render_outputs`` 内使用：那里的 ID 归属已经在同一把锁内
@@ -5719,7 +5705,7 @@ def _delete_search_documents_with_retry(asset_ids: List[str], attempts: int = 2)
     当独立的重放入口——锁外拿一批裸 ID 再删，遇到被复用（同 ID 已被别的写入提交）
     的情况会把复用方的文档删掉。事后恢复请走 ``compensate_lut_render_outputs``。
     """
-    last: Optional[str] = None
+    last: str | None = None
     for _ in range(max(1, attempts)):
         try:
             delete_asset_search_documents(asset_ids, strict=True)
@@ -5730,8 +5716,8 @@ def _delete_search_documents_with_retry(asset_ids: List[str], attempts: int = 2)
 
 
 def _lut_render_recovery_payload(
-    written: List[Tuple[str, str, Path]], created_ids: List[str]
-) -> Dict[str, Any]:
+    written: list[tuple[str, str, Path]], created_ids: list[str]
+) -> dict[str, Any]:
     """把失败派生的完整补偿清单序列化成可重建的恢复参数。
 
     ``written`` 的每一项都是真实的 ``(asset_id, relative, absolute_path)`` 三元组：
@@ -5747,7 +5733,7 @@ def _lut_render_recovery_payload(
     }
 
 
-def _lut_render_recovery_call(payload: Dict[str, Any]) -> str:
+def _lut_render_recovery_call(payload: dict[str, Any]) -> str:
     """按真实清单生成可直接复制执行的重放调用（媒体三元组必须是真值）。"""
     outputs = ", ".join(
         f"({aid!r}, {relative!r}, Path({path!r}))"
@@ -5761,10 +5747,10 @@ def _lut_render_recovery_call(payload: Dict[str, Any]) -> str:
 
 def _note_compensation_failure(
     exc: BaseException,
-    failures: List[Dict[str, Any]],
+    failures: list[dict[str, Any]],
     *,
-    written: List[Tuple[str, str, Path]],
-    created_ids: List[str],
+    written: list[tuple[str, str, Path]],
+    created_ids: list[str],
 ) -> None:
     """把补偿失败挂到原异常上：原错误码保留，另附**可重建**的恢复清单与调用。
 
@@ -5788,7 +5774,7 @@ def _note_compensation_failure(
         add_note(note)
 
 
-def _record_owns_output(record: Dict[str, Any], relative: str, path: Path) -> bool:
+def _record_owns_output(record: dict[str, Any], relative: str, path: Path) -> bool:
     """已提交记录是否正引用这一个产物文件（用于区分「已提交」与「同 ID 孤儿」）。"""
     display = str(record.get("display_path") or "")
     if not display:
@@ -5806,9 +5792,9 @@ def _record_owns_output(record: Dict[str, Any], relative: str, path: Path) -> bo
 
 
 def compensate_lut_render_outputs(
-    written: Optional[List[Tuple[str, str, Path]]] = None,
-    created_ids: Optional[List[str]] = None,
-) -> List[Dict[str, Any]]:
+    written: list[tuple[str, str, Path]] | None = None,
+    created_ids: list[str] | None = None,
+) -> list[dict[str, Any]]:
     """LUT 派生补偿的**唯一入口**：事务失败回滚与事后重放都走这里。
 
     事后恢复**不要**改成 ``delete_asset_search_documents(asset_ids)`` 直接按键删：
@@ -5839,7 +5825,7 @@ def compensate_lut_render_outputs(
     ``LUT_SCOPE_MISMATCH``、或登记前被打断），所以不能拿它当「已提交集合」的
     唯一来源，必须直接查注册表当前记录。
     """
-    failures: List[Dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
     outputs = list(written or [])
     ids = list(created_ids or [])
     with storage.namespace_lock(state().namespace):
@@ -5888,9 +5874,9 @@ def create_lut_render(
     asset_id: str,
     lut_asset_id: str,
     strength: float,
-    expected_version: Optional[int] = None,
-    render: Optional[Any] = None,
-) -> Dict[str, Any]:
+    expected_version: int | None = None,
+    render: Any | None = None,
+) -> dict[str, Any]:
     """把已登记 LUT 套到图片/视频素材上，产物作为新资产入库（原素材不变）。
 
     来源链写在记录顶层 ``derived_from``：``ProducedAssetProvenance`` 只接受
@@ -5923,10 +5909,10 @@ def create_lut_render(
     # 事务内已落盘的产物与已写过的派生 ID；任何后续失败都在锁内判定后统一清理。
     # 产物在**调用渲染器之前**就登记（路径确定即可），否则「渲染器已写出文件、
     # 但没返回」的退出（KeyboardInterrupt、进程被杀、渲染器自身清理失败）会绕过补偿。
-    written: List[Tuple[str, str, Path]] = []
-    created_ids: List[str] = []
+    written: list[tuple[str, str, Path]] = []
+    created_ids: list[str] = []
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         _cas(raw, expected_version)
         source = _require(raw, asset_id)
         lut_asset = _require(raw, lut_key)
@@ -6050,12 +6036,12 @@ def create_lut_render(
         raise
 
 
-def record_jxl_lossless_transcodes(items: List[Dict[str, Any]]) -> Dict[str, Any]:
+def record_jxl_lossless_transcodes(items: list[dict[str, Any]]) -> dict[str, Any]:
     """CAS 记账已通过 SHA256 往返校验的 JPEG XL 派生物。"""
     if not isinstance(items, list):
         raise CleanroomException(400, "INVALID_REQUEST", "转码记录必须是数组")
 
-    def mutate(raw: Dict[str, Any]) -> Dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
         results = []
         changed = False
         for entry in items:
@@ -6127,7 +6113,7 @@ def record_jxl_lossless_transcodes(items: List[Dict[str, Any]]) -> Dict[str, Any
     return state().mutate(mutate)
 
 
-def open_local(asset_id: str) -> Dict[str, Any]:
+def open_local(asset_id: str) -> dict[str, Any]:
     """只做路径准入校验，不启动任何外部程序。"""
     item = _require(state().read(), asset_id)
     display = item.get("display_path")
@@ -6143,8 +6129,8 @@ def open_local(asset_id: str) -> Dict[str, Any]:
 # 预设 / 目录模板 / 项目实体与门 / 项目回收
 # ---------------------------------------------------------------------------
 
-def create_preset(name: str, payload: Dict[str, Any], expected_version: Optional[int]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def create_preset(name: str, payload: dict[str, Any], expected_version: int | None) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         _cas(raw, expected_version)
         clean = (name or "").strip()
         if not clean:
@@ -6158,15 +6144,15 @@ def create_preset(name: str, payload: Dict[str, Any], expected_version: Optional
     return state().mutate(mutate)
 
 
-def list_presets() -> Dict[str, Any]:
+def list_presets() -> dict[str, Any]:
     raw = state().read()
     items = [dict(v) for v in sorted(raw["presets"].values(), key=lambda x: x["preset_id"])]
     return {"presets": items, "revision": raw["revision"],
             "data_status": DATA_STATUS_OK if items else "empty", "data_gaps": []}
 
 
-def delete_preset(preset_id: str) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def delete_preset(preset_id: str) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         if preset_id not in raw["presets"]:
             raise CleanroomException(404, "PRESET_NOT_FOUND", "预设不存在")
         del raw["presets"][preset_id]
@@ -6175,7 +6161,7 @@ def delete_preset(preset_id: str) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def _template_fields(payload: Dict[str, Any], prior: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _template_fields(payload: dict[str, Any], prior: dict[str, Any] | None = None) -> dict[str, Any]:
     """统一模板创建/编辑字段，拒绝静默丢字段和无效目录。"""
     allowed = {"name", "project_type", "directory_tree", "folders", "slot_mapping", "expected_version"}
     if set(payload) - allowed:
@@ -6208,7 +6194,7 @@ def _template_fields(payload: Dict[str, Any], prior: Optional[Dict[str, Any]] = 
     return result
 
 
-def _template_cas(record: Dict[str, Any], expected: Any) -> None:
+def _template_cas(record: dict[str, Any], expected: Any) -> None:
     current = int(record.get("version", 1))
     if type(expected) is not int or expected < 1:
         raise CleanroomException(400, "INVALID_REQUEST", "目录模板编辑必须提供正整数 expected_version")
@@ -6218,9 +6204,9 @@ def _template_cas(record: Dict[str, Any], expected: Any) -> None:
                                  expose_extra_fields={"expected_version", "current_version"})
 
 
-def create_directory_template(payload: Dict[str, Any]) -> Dict[str, Any]:
+def create_directory_template(payload: dict[str, Any]) -> dict[str, Any]:
     fields = _template_fields(payload)
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         _cas(raw, payload.get("expected_version"))
         template_id = _seq(raw, "dtpl_", raw["directory_templates"].keys())
         record = {**fields, "template_id": template_id, "is_default": False, "version": 1,
@@ -6230,7 +6216,7 @@ def create_directory_template(payload: Dict[str, Any]) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def list_directory_templates(project_type: Optional[str]) -> Dict[str, Any]:
+def list_directory_templates(project_type: str | None) -> dict[str, Any]:
     raw = state().read()
     items = [{**v, "version": int(v.get("version", 1))} for v in raw["directory_templates"].values()]
     if project_type:
@@ -6240,8 +6226,8 @@ def list_directory_templates(project_type: Optional[str]) -> Dict[str, Any]:
             "data_status": DATA_STATUS_OK if items else "empty", "data_gaps": []}
 
 
-def update_directory_template(template_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def update_directory_template(template_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         record = raw["directory_templates"].get(template_id)
         if record is None:
             raise CleanroomException(404, "TEMPLATE_NOT_FOUND", "目录模板不存在")
@@ -6253,10 +6239,10 @@ def update_directory_template(template_id: str, payload: Dict[str, Any]) -> Dict
     return state().mutate(mutate)
 
 
-def archive_directory_template(template_id: str, archived: bool, expected_version: Any) -> Dict[str, Any]:
+def archive_directory_template(template_id: str, archived: bool, expected_version: Any) -> dict[str, Any]:
     if type(archived) is not bool:
         raise CleanroomException(400, "INVALID_REQUEST", "archived 必须是布尔值")
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         record = raw["directory_templates"].get(template_id)
         if record is None:
             raise CleanroomException(404, "TEMPLATE_NOT_FOUND", "目录模板不存在")
@@ -6266,9 +6252,9 @@ def archive_directory_template(template_id: str, archived: bool, expected_versio
     return state().mutate(mutate)
 
 
-def set_default_directory_template(template_id: str, expected_version: Any) -> Dict[str, Any]:
+def set_default_directory_template(template_id: str, expected_version: Any) -> dict[str, Any]:
     """集合内默认唯一；所有被实际修改的记录均递增自身版本。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         record = raw["directory_templates"].get(template_id)
         if record is None:
             raise CleanroomException(404, "TEMPLATE_NOT_FOUND", "目录模板不存在")
@@ -6281,8 +6267,8 @@ def set_default_directory_template(template_id: str, expected_version: Any) -> D
     return state().mutate(mutate)
 
 
-def create_project_entity(project_id: str, name: str, entity_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def create_project_entity(project_id: str, name: str, entity_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         _cas(raw, payload.get("expected_version"))
         clean = (name or "").strip()
         if not clean:
@@ -6298,8 +6284,8 @@ def create_project_entity(project_id: str, name: str, entity_type: str, payload:
     return state().mutate(mutate)
 
 
-def update_project_entity(entity_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def update_project_entity(entity_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         record = raw["project_entities"].get(entity_id)
         if record is None:
             raise CleanroomException(404, "ENTITY_NOT_FOUND", "项目实体不存在")
@@ -6315,7 +6301,7 @@ def update_project_entity(entity_id: str, payload: Dict[str, Any]) -> Dict[str, 
     return state().mutate(mutate)
 
 
-def create_project_gate(project_id: str, name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+def create_project_gate(project_id: str, name: str, payload: dict[str, Any]) -> dict[str, Any]:
     """拒绝绕过项目创建事务单独造门；初始门只能随HTTP项目创建原子发布。"""
     raise CleanroomException(409, "PROJECT_GATES_REQUIRE_PROJECT_CREATE", "阶段门必须随项目创建请求提交")
 
@@ -6323,9 +6309,9 @@ def create_project_gate(project_id: str, name: str, payload: Dict[str, Any]) -> 
 def get_project_gate(
     gate_id: str,
     *,
-    owner_key: Optional[str],
+    owner_key: str | None,
     role: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """委派到项目真源，避免注册表快照暴露未授权门。"""
     from gw.projects_hub.service import default_projects_service
     gate = default_projects_service.get_project_gate(gate_id, owner_key=owner_key, role=role)
@@ -6334,11 +6320,11 @@ def get_project_gate(
 
 def update_project_gate(
     gate_id: str,
-    payload: Dict[str, Any],
+    payload: dict[str, Any],
     *,
-    owner_key: Optional[str] = None,
+    owner_key: str | None = None,
     role: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """委派到项目真源，由项目域锁统一执行权限、生命周期与门CAS。"""
     from gw.projects_hub.service import default_projects_service
     gate = default_projects_service.update_project_gate(
@@ -6349,9 +6335,9 @@ def update_project_gate(
     )
     return {"gate": gate, "data_status": DATA_STATUS_OK, "data_gaps": []}
 
-def link_project_assets(project_id: str, asset_ids: List[str], payload: Dict[str, Any]) -> Dict[str, Any]:
+def link_project_assets(project_id: str, asset_ids: list[str], payload: dict[str, Any]) -> dict[str, Any]:
     """把已登记资产关联到项目；未登记的 asset_id 一律 404，不静默跳过。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         _cas(raw, payload.get("expected_version"))
         link_entity_id = str(payload.get("entity_id") or "").strip()
         link_entity = None
@@ -6385,7 +6371,7 @@ def link_project_assets(project_id: str, asset_ids: List[str], payload: Dict[str
     return state().mutate(mutate)
 
 
-def restore_project_recycle(project_id: str, expected_version: Any) -> Dict[str, Any]:
+def restore_project_recycle(project_id: str, expected_version: Any) -> dict[str, Any]:
     """复用项目中心状态机与CAS，不把操作日志冒充状态恢复。"""
     if type(expected_version) is not int or expected_version < 1:
         raise CleanroomException(400, "INVALID_REQUEST", "必须提供正整数expected_version")
@@ -6398,7 +6384,7 @@ def restore_project_recycle(project_id: str, expected_version: Any) -> Dict[str,
 # 治理
 # ---------------------------------------------------------------------------
 
-def governance_overview() -> Dict[str, Any]:
+def governance_overview() -> dict[str, Any]:
     from gw.core.asset_visibility import asset_visible
     raw = state().read()
     return {
@@ -6413,7 +6399,7 @@ def governance_overview() -> Dict[str, Any]:
     }
 
 
-def cascade_preview(asset_id: str) -> Dict[str, Any]:
+def cascade_preview(asset_id: str) -> dict[str, Any]:
     """真实计算级联影响：引用该资产的项目计数。"""
     item = _require(state().read(), asset_id)
     projects = item.get("project_ids", [])
@@ -6421,13 +6407,13 @@ def cascade_preview(asset_id: str) -> Dict[str, Any]:
             "counts": {"projects": len(projects), "canvases": 0}, "data_status": DATA_STATUS_OK}
 
 
-def restore_asset_trash(entry_id: str, context=None, expected_version: Optional[int] = None) -> Dict[str, Any]:
+def restore_asset_trash(entry_id: str, context=None, expected_version: int | None = None) -> dict[str, Any]:
     return restore_from_recycle(entry_id, context, expected_version)
 
 
-def restore_canvas(canvas_id: str) -> Dict[str, Any]:
+def restore_canvas(canvas_id: str) -> dict[str, Any]:
     """画布域恢复：属画布闭环，本块记录真实操作条目，不伪造画布状态。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         raw["operations"].append({"operation": "canvas_restore", "canvas_id": canvas_id,
                                   "at": storage.now_iso(), "result": "recorded"})
         revision = _bump(raw)
@@ -6435,7 +6421,7 @@ def restore_canvas(canvas_id: str) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def purge_expired_canvases(retention_days: int) -> Dict[str, Any]:
+def purge_expired_canvases(retention_days: int) -> dict[str, Any]:
     """真实统计本块已记录的画布操作条目（本块不持有画布数据，故只报告候选）。"""
     raw = state().read()
     candidates = [op for op in raw["operations"] if op.get("operation") == "canvas_restore"]
@@ -6443,9 +6429,9 @@ def purge_expired_canvases(retention_days: int) -> Dict[str, Any]:
             "purged": 0, "data_status": DATA_STATUS_OK}
 
 
-def reconcile_audit_outbox() -> Dict[str, Any]:
+def reconcile_audit_outbox() -> dict[str, Any]:
     """投递到本地持久收据sink；实际读回ACK后才标记replayed。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         replayed, failed = [], []
         # 持久轮转游标避免前100个坏事件饿死后续事件；每批最多100条。
         # 游标与源状态同事务提交，ACK后提交失败可安全重试原批次。
@@ -6481,8 +6467,8 @@ def reconcile_audit_outbox() -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def record_operation(name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def record_operation(name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         record = {"operation": name, "payload": payload or {}, "at": storage.now_iso()}
         raw["operations"].append(record)
         revision = _bump(raw)
@@ -6526,7 +6512,7 @@ def _index_scan_file_name_is_excluded(name: str) -> bool:
     return str(name or "").startswith(".")
 
 
-def _asset_has_index_excluded_path_component(asset: Dict[str, Any]) -> bool:
+def _asset_has_index_excluded_path_component(asset: dict[str, Any]) -> bool:
     """按索引扫描器规则隐藏旧登记中的排除目录和点文件。"""
     for field in ("canonical_relpath", "display_path"):
         raw_path = str(asset.get(field) or "").replace("\\", "/")
@@ -6569,9 +6555,11 @@ def _index_scan_read_state(
 ) -> dict[str, Any]:
     """在命名空间锁内读取快照，避免 JsonState 每次重新解析运行路径。"""
     try:
-        with storage.namespace_lock(namespace):
-            with (data_root / f"{namespace}.json").open(encoding="utf-8") as handle:
-                value = json.load(handle)
+        with (
+            storage.namespace_lock(namespace),
+            (data_root / f"{namespace}.json").open(encoding="utf-8") as handle,
+        ):
+            value = json.load(handle)
     except (OSError, json.JSONDecodeError):
         return default
     return value if isinstance(value, dict) else default
@@ -6674,10 +6662,10 @@ def _index_scan_scope_is_excluded(
 
 
 def _purging_root_ids_and_keys(
-    raw: Optional[Dict[str, Any]] = None,
+    raw: dict[str, Any] | None = None,
     *,
-    data_root: Optional[Path] = None,
-) -> Tuple[set[str], set[str]]:
+    data_root: Path | None = None,
+) -> tuple[set[str], set[str]]:
     """收集当前所有处于清除墓碑 `purging_roots` 中的根 ID 与目录路径键。"""
     if raw is not None:
         snapshot = raw
@@ -6735,13 +6723,13 @@ def _path_within_any_key(path: Path, parent_keys: set[str]) -> bool:
     return False
 
 
-def _scan_allowed_roots() -> Tuple[List[Dict[str, Any]], List[str]]:
+def _scan_allowed_roots() -> tuple[list[dict[str, Any]], list[str]]:
     roots = storage.allowed_roots()
     if not roots:
         return [], ["allowed_roots_not_configured"]
     purging_ids, purging_keys = _purging_root_ids_and_keys()
     if purging_ids or purging_keys:
-        active_roots: List[Path] = []
+        active_roots: list[Path] = []
         for root in roots:
             if _path_within_any_key(root, purging_keys):
                 continue
@@ -6752,7 +6740,7 @@ def _scan_allowed_roots() -> Tuple[List[Dict[str, Any]], List[str]]:
         active_roots = roots
     if not active_roots:
         return [], ["allowed_roots_not_configured"]
-    found: List[Dict[str, Any]] = []
+    found: list[dict[str, Any]] = []
     configured_exclusion_roots, custom_cache_base = (
         _index_scan_exclusion_configuration()
     )
@@ -6820,7 +6808,7 @@ def _scan_allowed_roots() -> Tuple[List[Dict[str, Any]], List[str]]:
     return found, []
 
 
-def reindex(expected_version: Optional[int]) -> Dict[str, Any]:
+def reindex(expected_version: int | None) -> dict[str, Any]:
     """真实遍历允许根目录并登记新发现的资产；未配置根目录返回 503。"""
     files, gaps = _scan_allowed_roots()
     if gaps:
@@ -6832,7 +6820,7 @@ def reindex(expected_version: Optional[int]) -> Dict[str, Any]:
     }
     scanned_root_ids = set(root_path_to_id.values())
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         _cas(raw, expected_version)
         # QIN-598：事务锁内二次校验允许根与清除墓碑，防止同步扫描期间发生
         # remove/purge 后迟到写回把已清除或已移出根的记录复活。
@@ -6862,7 +6850,7 @@ def reindex(expected_version: Optional[int]) -> Dict[str, Any]:
             if a.get("display_path")
         }
         added = []
-        search_documents: Dict[str, Dict[str, Any]] = {}
+        search_documents: dict[str, dict[str, Any]] = {}
         next_asset_number = _asset_sequence_start(raw)
         for item in valid_files:
             existing = known.get(item["display_path"])
@@ -6886,7 +6874,7 @@ def reindex(expected_version: Optional[int]) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def index_sync() -> Dict[str, Any]:
+def index_sync() -> dict[str, Any]:
     """真实统计索引与磁盘差集，不删除任何文件。"""
     files, gaps = _scan_allowed_roots()
     if gaps:
@@ -6907,7 +6895,7 @@ def _load_reusable_shot_embeddings(
     expected_model_id: str | None = None,
     expected_model_version: str | None = None,
     expected_dimensions: int | None = None,
-) -> tuple[Any, Dict[Tuple[str, int, str], List[Dict[str, Any]]]]:
+) -> tuple[Any, dict[tuple[str, int, str], list[dict[str, Any]]]]:
     """从现有 SQLite 索引只读提取与当前模型兼容的镜头帧向量（rebuild 前安全复刻）。"""
     if not db_path.is_file():
         return None, {}
@@ -6939,7 +6927,7 @@ def _load_reusable_shot_embeddings(
     except Exception:
         return None, {}
 
-    grouped: Dict[Tuple[str, int, str], List[Dict[str, Any]]] = {}
+    grouped: dict[tuple[str, int, str], list[dict[str, Any]]] = {}
     expected_bytes = dims * 4
     fmt = f"<{dims}f"
     for row in rows:
@@ -6965,7 +6953,7 @@ def _load_reusable_image_embeddings(
     expected_model_id: str | None = None,
     expected_model_version: str | None = None,
     expected_dimensions: int | None = None,
-) -> tuple[Any, Dict[str, Dict[str, Any]]]:
+) -> tuple[Any, dict[str, dict[str, Any]]]:
     """从现有 SQLite 索引只读提取与当前模型兼容的静态图片视觉向量（rebuild 前安全复刻）。"""
     if not db_path.is_file():
         return None, {}
@@ -6998,7 +6986,7 @@ def _load_reusable_image_embeddings(
 
 def rebuild_search_index(
     *, frame_decoder: Any = None, sync_vectors: bool = True
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """从 JSON 注册表真源完整重建本地检索索引（MVP1-AC10 重建钩子）。
 
     只读注册表，不改写、不删除任何资产或源文件；索引固定落在三态 data 根
@@ -7010,13 +6998,13 @@ def rebuild_search_index(
     tags_map = raw.get("tags") if isinstance(raw.get("tags"), dict) else None
     assets = [a for a in raw["assets"].values() if isinstance(a, dict) and _visible(a)]
     documents = []
-    docs_by_id: Dict[str, Dict[str, str]] = {}
+    docs_by_id: dict[str, dict[str, str]] = {}
     for asset in assets:
         document = _asset_search_document(asset, tags_map)
         if document is not None:
             documents.append(document)
             docs_by_id[document["asset_id"]] = document
-    shot_rows: List[Dict[str, Any]] = []
+    shot_rows: list[dict[str, Any]] = []
     skipped_segments = 0
     for asset in assets:
         rows, skipped = _asset_shot_rows(asset)
@@ -7056,7 +7044,7 @@ def rebuild_search_index(
         expected_dimensions=expected_dimensions,
     )
     effective_old_meta = old_meta or old_img_meta
-    engine_kwargs: Dict[str, Any] = {}
+    engine_kwargs: dict[str, Any] = {}
     if (
         effective_old_meta is not None
         and (reused_embeddings or reused_image_embeddings)
@@ -7150,10 +7138,8 @@ def rebuild_search_index(
                         closer()
         os.replace(part_path, db_path)
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             part_path.unlink()
-        except OSError:
-            pass
         raise
     return {
         "documents": len(documents),
@@ -7164,7 +7150,7 @@ def rebuild_search_index(
     }
 
 
-def search_index_status() -> Dict[str, Any]:
+def search_index_status() -> dict[str, Any]:
     """只读检索索引状态：文件位置、文档/镜头行数与索引元数据。"""
     from gw.core.sqlite_vec_engine import SQLiteVecEngine
 
@@ -7193,14 +7179,14 @@ def search_index_status() -> Dict[str, Any]:
 # 配置：团队偏好 / 功能开关 / 索引自动化
 # ---------------------------------------------------------------------------
 
-def team_preferences() -> Dict[str, Any]:
+def team_preferences() -> dict[str, Any]:
     raw = state().read()
     return {"preferences": dict(raw["team_preferences"]), "revision": raw["revision"],
             "data_status": DATA_STATUS_OK, "data_gaps": []}
 
 
-def update_team_preferences(payload: Dict[str, Any]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def update_team_preferences(payload: dict[str, Any]) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         prefs = raw["team_preferences"]
         _cas(raw, payload.get("expected_version"))
         for key in ("team_id", "default_library_id", "default_folder_id", "view", "sort"):
@@ -7212,10 +7198,10 @@ def update_team_preferences(payload: Dict[str, Any]) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def update_feature(feature_id: str, enabled: bool) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def update_feature(feature_id: str, enabled: bool) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         if feature_id not in raw["features"]:
-            raise CleanroomException(404, "FEATURE_NOT_FOUND", "能力 %s 不存在" % feature_id)
+            raise CleanroomException(404, "FEATURE_NOT_FOUND", f"能力 {feature_id} 不存在")
         raw["features"][feature_id] = bool(enabled)
         revision = _bump(raw)
         return {"feature_id": feature_id, "enabled": bool(enabled),
@@ -7223,9 +7209,9 @@ def update_feature(feature_id: str, enabled: bool) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def update_index_automation(enabled: Optional[bool], interval_minutes: Optional[int],
-                            expected_version: Optional[int]) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def update_index_automation(enabled: bool | None, interval_minutes: int | None,
+                            expected_version: int | None) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         cfg = raw["index_automation"]
         _cas(raw, expected_version)
         if enabled is not None:
@@ -7240,7 +7226,7 @@ def update_index_automation(enabled: Optional[bool], interval_minutes: Optional[
     return state().mutate(mutate)
 
 
-def features_snapshot() -> Dict[str, Any]:
+def features_snapshot() -> dict[str, Any]:
     raw = readonly_registry_snapshot()
     return {"features": dict(raw["features"]), "index_automation": dict(raw["index_automation"]),
             "revision": raw["revision"], "data_status": DATA_STATUS_OK, "data_gaps": []}
@@ -7260,6 +7246,7 @@ SSRF_DENY_PREFIXES = (
 def _guard_url(url: str) -> str:
     """按解析后的主机与解析地址检查，禁止用字符串前缀冒充回环地址。"""
     from urllib.parse import urlsplit
+
     from gw.settings.probes import guard_provider_url
     try:
         parsed = urlsplit(str(url or "").strip())
@@ -7271,19 +7258,19 @@ def _guard_url(url: str) -> str:
     return guard_provider_url(url)
 
 
-def create_remote_asset(url: str, name: str, expected_version: Optional[int]) -> Dict[str, Any]:
+def create_remote_asset(url: str, name: str, expected_version: int | None) -> dict[str, Any]:
     """真实 HTTP HEAD 探测远程素材；失败如实记录 degraded，不编造元数据。"""
     import httpx
 
     target = _guard_url(url)
     content_type = None
     size_bytes = None
-    gaps: List[str] = []
+    gaps: list[str] = []
     try:
         with httpx.Client(timeout=8.0, follow_redirects=False, trust_env=False) as client:
             response = client.head(target)
         if response.status_code >= 300:
-            gaps.append("remote_head_status_%d" % response.status_code)
+            gaps.append(f"remote_head_status_{response.status_code}")
         else:
             content_type = response.headers.get("content-type")
             length = response.headers.get("content-length")
@@ -7291,7 +7278,7 @@ def create_remote_asset(url: str, name: str, expected_version: Optional[int]) ->
     except Exception:
         gaps.append("remote_probe_failed")
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         _cas(raw, expected_version)
         asset_id = _seq(raw, "rma_", raw["remote_assets"].keys())
         record = {"asset_id": asset_id, "name": (name or Path(target).name or "远程素材").strip(),
@@ -7305,15 +7292,15 @@ def create_remote_asset(url: str, name: str, expected_version: Optional[int]) ->
     return state().mutate(mutate)
 
 
-def list_remote_assets() -> Dict[str, Any]:
+def list_remote_assets() -> dict[str, Any]:
     raw = state().read()
     items = [dict(v) for v in sorted(raw["remote_assets"].values(), key=lambda x: x["asset_id"])]
     return {"remote_assets": items, "revision": raw["revision"],
             "data_status": DATA_STATUS_OK if items else "empty", "data_gaps": []}
 
 
-def delete_remote_asset(asset_id: str) -> Dict[str, Any]:
-    def mutate(raw: Dict[str, Any]) -> Any:
+def delete_remote_asset(asset_id: str) -> dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> Any:
         if asset_id not in raw["remote_assets"]:
             raise CleanroomException(404, "REMOTE_ASSET_NOT_FOUND", "远程素材不存在")
         del raw["remote_assets"][asset_id]
@@ -7329,11 +7316,11 @@ def delete_remote_asset(asset_id: str) -> Dict[str, Any]:
 WORKSPACE_JOB_STATES = {"cancel": "cancelled", "retry": "queued", "pause": "paused", "resume": "running"}
 
 
-def operate_workspace_job(job_id: str, action: str) -> Dict[str, Any]:
+def operate_workspace_job(job_id: str, action: str) -> dict[str, Any]:
     """真实切换工作区任务状态；未登记的 job_id 一律 404，不伪造任务。"""
     if action not in WORKSPACE_JOB_STATES:
-        raise CleanroomException(400, "INVALID_ACTION", "不支持的操作：%s" % action)
-    def mutate(raw: Dict[str, Any]) -> Any:
+        raise CleanroomException(400, "INVALID_ACTION", f"不支持的操作：{action}")
+    def mutate(raw: dict[str, Any]) -> Any:
         job = raw.setdefault("workspace_jobs", {}).get(job_id)
         if job is None:
             raise CleanroomException(404, "WORKSPACE_JOB_NOT_FOUND", "工作区任务不存在")
@@ -7349,18 +7336,18 @@ def operate_workspace_job(job_id: str, action: str) -> Dict[str, Any]:
 # 导出 PDF（纯标准库，合法字节流）
 # ---------------------------------------------------------------------------
 
-def export_pdf_bundle(asset_ids: List[str]) -> Tuple[bytes, int]:
+def export_pdf_bundle(asset_ids: list[str]) -> tuple[bytes, int]:
     """使用单一快照导出，重复ID去重；未知资产使整请求404，不伪报导出数。"""
     from gw.core.text_pdf import build_text_pdf
     raw = state().read()
     selected = list(dict.fromkeys(asset_ids))
     records = [_require(raw, asset_id) for asset_id in selected]
-    lines = ["%s | %s | %s" % (item["asset_id"], item["name"], item.get("kind", "-")) for item in records]
+    lines = ["{} | {} | {}".format(item["asset_id"], item["name"], item.get("kind", "-")) for item in records]
     text = "\n".join(lines) if lines else "（没有可导出的资产）"
     return build_text_pdf(text), len(records)
 
 
-def export_pdf(asset_ids: List[str]) -> bytes:
+def export_pdf(asset_ids: list[str]) -> bytes:
     return export_pdf_bundle(asset_ids)[0]
 
 # ---------------------------------------------------------------------------
@@ -7371,9 +7358,9 @@ STORAGE_DOMAIN_PROJECT_OWNED = "project_owned"
 STORAGE_DOMAIN_SHARED_POOL = "shared_pool"
 
 
-def _collect_asset_project_ids(records: Iterable[Dict[str, Any]]) -> List[str]:
+def _collect_asset_project_ids(records: Iterable[dict[str, Any]]) -> list[str]:
     """收集资产记录关联的所有去重 project_id（QIN-761 清单同步用）。"""
-    pids: List[str] = []
+    pids: list[str] = []
     seen: set[str] = set()
     for record in records:
         if not isinstance(record, dict):
@@ -7390,7 +7377,7 @@ def _collect_asset_project_ids(records: Iterable[Dict[str, Any]]) -> List[str]:
     return pids
 
 
-def _lookup_project_manifest_meta(project_id: str) -> Dict[str, Any]:
+def _lookup_project_manifest_meta(project_id: str) -> dict[str, Any]:
     """从持久化 projects.json 读取项目元数据（名称/工作区绑定），不引入循环依赖。"""
     pid = str(project_id or "").strip()
     if not pid:
@@ -7413,7 +7400,7 @@ def _lookup_project_manifest_meta(project_id: str) -> Dict[str, Any]:
     return {}
 
 
-def _safe_shared_manifest_relpath(raw_rel: Any) -> Optional[str]:
+def _safe_shared_manifest_relpath(raw_rel: Any) -> str | None:
     """清洗公共资产只读引用的相对路径；若含绝对路径或越界段则置空，防止泄露宿主机路径。"""
     text = str(raw_rel or "").strip().replace("\\", "/")
     if not text:
@@ -7427,11 +7414,11 @@ def _safe_shared_manifest_relpath(raw_rel: Any) -> Optional[str]:
 def sync_project_manifest(
     project_id: str,
     *,
-    project_name: Optional[str] = None,
-    workspace_dir: Optional[str] = None,
-    workspace_mode: Optional[str] = None,
+    project_name: str | None = None,
+    workspace_dir: str | None = None,
+    workspace_mode: str | None = None,
     strict_missing_workspace: bool = False,
-) -> Optional[Path]:
+) -> Path | None:
     """在同项目命名空间锁内同步重建并原子落盘 `project.manifest.json`（QIN-761）。"""
     pid = str(project_id or "").strip()
     if not pid:
@@ -7472,8 +7459,8 @@ def sync_project_manifest(
             return None
 
         raw = readonly_registry_snapshot()
-        owned_assets: List[Dict[str, Any]] = []
-        shared_references: List[Dict[str, Any]] = []
+        owned_assets: list[dict[str, Any]] = []
+        shared_references: list[dict[str, Any]] = []
         for aid, asset in (raw.get("assets") or {}).items():
             if not isinstance(asset, dict):
                 continue
@@ -7541,7 +7528,7 @@ def sync_project_manifest(
 
         owned_assets.sort(key=lambda item: (item["relative_path"], item["asset_id"]))
         shared_references.sort(key=lambda item: item["asset_id"])
-        manifest_payload: Dict[str, Any] = {
+        manifest_payload: dict[str, Any] = {
             "schema_version": storage.PROJECT_MANIFEST_SCHEMA_VERSION,
             "project_id": pid,
             "name": resolved_name,
@@ -7566,7 +7553,7 @@ def _sync_project_manifests_best_effort(project_ids: Iterable[str]) -> None:
         sync_project_manifest(clean, strict_missing_workspace=False)
 
 
-def collect_project_shared_reference_files(project_id: str) -> List[Dict[str, Any]]:
+def collect_project_shared_reference_files(project_id: str) -> list[dict[str, Any]]:
     """枚举项目显式引用的全局公共库素材，以严格只读方式核验源文件与 SHA-256（QIN-762）。
 
     PM 裁决：任一引用源文件缺失或不可读时 fail-closed 抛 404 EXTERNAL_REFERENCE_MISSING，
@@ -7578,7 +7565,7 @@ def collect_project_shared_reference_files(project_id: str) -> List[Dict[str, An
     if not pid:
         raise CleanroomException(400, "INVALID_REQUEST", "project_id 不能为空")
     raw = readonly_registry_snapshot()
-    collected: List[Dict[str, Any]] = []
+    collected: list[dict[str, Any]] = []
     used_arc_names: set[str] = set()
 
     for aid, asset in sorted((raw.get("assets") or {}).items()):
@@ -7662,9 +7649,9 @@ def import_project_manifest_assets(
     project_id: str,
     project_name: str,
     workspace_dir: Path,
-    manifest: Dict[str, Any],
-    original_project_id: Optional[str] = None,
-) -> Dict[str, Any]:
+    manifest: dict[str, Any],
+    original_project_id: str | None = None,
+) -> dict[str, Any]:
     """将已拷入受管工作区的项目清单专有资产与收集副本重新登记到资产注册表（QIN-762）。
 
     PM 补强：
@@ -7680,7 +7667,7 @@ def import_project_manifest_assets(
     if not pid:
         raise CleanroomException(400, "INVALID_REQUEST", "project_id 不能为空")
 
-    entries_to_register: List[Dict[str, Any]] = []
+    entries_to_register: list[dict[str, Any]] = []
     registered_rels: set[str] = set()
     for raw_entry in manifest.get("owned_assets") or []:
         rel = storage.normalize_project_workspace_relpath(str(raw_entry.get("relative_path") or ""))
@@ -7745,12 +7732,12 @@ def import_project_manifest_assets(
                     }
                 )
 
-    id_remapped: Dict[str, str] = {}
-    created_ids: List[str] = []
+    id_remapped: dict[str, str] = {}
+    created_ids: list[str] = []
 
-    def mutate(raw: Dict[str, Any]) -> Dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
         assets_map = raw["assets"]
-        new_docs: List[Dict[str, Any]] = []
+        new_docs: list[dict[str, Any]] = []
         for entry in entries_to_register:
             rel = entry["workspace_relpath"]
             parts = rel.split("/")
@@ -7784,7 +7771,7 @@ def import_project_manifest_assets(
                 if preferred and preferred != asset_id:
                     id_remapped[preferred] = asset_id
 
-            meta: Dict[str, Any] = {
+            meta: dict[str, Any] = {
                 "storage_domain": STORAGE_DOMAIN_PROJECT_OWNED,
                 "project_bucket": bucket,
                 "path_root_type": storage.PATH_ROOT_TYPE_PROJECT_WORKSPACE,
@@ -7834,7 +7821,7 @@ def import_project_manifest_assets(
     except Exception:
         created_asset_ids = list(result.get("asset_ids") or [])
         if created_asset_ids:
-            def _rollback_imported_assets(raw: Dict[str, Any]) -> None:
+            def _rollback_imported_assets(raw: dict[str, Any]) -> None:
                 assets_map = raw.get("assets") or {}
                 seqs = raw.get("sequences") or {}
                 removed = False
@@ -7859,12 +7846,12 @@ def register_project_media_asset(
     display_path: str,
     name: str,
     kind: str,
-    size_bytes: Optional[int] = None,
-    sha256: Optional[str] = None,
-    duration: Optional[float] = None,
-    episode_code: Optional[str] = None,
-    metadata: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    size_bytes: int | None = None,
+    sha256: str | None = None,
+    duration: float | None = None,
+    episode_code: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """在项目分桶产物真实落盘之后登记资产，强制校验文件存在且归属当前项目。
 
     失败关闭：文件尚未落盘或路径越出当前项目目录时拒绝写入资产注册表，不留悬空记录。
@@ -7922,9 +7909,9 @@ def register_project_media_asset(
     if safe_ep:
         meta["episode_code"] = safe_ep
 
-    def mutate(raw: Dict[str, Any]) -> Dict[str, Any]:
+    def mutate(raw: dict[str, Any]) -> dict[str, Any]:
         asset_id = _seq(raw, "ast_", raw["assets"].keys())
-        extra: Dict[str, Any] = {
+        extra: dict[str, Any] = {
             "size_bytes": actual_size,
             "tags": [],
             "metadata": meta,
@@ -7956,9 +7943,9 @@ def register_project_media_asset(
 def _resolve_display(
     display: str,
     *,
-    root_id: Optional[str] = None,
-    expected_project_dir: Optional[str] = None,
-    expected_project_id: Optional[str] = None,
+    root_id: str | None = None,
+    expected_project_dir: str | None = None,
+    expected_project_id: str | None = None,
 ) -> Path:
     """把相对展示路径解析回允许根目录内的真实文件；越界或缺失一律失败关闭。"""
     normalized = str(display or "").replace("\\", "/")
@@ -7982,7 +7969,7 @@ def _resolve_display(
 
 def _confirmed_alias_media_path(
     storage_root_id: str, root_id: str, canonical_relpath: str
-) -> Optional[Path]:
+) -> Path | None:
     """仅通过与资产来源及位置身份匹配的已确认离线 alias 回读媒体。"""
     if not storage_root_id or not root_id or not canonical_relpath:
         return None
@@ -8030,7 +8017,7 @@ def _confirmed_alias_media_path(
     return resolved_target
 
 
-def _stored_name_media_path(stored_name: str) -> Optional[Path]:
+def _stored_name_media_path(stored_name: str) -> Path | None:
     """上传素材（仅登记 stored_name）的受管回读路径（QIN-550）。
 
     multipart 上传链路把文件落盘在数据根 ``registry_uploads/`` 且只记
@@ -8051,7 +8038,7 @@ def _stored_name_media_path(stored_name: str) -> Optional[Path]:
     return candidate
 
 
-def _media_file_in_state(raw: dict, asset_id: str, version_id: Optional[str] = None) -> Optional[Path]:
+def _media_file_in_state(raw: dict, asset_id: str, version_id: str | None = None) -> Path | None:
     """在已加载的注册表快照里解析素材文件路径（批量入口复用同一口径）。"""
     root_id = None
     asset_record = raw["assets"].get(asset_id, {})
@@ -8128,12 +8115,12 @@ def _media_file_in_state(raw: dict, asset_id: str, version_id: Optional[str] = N
     )
 
 
-def media_file(asset_id: str, version_id: Optional[str] = None) -> Optional[Path]:
+def media_file(asset_id: str, version_id: str | None = None) -> Path | None:
     """返回素材/版本对应的真实本地文件；没有登记或文件缺失时返回 None。"""
     return _media_file_in_state(readonly_registry_snapshot(), asset_id, version_id)
 
 
-def media_files(asset_ids: Iterable[str]) -> Dict[str, Path]:
+def media_files(asset_ids: Iterable[str]) -> dict[str, Path]:
     """批量解析素材文件：只加载一次注册表快照。
 
     全库预览预热是「几百上千项、每项都要源文件路径」的场景，逐项调
@@ -8141,7 +8128,7 @@ def media_files(asset_ids: Iterable[str]) -> Dict[str, Path]:
     唯一    串行瓶颈。解析口径完全复用 ``_media_file_in_state``，不另写一套。
     """
     raw = readonly_registry_snapshot()
-    resolved: Dict[str, Path] = {}
+    resolved: dict[str, Path] = {}
     for asset_id in asset_ids:
         key = str(asset_id or "").strip()
         if not key:
@@ -8155,7 +8142,7 @@ def media_files(asset_ids: Iterable[str]) -> Dict[str, Path]:
     return resolved
 
 
-def preview_asset_paths() -> Dict[str, Path]:
+def preview_asset_paths() -> dict[str, Path]:
     """预热范围的素材文件：一次读注册表同时产出枚举与路径。
 
     全库预热原先要读两遍 800KB 的 ``asset_registry.json``（先枚举 ``preview_asset_ids``
@@ -8166,7 +8153,7 @@ def preview_asset_paths() -> Dict[str, Path]:
     from gw.core.asset_visibility import asset_visible
 
     removed_ids = _removed_root_ids()
-    resolved: Dict[str, Path] = {}
+    resolved: dict[str, Path] = {}
     for asset_id, record in sorted(raw["assets"].items()):
         if record.get("archived"):
             continue
@@ -8205,7 +8192,7 @@ def stored_upload_path(asset_id: str, filename: str) -> Path:
     safe = f"{clean_stem}.{clean_ext}" if clean_ext else clean_stem
     target_dir = storage.data_root() / "registry_uploads"
     target_dir.mkdir(parents=True, exist_ok=True)
-    return target_dir / ("%s_%s" % (asset_id, safe))
+    return target_dir / (f"{asset_id}_{safe}")
 
 
 def _safe_user_lut_disk_name(display_name: str, suffix_num: int = 0) -> str:
@@ -8228,7 +8215,7 @@ def _durable_lut_write(path: Path, data: bytes) -> None:
         os.fsync(handle.fileno())
 
 
-def _recover_user_lut_import(data_root: Optional[Path] = None) -> None:
+def _recover_user_lut_import(data_root: Path | None = None) -> None:
     from gw.asset_registry import builtin_luts
 
     base_root = Path(data_root) if data_root is not None else storage.data_root()
@@ -8252,7 +8239,7 @@ def _recover_user_lut_import(data_root: Optional[Path] = None) -> None:
         )
         if registry_store.read_change_seq(db_path) is not None:
             sections = registry_store.read_sections(db_path, ("lut_import_commit",))
-            registry: Optional[Dict[str, Any]] = {
+            registry: dict[str, Any] | None = {
                 "lut_import_commit": sections.get("lut_import_commit")
             }
             ok = True
@@ -8279,8 +8266,8 @@ def import_user_lut_bytes(
     data: bytes,
     *,
     conflict_resolution: str = "ask",
-    client_request_id: Optional[str] = None,
-) -> Dict[str, Any]:
+    client_request_id: str | None = None,
+) -> dict[str, Any]:
     # 名称选择、文件发布与注册表提交共用注册表锁。
     with storage.namespace_lock(NS_REGISTRY):
         return _import_user_lut_bytes_locked(
@@ -8294,8 +8281,8 @@ def _import_user_lut_bytes_locked(
     data: bytes,
     *,
     conflict_resolution: str = "ask",
-    client_request_id: Optional[str] = None,
-) -> Dict[str, Any]:
+    client_request_id: str | None = None,
+) -> dict[str, Any]:
     """把合法 .cube 上传并登记到系统默认 LUT 目录下的 user-lut 子目录。
 
     支持：
@@ -8427,7 +8414,7 @@ def _import_user_lut_bytes_locked(
         },
     }
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         assets = raw.setdefault("assets", {})
         if resolution == "overwrite" and conflict_item is not None and conflict_item.get("asset_id") in assets:
             aid = str(conflict_item["asset_id"])
@@ -8499,7 +8486,7 @@ def _import_user_lut_bytes_locked(
     }
 
 
-def related_assets(asset_ids: List[str], kind: str, expected_version: Optional[int]) -> Dict[str, Any]:
+def related_assets(asset_ids: list[str], kind: str, expected_version: int | None) -> dict[str, Any]:
     """按前端批量语义建立资产间关系：首个资产分别指向其余资产。"""
     clean = [str(a) for a in asset_ids if str(a).strip()]
     if len(clean) < 2:
@@ -8514,16 +8501,16 @@ def related_assets(asset_ids: List[str], kind: str, expected_version: Optional[i
             "data_status": DATA_STATUS_OK, "data_gaps": []}
 
 
-def assets_snapshot(asset_ids: List[str]) -> List[Dict[str, Any]]:
+def assets_snapshot(asset_ids: list[str]) -> list[dict[str, Any]]:
     """回读一批资产；未登记的忽略（调用方负责 404 判定）。"""
     raw = state().read()
     from gw.core.asset_visibility import asset_visible
     return [dict(raw["assets"][a]) for a in asset_ids if a in raw["assets"] and asset_visible(raw['assets'][a])]
 
 
-def create_workspace_job(name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+def create_workspace_job(name: str, payload: dict[str, Any]) -> dict[str, Any]:
     """登记一个真实的工作区任务（由索引/媒体流程产生），不伪造进度。"""
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         job_id = _seq(raw, "job_", raw["workspace_jobs"].keys())
         record = {"job_id": job_id, "name": name or "工作区任务",
                   "state": "queued", "created_at": storage.now_iso(),
@@ -8534,14 +8521,14 @@ def create_workspace_job(name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     return state().mutate(mutate)
 
 
-def get_workspace_job(job_id: str) -> Dict[str, Any]:
+def get_workspace_job(job_id: str) -> dict[str, Any]:
     job = state().read().get("workspace_jobs", {}).get(job_id)
     if job is None:
-        raise CleanroomException(404, "WORKSPACE_JOB_NOT_FOUND", "工作区任务 %s 不存在" % job_id)
+        raise CleanroomException(404, "WORKSPACE_JOB_NOT_FOUND", f"工作区任务 {job_id} 不存在")
     return {"job": dict(job), "data_status": DATA_STATUS_OK, "data_gaps": []}
 
 
-def project_entities(project_id: Optional[str] = None) -> Dict[str, Any]:
+def project_entities(project_id: str | None = None) -> dict[str, Any]:
     raw = state().read()
     items = [dict(v) for v in raw["project_entities"].values()]
     if project_id:
@@ -8557,16 +8544,16 @@ _PROJECT_ENTITY_TYPE_NAMES = {
 }
 
 
-def project_entities_view(project_id: str) -> Dict[str, Any]:
+def project_entities_view(project_id: str) -> dict[str, Any]:
     """项目制片条目视图（QIN-543 AC1）：条目按稳定 ID 掯序并附带已关联素材摘要，
     同时返回剧集/场景/镜头/角色/任务等分组的条目数与已关联素材数。只读路径。"""
     raw = state().read()
     from gw.core.asset_visibility import asset_visible
 
     removed_ids = _removed_root_ids()
-    groups: Dict[str, Dict[str, Any]] = {}
+    groups: dict[str, dict[str, Any]] = {}
 
-    def _summary(asset_id: str) -> Optional[Dict[str, Any]]:
+    def _summary(asset_id: str) -> dict[str, Any] | None:
         item = raw["assets"].get(asset_id)
         if item is None or not asset_visible(item) or _is_removed_asset(item, removed_ids):
             return None
@@ -8575,7 +8562,7 @@ def project_entities_view(project_id: str) -> Dict[str, Any]:
     items = [dict(v) for v in raw["project_entities"].values() if v.get("project_id") == project_id]
     items.sort(key=lambda x: x["entity_id"])
     for record in items:
-        summaries: List[Dict[str, Any]] = []
+        summaries: list[dict[str, Any]] = []
         seen: set[str] = set()
         for asset_id in record.get("asset_ids") or []:
             if asset_id in seen:
@@ -8622,11 +8609,11 @@ def project_entities_view(project_id: str) -> Dict[str, Any]:
 
 def project_assets(
     project_id: str,
-    entity_id: Optional[str] = None,
+    entity_id: str | None = None,
     *,
     limit: int = 50,
     offset: int = 0,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """项目已关联素材列表（QIN-543 AC2）：支持按条目筛选；可见性与回收/移除口径
     与素材库列表一致，按稳定 ID 排序并分页，只读路径不回写状态。"""
     raw = state().read()
@@ -8639,19 +8626,19 @@ def project_assets(
             raise CleanroomException(404, "ENTITY_NOT_FOUND", "项目实体不存在")
         if entity.get("project_id") != project_id:
             raise CleanroomException(400, "ENTITY_PROJECT_MISMATCH", "项目实体不属于该项目")
-        wanted: Optional[set[str]] = set()
+        wanted: set[str] | None = set()
         for asset_id in entity.get("asset_ids") or []:
             wanted.add(str(asset_id))
     else:
         wanted = None
 
-    def _member(asset: Dict[str, Any]) -> bool:
+    def _member(asset: dict[str, Any]) -> bool:
         pids = set(asset.get("project_ids") or [])
         if asset.get("project_id"):
             pids.add(str(asset.get("project_id")))
         return project_id in pids
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for a in raw["assets"].values():
         if not asset_visible(a) or _is_removed_asset(a, removed_ids):
             continue
@@ -8682,10 +8669,10 @@ def cleanup_project_media_records(
     *,
     cleaned_relpaths: Iterable[str] = (),
     cleaned_project_relpaths: Iterable[str] = (),
-    workspace_dir_name: Optional[str] = None,
+    workspace_dir_name: str | None = None,
     cleanup_mode: str = "keep_files",
     context: Any = None,
-) -> Dict[str, int]:
+) -> dict[str, int]:
     """统计并按需清理仅归属该项目的已删除专有媒体资产记录，公共资产库零触碰。
 
     - ``cleanup_mode == "keep_files"``：仅只读统计项目关联的外部/公共/跨项目共享引用数，不改写任何记录；
@@ -8721,7 +8708,7 @@ def cleanup_project_media_records(
             return True
         return bool(bound_dir_name and anchor == bound_dir_name)
 
-    def _classify_asset(asset: Dict[str, Any]) -> tuple[bool, bool, bool]:
+    def _classify_asset(asset: dict[str, Any]) -> tuple[bool, bool, bool]:
         """返回 (is_member, is_project_exclusive_cleaned, is_external_or_shared)。"""
         pids = {str(pid) for pid in (asset.get("project_ids") or []) if pid}
         if asset.get("project_id"):
@@ -8786,14 +8773,14 @@ def cleanup_project_media_records(
             "skipped_external_refs": skipped_external_refs,
         }
 
-    stashed_library_items: list[Dict[str, Any]] = []
+    stashed_library_items: list[dict[str, Any]] = []
     try:
         for asset_id in to_remove_ids:
             removed_lib = default_asset_library_service.remove_item_snapshot(asset_id)
             if removed_lib is not None:
                 stashed_library_items.append(removed_lib)
 
-        def mutate(raw: Dict[str, Any]) -> int:
+        def mutate(raw: dict[str, Any]) -> int:
             removed_ids_in_tx: list[str] = []
             remove_set = set(to_remove_ids)
             for aid in list(remove_set):
@@ -8824,11 +8811,11 @@ def cleanup_project_media_records(
 
 
 def project_gates(
-    project_id: Optional[str] = None,
+    project_id: str | None = None,
     *,
-    owner_key: Optional[str] = None,
+    owner_key: str | None = None,
     role: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """只从项目快照读取门，缺少访问身份时安全返回空集合。"""
     if not project_id:
         return {"gates": [], "data_status": DATA_STATUS_OK, "data_gaps": []}
@@ -8837,10 +8824,10 @@ def project_gates(
     return {"gates": items, "data_status": DATA_STATUS_OK, "data_gaps": []}
 
 
-def export_archive(asset_ids: List[str]) -> bytes:
+def export_archive(asset_ids: list[str]) -> bytes:
     """把已登记的本地文件真实打包为 zip；无文件可打包时 503，不返回空假包。"""
-    entries: List[Tuple[str, Path, str]] = []
-    unavailable_asset_ids: List[str] = []
+    entries: list[tuple[str, Path, str]] = []
+    unavailable_asset_ids: list[str] = []
     seen_asset_ids: set[str] = set()
     used_names: set[str] = set()
     for raw_asset_id in asset_ids:
@@ -8866,23 +8853,12 @@ def export_archive(asset_ids: List[str]) -> bytes:
                 safe_id = "asset"
             if safe_id != asset_id:
                 safe_id += "-" + digest
-            arcname = "%s--%s%s" % (path_name.stem, safe_id, path_name.suffix)
+            arcname = f"{path_name.stem}--{safe_id}{path_name.suffix}"
             if arcname.casefold() in used_names:
-                arcname = "%s--%s-%s%s" % (
-                    path_name.stem,
-                    safe_id,
-                    digest,
-                    path_name.suffix,
-                )
+                arcname = f"{path_name.stem}--{safe_id}-{digest}{path_name.suffix}"
             suffix = 2
             while arcname.casefold() in used_names:
-                arcname = "%s--%s-%s-%d%s" % (
-                    path_name.stem,
-                    safe_id,
-                    digest,
-                    suffix,
-                    path_name.suffix,
-                )
+                arcname = f"{path_name.stem}--{safe_id}-{digest}-{suffix}{path_name.suffix}"
                 suffix += 1
         used_names.add(arcname.casefold())
         entries.append((arcname, path, asset_id))
@@ -8892,14 +8868,14 @@ def export_archive(asset_ids: List[str]) -> bytes:
             raise CleanroomException(
                 503,
                 "NO_LOCAL_FILES",
-                "所选素材没有可打包的本地文件（asset_id=%s）" % first_unavailable,
+                f"所选素材没有可打包的本地文件（asset_id={first_unavailable}）",
                 extra={"asset_id": first_unavailable, "data_status": "partial"},
                 expose_extra_fields={"asset_id", "data_status"},
             )
         raise CleanroomException(
             503,
             "ARCHIVE_ITEM_UNAVAILABLE",
-            "所选素材缺少可读取的本地文件（asset_id=%s）" % first_unavailable,
+            f"所选素材缺少可读取的本地文件（asset_id={first_unavailable}）",
             extra={"asset_id": first_unavailable, "data_status": "partial"},
             expose_extra_fields={"asset_id", "data_status"},
         )
@@ -8915,7 +8891,7 @@ def export_archive(asset_ids: List[str]) -> bytes:
                 raise CleanroomException(
                     503,
                     "ARCHIVE_ITEM_UNREADABLE",
-                    "所选素材读取失败（asset_id=%s）" % asset_id,
+                    f"所选素材读取失败（asset_id={asset_id}）",
                     extra={"asset_id": asset_id, "data_status": "partial"},
                     expose_extra_fields={"asset_id", "data_status"},
                 ) from None
@@ -8924,7 +8900,7 @@ def export_archive(asset_ids: List[str]) -> bytes:
 
 def remove_bridge_asset(asset_id: str, owner: str):
     """桥接清理只作用于已证明归属的记录，保留原始素材和其他主体。"""
-    affected_pids: List[str] = []
+    affected_pids: list[str] = []
 
     def mutate(raw):
         record = raw.get("assets", {}).get(asset_id)
@@ -8944,15 +8920,15 @@ def register_asset_record(
     name: str,
     kind: str,
     *,
-    url: Optional[str] = None,
-    task_id: Optional[str] = None,
-    metadata: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    url: str | None = None,
+    task_id: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """在底层注册表中登记或更新资产，保证 asset_id 稳定绑定。"""
     source_context = (metadata or {}).get("source_context", {})
     source_project_id = source_context.get("project_id") if isinstance(source_context, dict) else None
     has_workflow_owner = bool((metadata or {}).get("workflow_owner"))
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         assets = raw.setdefault("assets", {})
         if asset_id in assets:
             record = assets[asset_id]
@@ -8993,7 +8969,7 @@ def register_asset_record(
     return state().mutate(mutate)
 
 
-def delete_asset_search_documents(asset_ids: List[str], *, strict: bool = False) -> None:
+def delete_asset_search_documents(asset_ids: list[str], *, strict: bool = False) -> None:
     """批量删除 SQLite 全文与向量检索索引中的资产与分镜。
 
     按 asset_id 逐条删除，重复调用无副作用。
@@ -9023,7 +8999,7 @@ def delete_asset_search_documents(asset_ids: List[str], *, strict: bool = False)
         )
 
 
-def purging_root_markers() -> Dict[str, Dict[str, Any]]:
+def purging_root_markers() -> dict[str, dict[str, Any]]:
     """只读返回当前所有未完成清除的根墓碑。"""
     raw = state().read()
     purging = raw.get("purging_roots")
@@ -9041,7 +9017,7 @@ def mark_root_purging(
     clean_ids = sorted({str(item).strip() for item in target_ids if str(item).strip()} | {str(root_id)})
     clean_paths = sorted({str(item).strip() for item in target_paths if str(item).strip()})
 
-    def mutate(raw: Dict[str, Any]) -> None:
+    def mutate(raw: dict[str, Any]) -> None:
         purging = raw.setdefault("purging_roots", {})
         if not isinstance(purging, dict):
             purging = raw["purging_roots"] = {}
@@ -9063,7 +9039,7 @@ def mark_root_purging(
 
 def clear_root_purging(root_id: str) -> None:
     """Step 4 全部完成且无待删搜索文档后清理清除墓碑。"""
-    def mutate(raw: Dict[str, Any]) -> None:
+    def mutate(raw: dict[str, Any]) -> None:
         purging = raw.get("purging_roots")
         if isinstance(purging, dict) and root_id in purging:
             del purging[root_id]
@@ -9075,7 +9051,7 @@ def clear_root_purging(root_id: str) -> None:
 
 def find_purge_candidate_asset_ids(
     root_id: str, alias_ids: Iterable[str] | None = None
-) -> List[str]:
+) -> list[str]:
     """双键匹配待清除的资产 ID 列表，供清理缩略图与分镜缓存前置使用。"""
     target_ids = {str(root_id).strip()}
     if alias_ids:
@@ -9091,7 +9067,7 @@ def find_purge_candidate_asset_ids(
     for source_id, bound in (raw.get("root_aliases") or {}).items():
         if isinstance(bound, dict) and str(bound.get("root_id") or "") in target_ids:
             target_ids.add(str(source_id))
-    matched: List[str] = []
+    matched: list[str] = []
     for asset_id, asset in (raw.get("assets") or {}).items():
         if not isinstance(asset, dict):
             continue
@@ -9124,7 +9100,7 @@ def purge_root_records(
     *,
     alias_ids: Iterable[str] | None = None,
     strict_search: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """彻底清除属于指定允许根/来源的所有注册表资产与检索索引。绝对不触碰用户源文件。
 
     QIN-598：按 `root_id` 与 `storage_root_id` 双键匹配 `target_ids`（含全部
@@ -9136,11 +9112,11 @@ def purge_root_records(
     if alias_ids:
         target_ids.update(str(item).strip() for item in alias_ids if str(item).strip())
 
-    removed_ids: List[str] = []
-    removed_project_ids: List[str] = []
-    to_delete_search: List[str] = []
+    removed_ids: list[str] = []
+    removed_project_ids: list[str] = []
+    to_delete_search: list[str] = []
 
-    def mutate(raw: Dict[str, Any]) -> None:
+    def mutate(raw: dict[str, Any]) -> None:
         nonlocal removed_ids, to_delete_search
         purging_meta = (raw.get("purging_roots") or {}).get(root_id)
         if isinstance(purging_meta, dict):
@@ -9222,7 +9198,7 @@ def purge_root_records(
         delete_asset_search_documents(to_delete_search, strict=strict_search)
         deleted_set = set(to_delete_search)
 
-        def ack_search_deleted(raw: Dict[str, Any]) -> None:
+        def ack_search_deleted(raw: dict[str, Any]) -> None:
             pending = raw.get("pending_search_deletes")
             if isinstance(pending, list):
                 remaining = [aid for aid in pending if str(aid) not in deleted_set]

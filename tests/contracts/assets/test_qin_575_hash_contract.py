@@ -36,8 +36,9 @@ from pathlib import Path
 
 import pytest
 
-from gw.asset_registry import governance, repository as repo
+from gw.asset_registry import governance
 from gw.asset_registry import index_jobs as jobs
+from gw.asset_registry import repository as repo
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = REPO_ROOT / "docs/contracts/ASSET-CONTENT-HASH-CONTRACT.md"

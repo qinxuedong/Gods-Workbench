@@ -9,6 +9,20 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+# 准入登记的加载、合并与校验同为单一来源：`tests/hygiene/cleanroom_admission.py`。
+# QIN-465 起登记按票拆分为 `fixtures/admissions/issue-<票号>.json`，本文件读的是
+# 「基础账本 ∪ 全部分片」的并集视图，历史断言与算法保持不变。
+from cleanroom_admission import (  # noqa: E402
+    BASE_METADATA_PATH as ADMISSION_BASE_METADATA_PATH,
+)
+from cleanroom_admission import (
+    AdmissionMetadataError,
+    canonical_sha256,
+)
+from cleanroom_admission import (
+    load_admission_metadata as load_admission_union,
+)
+
 # 禁用扩展名 / 白名单的**唯一事实来源**：`tests/hygiene/cleanroom_extensions.py`。
 # 历史教训：同一份清单曾在三个位置各写一遍，并已实际漂移（39 / 39 / 27 项）。
 # 因此此处**禁止再写字面量**，一律从单一来源导入；CI 侧由下述契约用例反查比对。
@@ -18,21 +32,11 @@ from cleanroom_extensions import (  # noqa: E402
     REQUIRED_BANNED_EXTENSIONS,
 )
 
-# 准入登记的加载、合并与校验同为单一来源：`tests/hygiene/cleanroom_admission.py`。
-# QIN-465 起登记按票拆分为 `fixtures/admissions/issue-<票号>.json`，本文件读的是
-# 「基础账本 ∪ 全部分片」的并集视图，历史断言与算法保持不变。
-from cleanroom_admission import (  # noqa: E402
-    BASE_METADATA_PATH as ADMISSION_BASE_METADATA_PATH,
-    AdmissionMetadataError,
-    canonical_sha256,
-    load_admission_metadata as load_admission_union,
-)
-
 
 def _pytest_cleanroom_allowlist_is_consistent() -> None:
     """唯一来源自检：必需集合不得超出实际清单（防止来源文件自身被削）。"""
     assert REQUIRED_BANNED_EXTENSIONS <= BANNED_EXTENSIONS
-    assert ALLOWED_BINARY_ALLOWLIST == {
+    assert {
         "start.bat",
         "web/vendor/fonts/SourceHanSansCN-Bold.otf",
         "web/vendor/fonts/SourceHanSansCN-Medium.otf",
@@ -42,7 +46,7 @@ def _pytest_cleanroom_allowlist_is_consistent() -> None:
         "docs/assets/brand/gods-workbench-logo-inverted.svg",
         "docs/assets/brand/gods-workbench-github-banner.svg",
         "docs/assets/brand/gods-workbench-icon.svg",
-    }
+    } == ALLOWED_BINARY_ALLOWLIST
 
 
 _pytest_cleanroom_allowlist_is_consistent()

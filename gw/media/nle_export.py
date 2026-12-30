@@ -70,10 +70,7 @@ def seconds_to_timecode(
     rate = _validate_number(fps, "fps", min_val=0.001)
 
     ntsc = _match_ntsc_rate(rate)
-    if ntsc is not None:
-        nominal_fps = ntsc[0]
-    else:
-        nominal_fps = int(round(rate))
+    nominal_fps = ntsc[0] if ntsc is not None else int(round(rate))
 
     if nominal_fps <= 0:
         _fail(400, "INVALID_FRAME_RATE", "帧率计算结果必须大于零")

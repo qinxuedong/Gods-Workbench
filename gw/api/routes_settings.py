@@ -38,12 +38,16 @@ C16 路由只允许稳定 ``provider_id`` 与消息进入网关；Provider 密�
 
 import asyncio
 import contextlib
-from typing import Any, Union
+from typing import Any
 
 from fastapi import APIRouter, Body, Header, Path, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from gw.core.auth import require_authenticated, require_edit_access, require_governance_access
+from gw.core.auth import (
+    require_authenticated,
+    require_edit_access,
+    require_governance_access,
+)
 from gw.core.credentials_vault import CredentialVault
 from gw.core.errors import CleanroomException, ForbiddenException
 from gw.settings import chat as chat_runtime
@@ -92,7 +96,8 @@ from gw.workspaces.service import default_workspace_service
 
 def _wire_root_cascade_hooks() -> None:
     """将资产注册表与媒体缓存的级联实现注入设置服务，保持领域包单向依赖。"""
-    from gw.asset_registry import index_jobs, repository as asset_repo
+    from gw.asset_registry import index_jobs
+    from gw.asset_registry import repository as asset_repo
     from gw.media import repository as media_repo
 
     def _cancel_roots(target_ids: set[str], target_paths: list[str] | None = None) -> None:
@@ -373,6 +378,7 @@ def restore_storage_allowed_root(
     snapshot = default_storage_allowed_roots_service.restore_root(root_id, payload)
     with contextlib.suppress(Exception):  # 后台重扫触发失败不阻断设置保存响应
         import time
+
         from gw.asset_registry import index_jobs
         root_record = next((r for r in snapshot.roots if r.id == root_id), None)
         if root_record:
@@ -539,7 +545,7 @@ def list_providers(
 )
 def replace_providers(
     request: Request,
-    payload: Union[list[Any], dict[str, Any], None] = Body(
+    payload: list[Any] | dict[str, Any] | None = Body(
         None, description="provider 数组（前端既有调用面）或 {\"providers\": [...]} 包装"
     ),
     expected_version: int | None = Query(None, ge=1, description="provider 集合 CAS 期望版本；保存时必填"),

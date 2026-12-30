@@ -8,9 +8,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from gw.api import routes_asset_registry, routes_settings as routes
+from gw.api import routes_asset_registry
+from gw.api import routes_settings as routes
 from gw.api.app import create_app
-from gw.asset_registry import index_jobs, repository as asset_repo
+from gw.asset_registry import index_jobs
+from gw.asset_registry import repository as asset_repo
 from gw.core import storage
 from gw.settings.models import (
     StorageAllowedRootDeleteRequest,

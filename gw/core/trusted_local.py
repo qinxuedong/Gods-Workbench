@@ -231,9 +231,8 @@ def _dacl_trustees(dacl_line: str) -> set[str]:
 
 def _windows_dacl_sids(path: Path) -> tuple[set[str], bool]:
     """用 ``icacls /save`` 读回 DACL 的受托主体集合与「是否已断开继承」标记。"""
-    handle = tempfile.NamedTemporaryFile(prefix="gw-acl-", suffix=".txt", delete=False)
-    acl_file = Path(handle.name)
-    handle.close()
+    with tempfile.NamedTemporaryFile(prefix="gw-acl-", suffix=".txt", delete=False) as handle:
+        acl_file = Path(handle.name)
     try:
         result = subprocess.run(
             ["icacls", str(path), "/save", str(acl_file), "/c"],
@@ -307,12 +306,12 @@ def verify_file_permissions(path: Path) -> None:
 def _write_restricted_file(path: Path, payload: bytes) -> None:
     """先保护并验证空临时文件，再写入秘密并原子替换目标。"""
     ensure_auth_dir_restricted(path.parent)
-    handle = tempfile.NamedTemporaryFile(
-        dir=str(path.parent), prefix=f"{path.name}.", suffix=".tmp", delete=False
-    )
-    temp_path = Path(handle.name)
+    temp_path: Path | None = None
     try:
-        with handle:
+        with tempfile.NamedTemporaryFile(
+            dir=str(path.parent), prefix=f"{path.name}.", suffix=".tmp", delete=False
+        ) as handle:
+            temp_path = Path(handle.name)
             # 临时文件可能继承宽松父目录 ACL；先在空文件上切断继承并验证，
             # 再写入票据，避免秘密在 ACL 收敛前短暂暴露。
             restrict_file_permissions(temp_path)
@@ -327,7 +326,8 @@ def _write_restricted_file(path: Path, payload: bytes) -> None:
             path.unlink(missing_ok=True)
             raise
     finally:
-        temp_path.unlink(missing_ok=True)
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------

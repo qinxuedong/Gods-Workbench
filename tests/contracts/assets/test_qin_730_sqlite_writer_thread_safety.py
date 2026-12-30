@@ -29,10 +29,8 @@ import pytest
 from gw.asset_registry import index_jobs as jobs
 from gw.asset_registry import repository as repo
 from gw.asset_registry import store as registry_store
-from gw.core import storage
-from gw.core import write_window
+from gw.core import storage, write_window
 from gw.core.errors import CleanroomException
-
 
 _OPEN_SCANNERS: list[Any] = []
 

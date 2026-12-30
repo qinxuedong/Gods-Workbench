@@ -376,12 +376,14 @@ def _get_lan_ip() -> str | None:
     """尝试获取本机局域网活跃 IPv4 地址；失败或无可用 IP 时优雅降级返回 None。"""
     import socket
 
-    with contextlib.suppress(Exception):  # 无外网路由时回退主机名探测
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.connect(("8.8.8.8", 80))
-            candidate = sock.getsockname()[0]
-            if candidate and not candidate.startswith("127.") and candidate != "0.0.0.0":
-                return candidate
+    with (
+        contextlib.suppress(Exception),  # 无外网路由时回退主机名探测
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock,
+    ):
+        sock.connect(("8.8.8.8", 80))
+        candidate = sock.getsockname()[0]
+        if candidate and not candidate.startswith("127.") and candidate != "0.0.0.0":
+            return candidate
 
     with contextlib.suppress(Exception):  # 主机名解析失败时返回 None
         hostname = socket.gethostname()
@@ -841,9 +843,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         data_lock = acquire_data_dir_lock(paths.data_root)  # noqa: F841 进程存活期间持有
     except DataDirLockedError as exc:
-        if args.open_browser and _is_loopback_host(host):
-            if _try_hot_start_open_browser(host, port, parser, exc):
-                return 0
+        if (
+            args.open_browser
+            and _is_loopback_host(host)
+            and _try_hot_start_open_browser(host, port, parser, exc)
+        ):
+            return 0
         parser.error(str(exc))
 
     # 根路径验证和目录准备完成后才允许导入应用。

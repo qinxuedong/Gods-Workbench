@@ -15,9 +15,9 @@ import tarfile
 import tempfile
 import threading
 import time
-import zipfile
 import urllib.parse
 import urllib.request
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -488,10 +488,8 @@ def _install() -> None:
             _state.update(state="failed", message=f"{stage}失败；请检查网络、服务器权限及官方发行版本后重试")
     finally:
         if temporary:
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(temporary)
-            except OSError:
-                pass
 
 
 def codex_installed_path() -> str | None:

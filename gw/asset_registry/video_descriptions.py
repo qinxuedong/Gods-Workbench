@@ -11,8 +11,9 @@ import hashlib
 import io
 import json
 import math
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from gw.core import storage
 from gw.core.errors import CleanroomException
@@ -348,10 +349,9 @@ def _image_thumbnail(source: Path) -> bytes:
     except Exception:
         raise VideoDescriptionError("IMAGE_DECODE_FAILED") from None
     try:
-        with source.open("rb") as handle:
-            with Image.open(handle) as decoded:
-                frame = decoded.convert("RGB")
-                frame.load()
+        with source.open("rb") as handle, Image.open(handle) as decoded:
+            frame = decoded.convert("RGB")
+            frame.load()
         frame = ImageOps.contain(frame, (_IMAGE_MAX_SIDE, _IMAGE_MAX_SIDE))
         output = io.BytesIO()
         frame.save(output, format="JPEG", quality=82, optimize=True)

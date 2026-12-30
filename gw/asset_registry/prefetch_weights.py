@@ -26,8 +26,17 @@ from gw.asset_registry.embedder import (
     EmbeddingUnavailableError,
     download_model_weights,
 )
-from gw.core.runtime_paths import MODE_PROD, MODE_TEST, RuntimePathError, resolve_runtime_paths
-from gw.core.storage import DataDirLockedError, acquire_data_dir_lock, release_data_dir_lock
+from gw.core.runtime_paths import (
+    MODE_PROD,
+    MODE_TEST,
+    RuntimePathError,
+    resolve_runtime_paths,
+)
+from gw.core.storage import (
+    DataDirLockedError,
+    acquire_data_dir_lock,
+    release_data_dir_lock,
+)
 
 
 def _complete(snapshot: Path) -> bool:

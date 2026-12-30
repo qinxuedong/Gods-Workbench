@@ -14,8 +14,9 @@ import shutil
 import subprocess
 import tempfile
 import threading
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from gw.core import storage
 
@@ -208,10 +209,7 @@ def normalize_asr_segments(raw: Any) -> list[dict[str, Any]]:
         if not isinstance(value, Mapping):
             continue
         nested = value.get("segments") or value.get("sentence_info") or value.get("sentences")
-        if isinstance(nested, list):
-            sources = nested
-        else:
-            sources = [value]
+        sources = nested if isinstance(nested, list) else [value]
         for source in sources:
             if not isinstance(source, Mapping):
                 continue

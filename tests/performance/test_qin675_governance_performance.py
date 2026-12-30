@@ -6,7 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.asset_registry import governance, repository as repo
+from gw.asset_registry import governance
+from gw.asset_registry import repository as repo
 from gw.core import storage
 from tests.contracts.assets.qin675_performance_support import (
     COLD_CI_LIMIT_MS,

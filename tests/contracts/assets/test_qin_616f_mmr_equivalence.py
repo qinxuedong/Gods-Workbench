@@ -142,10 +142,7 @@ def test_mmr_matches_baseline_under_fuzz(seed: int) -> None:
             embedding = tuple(rng.uniform(-1.0, 1.0) for _ in range(dim))
         if style > 0.90:
             embedding = embedding + (0.5,)
-        if rng.random() < 0.4:
-            score = 3.0
-        else:
-            score = round(rng.uniform(-2.0, 5.0), 3)
+        score = 3.0 if rng.random() < 0.4 else round(rng.uniform(-2.0, 5.0), 3)
         shot_index = rng.choice([None, i % 5, -i, i])
         hits.append(_hit(i, score, embedding, shot_index))
     limit = rng.choice([0, 1, 2, 5, n, n + 3, -1])

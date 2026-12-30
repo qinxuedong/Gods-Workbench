@@ -9,10 +9,10 @@ import socket
 import struct
 import threading
 import time
-import uvicorn
 from types import SimpleNamespace
 
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
@@ -979,10 +979,8 @@ def test_stream_task_cancellation_releases_slot_without_manual_generator_close(r
                 assert _fg_active() == 1
                 t0 = time.monotonic()
                 task.cancel()
-                try:
+                with contextlib.suppress(asyncio.CancelledError):
                     await asyncio.wait_for(task, timeout=2.0)
-                except asyncio.CancelledError:
-                    pass
                 elapsed = time.monotonic() - t0
                 assert task.done() and elapsed < 2.0
                 assert _fg_active() == 0

@@ -123,7 +123,7 @@ def test_prompt_registry_snapshot_hashes_and_v1_record_schema() -> None:
 
         for record in records:
             assert record["sourceId"] == source["id"]
-            assert PROMPT_REQUIRED_FIELDS <= record.keys()
+            assert record.keys() >= PROMPT_REQUIRED_FIELDS
             assert record.keys() <= PROMPT_ALLOWED_FIELDS
             assert all(isinstance(record[field], str) for field in PROMPT_STRING_FIELDS)
             assert isinstance(record["tags"], list)

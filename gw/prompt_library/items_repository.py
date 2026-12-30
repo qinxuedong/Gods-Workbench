@@ -61,7 +61,7 @@ def _cas(raw: dict[str, Any], expected: int | None, label: str) -> None:
         raise VersionConflictException(
             expected_version=int(expected),
             current_version=int(raw.get("revision") or 1),
-            message="%s版本冲突，请重新读取后重试" % label,
+            message=f"{label}版本冲突，请重新读取后重试",
         )
 
 

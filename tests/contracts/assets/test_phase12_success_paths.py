@@ -1,16 +1,17 @@
 """审核覆盖补齐：受控HTTP、真实文件和写后读回，不调用付费服务。"""
-from contextlib import contextmanager
 import hashlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
-from pathlib import Path
 import threading
 import zipfile
-import pytest
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+
 from gw.api.app import create_app
 from gw.core import storage
 from gw.media import repository as media_repo
@@ -209,6 +210,7 @@ def test_local_caption_folder_and_storage_readback(tmp_path, monkeypatch):
 
 def test_remote_url_rejects_loopback_prefix_spoofing_and_credentials(monkeypatch):
     import socket
+
     from gw.settings import probes
     monkeypatch.setattr(probes.socket, "getaddrinfo", lambda *a, **k: [
         (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.9", 80))])
@@ -236,6 +238,7 @@ def test_remote_head_does_not_follow_redirects_or_claim_success():
 def test_real_ffmpeg_registered_frame_storyboard_clip_and_transcode(tmp_path, monkeypatch):
     import shutil
     import subprocess
+
     from PIL import Image
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:

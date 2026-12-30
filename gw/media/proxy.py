@@ -34,8 +34,8 @@ from urllib.parse import urlencode
 from gw.asset_registry import repository as asset_registry_repo
 from gw.core import storage
 from gw.core.errors import CleanroomException
-from gw.media import repository as media_repo
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
+from gw.media import repository as media_repo
 
 VIDEO_SUFFIXES = frozenset(
     {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".flv", ".wmv"}
@@ -104,10 +104,8 @@ def touch_cache_artifact(path: Path) -> None:
 
     Windows 上 atime 常被系统关闭，因此用 mtime 近似最近使用时间。
     """
-    try:
+    with contextlib.suppress(OSError):
         os.utime(path, None)
-    except OSError:
-        pass
 
 
 def enforce_cache_budget(

@@ -16,10 +16,10 @@
 
 from __future__ import annotations
 
-from io import BytesIO, TextIOWrapper
 import math
-from pathlib import Path
 import re
+from io import BytesIO, TextIOWrapper
+from pathlib import Path
 
 MAX_LUT_CUBE_BYTES = 64 * 1024 * 1024
 _INTEGER = re.compile(r"^[0-9]+$")
@@ -126,14 +126,13 @@ def parse_lut_cube_bytes(data: bytes) -> dict:
     except UnicodeDecodeError as exc:
         raise _invalid("LUT 文件编码无效，需使用 UTF-8") from exc
 
-    if "DOMAIN_MIN" in directives and "DOMAIN_MAX" in directives:
-        if any(
-            minimum >= maximum
-            for minimum, maximum in zip(
-                metadata["domain_min"], metadata["domain_max"], strict=True
-            )
-        ):
-            raise _invalid("LUT DOMAIN_MIN 必须逐通道小于 DOMAIN_MAX")
+    if "DOMAIN_MIN" in directives and "DOMAIN_MAX" in directives and any(
+        minimum >= maximum
+        for minimum, maximum in zip(
+            metadata["domain_min"], metadata["domain_max"], strict=True
+        )
+    ):
+        raise _invalid("LUT DOMAIN_MIN 必须逐通道小于 DOMAIN_MAX")
 
     one_d_size = metadata.get("lut_1d_size", 0)
     three_d_size = metadata.get("lut_3d_size", 0)

@@ -1,5 +1,6 @@
 """视频任务的契约、恢复、安全边界与本地媒体路径回归。"""
 
+import contextlib
 import json
 import shutil
 import socket
@@ -154,10 +155,8 @@ def _provider_server(video_path, mode="success"):
                 return
             if state["mode"] == "unknown":
                 self.close_connection = True
-                try:
+                with contextlib.suppress(OSError):
                     self.connection.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
                 self.connection.close()
                 return
             self._json({"task_id": "upstream-test-1"})

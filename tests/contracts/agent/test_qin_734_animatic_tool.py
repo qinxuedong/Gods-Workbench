@@ -22,8 +22,8 @@ schema、门禁与按 ``(run_id, idempotency_key)`` 隔离的有界幂等），
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping, Sequence
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 

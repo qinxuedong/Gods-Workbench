@@ -22,13 +22,18 @@ import re
 import shutil
 import struct
 import zlib
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from playwright_support import browser_channel_available, launch_chromium, open_playwright
+from playwright_support import (
+    browser_channel_available,
+    launch_chromium,
+    open_playwright,
+)
 
 from gw.api.app import create_app
 from gw.asset_registry import repository as asset_repo
@@ -60,8 +65,8 @@ def _pad4(data: bytes) -> bytes:
     return data + b"\x00" * ((4 - len(data) % 4) % 4)
 
 
-def _name_table(records: Iterable[Tuple[int, str]]) -> bytes:
-    entries: List[bytes] = []
+def _name_table(records: Iterable[tuple[int, str]]) -> bytes:
+    entries: list[bytes] = []
     strings = b""
     for name_id, text in records:
         raw = text.encode("utf-16-be")
@@ -71,7 +76,7 @@ def _name_table(records: Iterable[Tuple[int, str]]) -> bytes:
     return header + b"".join(entries) + strings
 
 
-def _os2_table(weight: int = 400, width: int = 5, panose: Tuple[int, int] = (2, 2)) -> bytes:
+def _os2_table(weight: int = 400, width: int = 5, panose: tuple[int, int] = (2, 2)) -> bytes:
     data = bytearray(78)
     struct.pack_into(">H", data, 0, 4)
     struct.pack_into(">H", data, 4, weight)
@@ -91,7 +96,7 @@ def _post_table() -> bytes:
     return bytes(32)
 
 
-def _fvar_table(axes: Iterable[Tuple[str, float, float, float]]) -> bytes:
+def _fvar_table(axes: Iterable[tuple[str, float, float, float]]) -> bytes:
     axis_list = list(axes)
     header = struct.pack(">HHHHHHHH", 1, 0, 16, 2, len(axis_list), 20, 0, 0)
     body = b""
@@ -109,7 +114,7 @@ def _fvar_table(axes: Iterable[Tuple[str, float, float, float]]) -> bytes:
 
 def _cmap_table(codepoints: Iterable[int]) -> bytes:
     points = sorted(set(int(value) for value in codepoints))
-    groups: List[Tuple[int, int]] = []
+    groups: list[tuple[int, int]] = []
     for point in points:
         if groups and point == groups[-1][1] + 1:
             groups[-1] = (groups[-1][0], point)
@@ -128,10 +133,10 @@ def _font_tables(
     *,
     weight: int = 400,
     codepoints: Iterable[int] = (0x41, 0x61, 0x4E2D),
-    variable_axes: Optional[Iterable[Tuple[str, float, float, float]]] = None,
-    panose: Tuple[int, int] = (2, 2),
-) -> Dict[str, bytes]:
-    records: List[Tuple[int, str]] = [
+    variable_axes: Iterable[tuple[str, float, float, float]] | None = None,
+    panose: tuple[int, int] = (2, 2),
+) -> dict[str, bytes]:
+    records: list[tuple[int, str]] = [
         (0, f"Copyright {family}"),
         (1, family),
         (2, subfamily),
@@ -142,7 +147,7 @@ def _font_tables(
         (13, "SIL Open Font License 1.1"),
         (14, "https://openfontlicense.org"),
     ]
-    tables: Dict[str, bytes] = {
+    tables: dict[str, bytes] = {
         "name": _name_table(records),
         "OS/2": _os2_table(weight=weight, panose=panose),
         "head": _head_table(),
@@ -156,7 +161,7 @@ def _font_tables(
 
 
 def _build_sfnt(
-    tables: Dict[str, bytes],
+    tables: dict[str, bytes],
     flavor: bytes = b"\x00\x01\x00\x00",
     base_offset: int = 0,
 ) -> bytes:
@@ -172,11 +177,11 @@ def _build_sfnt(
     return flavor + struct.pack(">HHHH", len(tags), 0, 0, 0) + directory + body
 
 
-def _build_ttc(faces: List[Dict[str, bytes]], flavor: bytes = b"\x00\x01\x00\x00") -> bytes:
+def _build_ttc(faces: list[dict[str, bytes]], flavor: bytes = b"\x00\x01\x00\x00") -> bytes:
     count = len(faces)
     header_len = 12 + 4 * count
-    offsets: List[int] = []
-    blobs: List[bytes] = []
+    offsets: list[int] = []
+    blobs: list[bytes] = []
     cursor = header_len
     for tables in faces:
         blob = _build_sfnt(tables, flavor=flavor, base_offset=cursor)
@@ -193,7 +198,7 @@ def _build_ttc(faces: List[Dict[str, bytes]], flavor: bytes = b"\x00\x01\x00\x00
 # ---------------------------------------------------------------------------
 
 
-def _runtime(tmp_path: Path, monkeypatch: Any) -> Dict[str, Path]:
+def _runtime(tmp_path: Path, monkeypatch: Any) -> dict[str, Path]:
     data = tmp_path / "data"
     roots = tmp_path / "roots"
     data.mkdir()
@@ -216,7 +221,7 @@ def _runtime(tmp_path: Path, monkeypatch: Any) -> Dict[str, Path]:
     return {"data": data, "roots": roots, "indexes": index_dir}
 
 
-def _register_asset(asset_id: str, source: Path, kind: str) -> Dict[str, Any]:
+def _register_asset(asset_id: str, source: Path, kind: str) -> dict[str, Any]:
     root_id, canonical = storage.location_identity(source)
     info = source.stat()
     return {
@@ -247,9 +252,9 @@ def _register_asset(asset_id: str, source: Path, kind: str) -> Dict[str, Any]:
     }
 
 
-def _write_and_register(runtime: Dict[str, Path], entries: List[Dict[str, Any]]) -> None:
+def _write_and_register(runtime: dict[str, Path], entries: list[dict[str, Any]]) -> None:
     roots = runtime["roots"]
-    assets: Dict[str, Any] = {}
+    assets: dict[str, Any] = {}
     for entry in entries:
         target = roots / entry["filename"]
         if "source" in entry:
@@ -265,7 +270,7 @@ def _write_and_register(runtime: Dict[str, Path], entries: List[Dict[str, Any]])
     fonts_service.reset_cache()
 
 
-def _real_otf_entries() -> List[Dict[str, Any]]:
+def _real_otf_entries() -> list[dict[str, Any]]:
     return [
         {
             "id": "ast_font_normal",
@@ -298,9 +303,9 @@ def _tiny_png() -> bytes:
     )
 
 
-def _seed_dataset(runtime: Dict[str, Path], *, bulk: int = 0, with_image: bool = False) -> None:
+def _seed_dataset(runtime: dict[str, Path], *, bulk: int = 0, with_image: bool = False) -> None:
     """标准夹具：6 个家族 / 7 个字面（白名单 OTF 双字重 + 合成衬线/可变/TTC/降级）。"""
-    entries: List[Dict[str, Any]] = list(_real_otf_entries())
+    entries: list[dict[str, Any]] = list(_real_otf_entries())
     entries.extend(
         [
             {
@@ -425,8 +430,8 @@ def _open_page(
     client: TestClient,
     url: str,
     *,
-    init_script: Optional[str] = None,
-    viewport: Optional[Dict[str, int]] = None,
+    init_script: str | None = None,
+    viewport: dict[str, int] | None = None,
 ) -> Any:
     page = browser.new_page(viewport=viewport or {"width": 1440, "height": 900})
     if init_script:
@@ -486,7 +491,7 @@ def _settle_frames(page: Any) -> None:
     )
 
 
-def _visible_family_names(page: Any) -> List[str]:
+def _visible_family_names(page: Any) -> list[str]:
     return page.evaluate(
         """() => [...document.querySelectorAll('[data-fonts-family-row] .asset-fonts-row-title strong')]
             .map(node => node.textContent.trim())"""
@@ -536,7 +541,7 @@ def _wait_font_media_quiet(page: Any, idle_ms: int = 600, timeout_ms: int = 15_0
         elapsed += 200
 
 
-def _storage_snapshot(page: Any) -> Dict[str, Dict[str, str]]:
+def _storage_snapshot(page: Any) -> dict[str, dict[str, str]]:
     return page.evaluate(
         """() => {
             const dump = store => {
@@ -556,8 +561,8 @@ _REGISTRY_SNAPSHOT_STORAGE_KEY = "gw_asset_registry_snapshot_v1"
 
 
 def _normalize_storage_snapshot_for_switch(
-    snapshot: Dict[str, Dict[str, str]],
-) -> Dict[str, Dict[str, str]]:
+    snapshot: dict[str, dict[str, str]],
+) -> dict[str, dict[str, str]]:
     """归一化资产库后台快照的 savedAt 时间戳，保留其余全部键与业务字段严格校验。
 
     asset-manager.js 的全局 click 监听会在点击后 250ms 触发 saveRegistryBrowseSession()，
@@ -585,7 +590,7 @@ def _normalize_storage_snapshot_for_switch(
     return {"local": local_copy, "session": session_copy}
 
 
-def _parse_rgb(value: str) -> Tuple[int, int, int]:
+def _parse_rgb(value: str) -> tuple[int, int, int]:
     match = re.search(r"rgba?\((\d+),\s*(\d+),\s*(\d+)", value or "")
     assert match, f"无法解析颜色：{value!r}"
     return int(match.group(1)), int(match.group(2)), int(match.group(3))
@@ -596,7 +601,7 @@ def _contrast_ratio(foreground: str, background: str) -> float:
         scaled = value / 255.0
         return scaled / 12.92 if scaled <= 0.03928 else ((scaled + 0.055) / 1.055) ** 2.4
 
-    def luminance(rgb: Tuple[int, int, int]) -> float:
+    def luminance(rgb: tuple[int, int, int]) -> float:
         return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
 
     first, second = luminance(_parse_rgb(foreground)), luminance(_parse_rgb(background))
@@ -1064,7 +1069,7 @@ def _run_filters_scenario(browser: Any, client: TestClient) -> None:
         _expect_catalog_request("取消来源筛选")
 
         # 语言双名检索：code / 中文名 / 英文名命中同一族集合（ru / 俄文 / Russian → 2）
-        search_results: Dict[str, List[str]] = {}
+        search_results: dict[str, list[str]] = {}
         for needle in ("ru", "俄文", "Russian"):
             page.fill('[data-fonts-search]', needle)
             _wait_matched(page, 2)
@@ -1172,7 +1177,7 @@ _FACE_LOAD_TRACKER_SCRIPT = """
 """
 
 
-def _face_load_stats(page: Any) -> Dict[str, Any]:
+def _face_load_stats(page: Any) -> dict[str, Any]:
     return page.evaluate(
         """() => {
             const constructed = window.__qin707FaceConstructed || [];
