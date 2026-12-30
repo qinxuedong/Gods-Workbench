@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * Copyright 2026 qinxuedong (Gods-Workbench Authors)
  * Licensed under the Functional Source License, Version 1.1 (FSL-1.1-Apache-2.0)
@@ -69,7 +70,7 @@ test('画布工作台与工作流 6 级同色同心锁相纺锤流光步长完�
 
 test('画布工作台 CSS 与工作流 CSS 的流光关键帧动画一致', () => {
   const wsCss = fs.readFileSync(WORKSPACE_CSS_PATH, 'utf-8');
-  const wfCss = fs.readFileSync(WORKFLOW_CSS_PATH, 'utf-8');
+  const wfCss = readCssAggregate(WORKFLOW_CSS_PATH);
 
   assert.ok(wsCss.includes('@keyframes wireCurrentWave'), 'canvas-workspace.css 必须包含 wireCurrentWave 动画');
   assert.ok(wfCss.includes('@keyframes wireCurrentWave'), 'workflow-workbench.css 必须包含 wireCurrentWave 动画');

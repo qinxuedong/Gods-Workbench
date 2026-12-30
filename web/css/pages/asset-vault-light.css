@@ -1,0 +1,69 @@
+/* 资产金库拆分样式：asset-vault-light.css */
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-group-items {
+  background: transparent;
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(.governance-suggestion-group, .governance-suggestion-card, .governance-drawer-state, .governance-dedup-bar) {
+  border-color: var(--gw-border);
+  background: var(--gw-surface-card);
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-group-assets {
+  border-color: var(--gw-border);
+  background: var(--gw-surface-card);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(.governance-suggestion-no-issue, .governance-dedup-badge.is-confirmed, .governance-dedup-badge.is-suspected) {
+  border-color: color-mix(in srgb, var(--gw-success) 40%, transparent);
+  background: color-mix(in srgb, var(--gw-success) 8%, transparent);
+  color: var(--gw-success);
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-card.is-selected {
+  border-color: var(--gold-primary);
+  background: var(--gold-deep);
+  box-shadow: inset 0 0 0 1px var(--gold-primary);
+}
+/* ：审阅批注浮层评论/审批/表单低对比兜底；.review-stage 媒体审阅画布沿用 深色豁免。 */
+html[data-theme="light"] body .asset-review-layer .review-empty,
+html[data-theme="light"] body .asset-review-layer .review-thread > header span,
+html[data-theme="light"] body .asset-review-layer #reviewCommentForm label,
+html[data-theme="light"] body .asset-review-layer .review-approval p,
+html[data-theme="light"] body .asset-review-layer .review-drawbar > span,
+html[data-theme="light"] body .asset-review-layer .review-comment footer button,
+html[data-theme="light"] body .asset-review-layer .review-comment footer span,
+html[data-theme="light"] body .asset-review-layer .review-comment time {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body .asset-review-layer .review-status,
+html[data-theme="light"] body .asset-review-layer .review-status.locked {
+  background-color: var(--gw-control-bg);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .asset-review-layer .review-status.approved {
+  background-color: var(--gw-success-bg);
+  color: var(--gw-success);
+}
+html[data-theme="light"] body .asset-review-layer .review-status.changes_requested {
+  background-color: var(--gw-warning-bg);
+  color: var(--gw-warning);
+}
+html[data-theme="light"] body .asset-review-layer #reviewCommentForm textarea {
+  background-color: var(--gw-surface-card);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+}
+/* ：亮色禁用态与空统计卡文字需保持 WCAG AA，不再以低透明度压暗文字。 */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-stat-card.is-empty {
+  opacity: 1;
+  border-style: dashed;
+}
+html[data-theme="light"] .asset-detail-media-canvas-toolbar button:disabled,
+html[data-theme="light"] .asset-detail-media-canvas-toolbar button:disabled span {
+  opacity: 1;
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] .asset-detail-video-transcript-toggle:disabled,
+html[data-theme="light"] .asset-detail-video-source-group .asset-detail-video-transcript-button:disabled {
+  opacity: 1;
+  color: var(--gw-text-muted);
+  border-color: var(--gw-border);
+}
+/* GW-UI-THM-01 end */

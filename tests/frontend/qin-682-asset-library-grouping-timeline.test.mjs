@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 // Copyright 2026 qinxuedong (Gods-Workbench Authors)
 // SPDX-License-Identifier: FSL-1.1-Apache-2.0
 //
@@ -28,7 +29,7 @@ import test from 'node:test';
 
 
 const MANAGER = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 function functionSource(name) {
     const start = MANAGER.indexOf(`function ${name}(`);

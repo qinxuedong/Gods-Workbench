@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 // QIN-491 (GitHub #496): 顶栏上层机架中央状态位不得压在播控/时钟/排期组下方
 // 回归门禁：右端组必须留在自身行内（行内右对齐），不得再用绝对定位脱离文档流；
 // 否则中央状态位会滑到右端组底下，在同一位置叠出一层多余内容。
@@ -5,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const css = readFileSync(new URL('../../web/css/base/hardware-design-system.css', import.meta.url), 'utf8');
+const css = readCssAggregate(new URL('../../web/css/base/hardware-design-system.css', import.meta.url));
 const readPage = (name) => readFileSync(new URL(`../../web/pages/${name}`, import.meta.url), 'utf8');
 
 /** 取出选择器命中的全部规则块文本（同一选择器可能有多段，逐段校验）。 */

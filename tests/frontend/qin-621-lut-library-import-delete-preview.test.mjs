@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -373,7 +374,7 @@ test('QIN-621 AC6：写后刷新失败降级，保留已导入成功提示并提
 
 test('QIN-621 AC4 & AC5：默认预览加载静态图片路径且样式覆盖双主题/四宽度防溢出规则', async () => {
     const lutSource = readFileSync(new URL('../../web/js/modules/asset-manager/lut.js', import.meta.url), 'utf8');
-    const cssSource = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
+    const cssSource = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
     assert.ok(
         lutSource.includes('/static/vendor/luts/default-preview.png'),
         'lut.js 应使用 /static/vendor/luts/default-preview.png 作为默认预览图',

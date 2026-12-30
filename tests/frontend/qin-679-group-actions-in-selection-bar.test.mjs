@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 // Copyright 2026 qinxuedong (Gods-Workbench Authors)
 // SPDX-License-Identifier: FSL-1.1-Apache-2.0
 //
@@ -13,10 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const src = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const css = readFileSync(
-    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/css/pages/asset-manager.css'),
-    'utf8',
-);
+const css = readCssAggregate(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/css/pages/asset-manager.css'));
 
 function sliceBetween(startMarker, endMarker) {
     const start = src.indexOf(startMarker);

@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-779 (#1108) 全站文本表面与 Shift+滚轮缩放标准（GW-UI-TXT-01）回归与守护测试
  *
@@ -379,7 +380,7 @@ function createMiniDom(options = {}) {
 describe('QIN-779 GW-UI-TXT-01 公共文本表面静态守护', () => {
   test('gw-text-surface.css 零裸 hex、无蓝灰 #182532/#18232d、声明 --gw-text-zoom 与双主题支持', () => {
     assert.ok(fs.existsSync(CSS_PATH), '缺少 web/css/components/gw-text-surface.css');
-    const css = fs.readFileSync(CSS_PATH, 'utf8');
+    const css = readCssAggregate(CSS_PATH);
     // 剔除注释后检查禁止裸 hex（守 2813 棘轮）
     const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
     const bareHexMatches = withoutComments.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
@@ -753,7 +754,7 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
   });
 
   test('P2-2 回归：动态插入的无类名 textarea 增强后自动套用完整共享底板/边框/文字/聚焦态样式', () => {
-    const css = fs.readFileSync(CSS_PATH, 'utf8');
+    const css = readCssAggregate(CSS_PATH);
     assert.match(
       css,
       /textarea\[data-gw-text-surface-enhanced="true"\][^{]*\{[^}]*background:\s*var\(--gw-text-surface-bg\)[^}]*color:\s*var\(--gw-text-surface-fg\)[^}]*border:\s*1px solid var\(--gw-text-surface-border\)/s,
@@ -772,7 +773,7 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
   });
 
   test('QA 阻断回归：高特异度 Token 守护压过 theme.css (#111722 !important) 与 asset-review.css (#111620 !important) 强刷，且对齐 AC3 与 reduced-motion', () => {
-    const css = fs.readFileSync(CSS_PATH, 'utf8');
+    const css = readCssAggregate(CSS_PATH);
     // 必须具备高于 html.studio-theme-dark body textarea (0,1,3) 与 .studio-theme-dark textarea (0,1,1) 的特异度与 !important
     assert.match(
       css,

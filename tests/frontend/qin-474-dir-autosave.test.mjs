@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -5,7 +6,7 @@ import test from "node:test";
 
 const repoRoot = process.cwd();
 const read = (relativePath) =>
-  readFileSync(path.join(repoRoot, relativePath), "utf8");
+  String(relativePath).endsWith('.css') ? readCssAggregate(path.join(repoRoot, relativePath)) : readFileSync(path.join(repoRoot, relativePath), "utf8");
 
 const assetManager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const assetManagerSettings = read("web/js/modules/asset-manager/settings.js");

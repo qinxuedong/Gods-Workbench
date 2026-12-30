@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -10,7 +11,7 @@ import {
     parseCubeLut,
 } from '../../web/js/modules/asset-manager/lut-preview.js';
 
-const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
+const read = relative => String(relative).endsWith('.css') ? readCssAggregate(new URL(`../../${relative}`, import.meta.url)) : readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
 const cube = name => read(`web/vendor/luts/${name}`);
 const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/lut.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = read('web/css/pages/asset-manager.css');

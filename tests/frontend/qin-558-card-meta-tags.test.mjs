@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-558（GitHub #626）：素材库卡片信息区两行布局 + 可配置元数据标签。
  *
@@ -16,8 +17,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const MANAGER = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const CARD_CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
-const VAULT_CSS = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
+const CARD_CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const VAULT_CSS = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 const SHARD = new URL('../hygiene/fixtures/admissions/issue-626.json', import.meta.url);
 

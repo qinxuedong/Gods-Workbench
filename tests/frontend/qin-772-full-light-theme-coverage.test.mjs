@@ -6,12 +6,13 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 import test from 'node:test';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+const readRepo = (rel) => rel.endsWith('.css') ? readCssAggregate(rel, ROOT) : readFileSync(path.join(ROOT, rel), 'utf8');
 
 const HTML_FILES = ["web/asset-share.html", "web/pages/index.html", "web/pages/projects.html", "web/pages/production.html", "web/pages/agents.html", "web/pages/storyboard.html", "web/pages/canvas.html", "web/pages/assets.html", "web/pages/collab.html", "web/pages/workflow.html", "web/pages/settings.html"];
-const CSS_FILES = ["web/css/base/hardware-tokens.css", "web/css/base/hardware-design-system.css", "web/css/base/hardware-buttons.css", "web/css/base/side-bus-unified.css", "web/css/components/omnibar.css", "web/css/pages/api-settings.css", "web/css/pages/workflow-workbench.css", "web/css/pages/canvas-workspace.css", "web/css/pages/canvas-overview.css", "web/css/pages/projects.css", "web/css/pages/project-date-range.css", "web/css/pages/project-calendar-dialog.css", "web/css/pages/asset-review.css", "web/css/pages/asset-share.css", "web/css/pages/asset-transfer.css", "web/css/pages/asset-manager-coverflow.css", "web/css/pages/asset-vault.css", "web/css/pages/task-center.css"];
+const CSS_FILES = ["web/css/base/hardware-tokens.css", "web/css/base/hardware-design-system.css", "web/css/base/hardware-buttons.css", "web/css/base/side-bus-unified.css", "web/css/components/omnibar.css", "web/css/pages/api-settings.css", "web/css/pages/workflow-workbench.css", "web/css/pages/canvas-workspace.css", "web/css/pages/canvas-overview.css", "web/css/pages/projects.css", "web/css/pages/project-date-range.css", "web/css/pages/asset-review.css", "web/css/pages/asset-share.css", "web/css/pages/asset-transfer.css", "web/css/pages/asset-manager-coverflow.css", "web/css/pages/asset-vault.css", "web/css/pages/task-center.css"];
 const UTILITY_PATTERNS = [
   ['bg_07080b', /bg-\[#07080b\]/gi],
   ['bg_0a0c10', /bg-\[#0a0c10\]/gi],

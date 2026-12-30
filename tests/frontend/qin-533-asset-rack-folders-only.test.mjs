@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-533（GitHub #581）：统一资产库中栏移除智能筛选，仅保留目录层级并默认收起。
  *
@@ -13,10 +14,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/legacy-pages.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const CSS = readFileSync(
-    new URL('../../web/css/pages/asset-manager.css', import.meta.url),
-    'utf8'
-);
+const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 const CONTROLLER = readFileSync(
     new URL('../../web/js/controllers/assets-controller.js', import.meta.url),
     'utf8'

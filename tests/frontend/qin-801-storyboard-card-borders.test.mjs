@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 // QIN-801 (Issue #1156): 修复分镜设计卡片白色亮边与设置页侧栏竖向白线回归测试
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -7,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+const readRepo = (rel) => String(rel).endsWith('.css') ? readCssAggregate(path.join(ROOT, rel)) : readFileSync(path.join(ROOT, rel), 'utf8');
 const SELF_PATH = 'tests/frontend/qin-801-storyboard-card-borders.test.mjs';
 
 test('QIN-801 静态门禁: episode-pipeline.js 零 border-outline 残留且双主题边框收敛至设计系统 token', () => {

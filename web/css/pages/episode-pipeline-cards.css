@@ -1,0 +1,754 @@
+/* 剧集流水线拆分样式：episode-pipeline-cards.css */
+@media (max-width: 760px) {
+.episode-page { padding: 17px 12px 40px; }
+.episode-header { flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 8px 0; }
+html body.gw-signal.gw-page--episode-pipeline #episodeStepNav.episode-stepbar { flex-basis: 100%; order: 3; margin: 2px 0 0; }
+.pipeline-shell { padding: 14px; }
+.pipeline-title-row { flex-direction: column; }
+.pipeline-status-side { flex-wrap: wrap; }
+.pipeline-meta-side { justify-items: start; width: 100%; }
+.pipeline-meta-side select { width: 100%;  font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-regular); letter-spacing: 0; text-transform: none; min-height:40px;}
+.workflow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stage { padding: 13px; }
+.stage-heading { flex-direction: column; }
+.stage-heading-tools { align-items: stretch; justify-content: stretch; width: 100%; }
+.stage-model-picker { min-width: 0; width: 100%; }
+.stage-model-picker select { min-width: 0; width: 100%; }
+.script-input-heading { align-items: stretch; flex-direction: column; }
+.script-mode-picker { width: 100%; }
+.inline-fields { grid-template-columns: 1fr; }
+.review-dimensions { grid-template-columns: 1fr; }
+.asset-toolbar { align-items: stretch; flex-direction: column; }
+.video-script-intro { align-items: stretch; flex-direction: column; }
+.asset-toolbar-actions { align-items: stretch; flex-direction: column; width: 100%; }
+.asset-toolbar-actions .stage-model-picker { min-width: 0; width: 100%; }
+.asset-toolbar-actions .stage-model-picker select { min-width: 0; width: 100%; }
+.asset-card { flex-basis: 280px; }
+.asset-card p { min-height: 0; }
+.asset-detail-body { grid-template-columns: 1fr; }
+.asset-detail-media { min-height: 200px; }
+.asset-detail-media img { min-height: 200px; }
+.asset-detail-actions { flex-wrap: wrap; }
+.asset-detail-actions > span { display: none; }
+.review-summary { flex-wrap: wrap; gap: 14px; }
+.review-summary time { width: 100%; margin-left: 0; }
+.form-grid { grid-template-columns: 1fr; }
+.form-grid .wide { grid-column: auto; }
+.form-actions { flex-wrap: wrap; justify-content: stretch; }
+.form-actions .btn { flex:0 0 auto; } }
+/* 窄屏 sticky 修复：signal-flow.css @media (max-width: 620px) 给 html/body 设 overflow-x:hidden，
+   hidden 会使 body 成为滚动容器，后代的 position:sticky 只锚定在永不滚动的 body scrollport 上，顶栏吸顶失效。
+   改用 clip（不创建滚动容器）保留「禁止第二横向画布」的原始意图，sticky 恢复；仅作用于本页 body。
+   v3.1：顶栏工具栏移除后 stepbar 右缘贴近视口，canvas 的 56px 辉光余量在桌面宽度也会超出
+   文档滚动区（scrollWidth > innerWidth），故将 body 的 overflow-x: clip 提升为全宽度生效。 */
+html body.gw-signal.gw-page--episode-pipeline { overflow-x: clip; }
+/* ========================================================================= *//* Gods' Workbench 曜石香槟金拟物科技硬件机架设计系统 (Hardware Design System)     *//* 彻底中和 signal-flow 青冷扁平样式，重塑剧集制片四步流水线全部视觉元素          *//* ========================================================================= */
+:root {
+
+  --episode-bg: #090a0d;
+  --episode-surface: #0e1015;
+  --episode-surface-2: #141720;
+  --episode-surface-3: #161922;
+  --episode-ink: #eddab3;
+  --episode-muted: #94a3b8;
+  --episode-line: rgba(223, 195, 132, 0.2);
+  --episode-line-soft: rgba(223, 195, 132, 0.12);
+  --episode-accent: #dfc384;
+  --episode-accent-strong: #fae2c8;
+  --episode-green: #34d399;
+  --episode-warning: #fbbf24;
+  --episode-danger: #f87171;
+  --episode-blue: #38bdf8;
+}
+/* 1. 剧集流水线底色与排版基线（语义 Token 统一继承 hardware-tokens.css 唯一真源） */
+html body.gw-signal.gw-page--episode-pipeline {
+  background: #090a0d radial-gradient(circle at 50% 0%, rgba(223, 195, 132, 0.06) 0%, transparent 70%);
+  background-color: #090a0d;
+  color: #eddab3;
+  font-family: var(--gw-font-body);
+  overflow-x: clip;
+}
+.episode-page {
+  max-width: none;
+  padding: 16px 20px 48px;
+}
+/* 2. 拟物硬件机架：双层曜石底板 + 香槟金切削微光外框 + 沉稳投影 */
+html body.gw-signal.gw-page--episode-pipeline :is(
+  .panel,
+  .pipeline-shell,
+  .stage,
+  .editor-pane,
+  .result-pane,
+  .review-panel,
+  .asset-card,
+  .shot-card,
+  .video-script-card,
+  .story-step,
+  .outline-source,
+  .outline-structured,
+  .review-summary,
+  .review-card,
+  .review-dimension-item,
+  .review-surgery-row,
+  .review-example-body,
+  .outline-field
+) {
+  background: linear-gradient(165deg, #151821 0%, var(--gw-inset-surface) 100%);
+  background-color: var(--gw-inset-surface);
+  border: 1px solid rgba(223, 195, 132, 0.2);
+  border-top: 1px solid rgba(223, 195, 132, 0.42);
+  border-left: 1px solid rgba(223, 195, 132, 0.28);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: #eddab3;
+  position: relative;
+}
+/* 头部下沉横梁分割线 */
+html body.gw-signal.gw-page--episode-pipeline :is(
+  .panel-heading,
+  .stage-heading,
+  .pane-heading,
+  .pipeline-title-row,
+  .asset-toolbar,
+  .video-script-intro
+) {
+  border-bottom: 1px solid rgba(223, 195, 132, 0.18);
+}
+/* 标题 typography */
+html body.gw-signal.gw-page--episode-pipeline :is(
+  .pipeline-title-row h2,
+  .stage-heading h2,
+  .panel-heading h2,
+  .pane-heading h3,
+  .pane-heading h4,
+  .review-result-title,
+  .asset-toolbar strong,
+  .video-script-intro strong
+) {
+  color: #f8fafc;
+  font-family: var(--gw-font-body);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+html body.gw-signal.gw-page--episode-pipeline :is(.stage-kicker, .asset-detail-kicker) {
+  color: var(--gw-keycap-gold);
+  font-family: var(--gw-font-mono);
+  font-weight: 700;
+}
+/* 3. 拟物化输入控件重构：凹陷嵌槽 (Bay-Inset) 质感 */
+html body.gw-signal.gw-page--episode-pipeline :is(
+  select,
+  input,
+  textarea,
+  .result-editor,
+  .outline-source-editor,
+  .outline-field textarea
+) {
+  background: #08090d;
+  background-color: #08090d;
+  border: 1px solid rgba(223, 195, 132, 0.2);
+  border-radius: 6px;
+  color: #f1f5f9;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.95), 0 1px 0 rgba(255, 255, 255, 0.04);
+  font-family: var(--gw-font-body);
+  font-size:var(--gw-type-body-md);
+  font-weight:var(--gw-weight-regular);
+  min-height:40px;
+  line-height:var(--gw-leading-body-md);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+html body.gw-signal.gw-page--episode-pipeline :is(
+  select,
+  input,
+  textarea,
+  .result-editor,
+  .outline-source-editor,
+  .outline-field textarea
+):focus-visible {
+  outline: none;
+  border-color: rgba(223, 195, 132, 0.85);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 14px rgba(223, 195, 132, 0.35);
+}
+html body.gw-signal.gw-page--episode-pipeline :is(input::placeholder, textarea::placeholder) {
+  color: #64748b;
+}
+/* 4. 拟物按钮系统全面重构 (彻底消除青色 Cyan，换为纯正香槟金发光背灯与曜石触感按键) *//* 4.1 主要行动按键：香槟金发光物理长圆胶囊 (Champagne Gold Backlit Capsule) */
+html body.gw-signal.gw-page--episode-pipeline :is(
+  .btn.primary,
+  .asset-generate-button
+) { cursor:pointer; }
+/* 4.2 常规拟物曜石触感按键 (Tactile Keycaps) */
+html body.gw-signal.gw-page--episode-pipeline :is(
+  .btn,
+  .icon-button,
+  .asset-group-button,
+  .outline-expand,
+  .history-strip button
+) { cursor:pointer; }
+/* 4.3 警示按键 (Danger Button) *//* 5. 状态芯片与指示灯 (Status Chips & LEDs) */
+html body.gw-signal.gw-page--episode-pipeline .status {
+  background: #080a0e;
+  border: 1px solid rgba(223, 195, 132, 0.2);
+  border-radius: 9999px;
+  color: #94a3b8;
+  font-family: var(--gw-font-mono);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+html body.gw-signal.gw-page--episode-pipeline .status.succeeded {
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.12);
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.2), inset 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+html body.gw-signal.gw-page--episode-pipeline .status.running {
+  border-color: rgba(251, 191, 36, 0.6);
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.12);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.25), inset 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+html body.gw-signal.gw-page--episode-pipeline .status:is(.failed, .canceled, .interrupted) {
+  border-color: rgba(248, 113, 113, 0.6);
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.12);
+  box-shadow: 0 0 10px rgba(248, 113, 113, 0.25), inset 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+html body.gw-signal.gw-page--episode-pipeline .pipeline-progress {
+  height: 6px;
+  background: #06070a;
+  border: 1px solid rgba(223, 195, 132, 0.14);
+  border-radius: 9999px;
+  overflow: hidden;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.95);
+}
+html body.gw-signal.gw-page--episode-pipeline .pipeline-progress span {
+  background: linear-gradient(90deg, var(--gw-keycap-gold) 0%, #34d399 100%);
+  box-shadow: 0 0 10px rgba(223, 195, 132, 0.6);
+}
+/* 6. 四阶段专属面板细节精修 *//* 6.1 【剧本生成】大纲、正文与审核面板 */
+html body.gw-signal.gw-page--episode-pipeline :is(
+  .review-decision.pass,
+  .review-score-card > strong,
+  .review-summary strong,
+  .review-dimensions strong,
+  .review-dimension-item b
+) {
+  color: #34d399;
+  font-family: var(--gw-font-mono);
+  text-shadow: 0 0 10px rgba(52, 211, 153, 0.35);
+}
+html body.gw-signal.gw-page--episode-pipeline :is(
+  .review-decision.revise,
+  .review-list li::marker
+) {
+  color: #fbbf24;
+}
+html body.gw-signal.gw-page--episode-pipeline :is(
+  .review-card-title,
+  .review-agent,
+  .result-dot,
+  .review-surgery-row span
+) {
+  color: var(--gw-keycap-gold);
+  font-weight: 700;
+}
+/* 6.2 【资产生成】资产分组按键、卡片托盘与预览凹槽 */
+
+html body.gw-signal.gw-page--episode-pipeline .asset-card {
+  border-radius: 12px;
+  overflow: hidden;
+}
+html body.gw-signal.gw-page--episode-pipeline .asset-card.is-ready {
+  border-color: rgba(52, 211, 153, 0.6);
+}
+html body.gw-signal.gw-page--episode-pipeline :is(.asset-preview, .asset-detail-media) {
+  background: #06070a;
+  background-color: #06070a;
+  border-bottom: 1px solid rgba(223, 195, 132, 0.2);
+}
+html body.gw-signal.gw-page--episode-pipeline .asset-placeholder {
+  color: #94a3b8;
+}
+html body.gw-signal.gw-page--episode-pipeline .asset-placeholder::before {
+  content: "◫";
+  color: var(--gw-keycap-gold);
+  font-size:var(--gw-icon-size-title);
+}
+html body.gw-signal.gw-page--episode-pipeline :is(.asset-type, .asset-type-bottom) {
+  color: var(--gw-keycap-gold);
+  font-weight: 700;
+}
+/* 6.3 【分镜脚本】分镜卡片与故事步骤 */
+html body.gw-signal.gw-page--episode-pipeline .story-step-head span {
+  color: var(--gw-keycap-gold);
+  font-family: var(--gw-font-mono);
+  font-weight: 700;
+}
+html body.gw-signal.gw-page--episode-pipeline .story-step-head b {
+  color: #34d399;
+}
+html body.gw-signal.gw-page--episode-pipeline .shot-head {
+  color: var(--gw-keycap-gold);
+  font-family: var(--gw-font-mono);
+  font-weight: 700;
+}
+/* 6.4 【视频脚本】视频脚本列表与提示词卡片 */
+html body.gw-signal.gw-page--episode-pipeline .video-script-head {
+  color: var(--gw-keycap-gold);
+  font-family: var(--gw-font-mono);
+  font-weight: 700;
+}
+/* 7. 对话框与弹窗 (Dialogs) */
+html body.gw-signal.gw-page--episode-pipeline :is(.asset-detail-dialog, .asset-image-dialog) {
+  border: 1px solid rgba(223, 195, 132, 0.35);
+  border-radius: 14px;
+  background: var(--gw-inset-surface);
+  color: #eddab3;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.95), 0 0 25px rgba(223, 195, 132, 0.15);
+}
+html body.gw-signal.gw-page--episode-pipeline :is(.asset-detail-dialog, .asset-image-dialog)::backdrop {
+  background: rgba(4, 5, 8, 0.85);
+  backdrop-filter: blur(8px);
+}
+html body.gw-signal.gw-page--episode-pipeline .episode-toast {
+  background: #12141a;
+  border: 1px solid rgba(223, 195, 132, 0.4);
+  color: #eddab3;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.8);
+}
+/* 8. 隐藏旧版废弃元素与顶栏冗余 */
+html body.gw-signal.gw-page--episode-pipeline #episodeStepNav {
+  display: none;
+}
+#episodeStepNav {
+  display: none;
+}
+.episode-stepbar {
+  display: none;
+}
+.skip-link {
+  display: none;
+}
+.breadcrumbs {
+  display: none;
+}
+canvas.episode-liquid-canvas {
+  display: none;
+}
+.episode-header {
+  display: none;
+  margin-bottom: 0;
+  padding: 0;
+  border-bottom: none;
+}
+.pipeline-page-title .accent {
+  color: var(--gw-keycap-gold);
+}
+.pipeline-title-row p span {
+  color: #eddab3;
+}
+/* ========================================================================= *//* 9. Stitch 拟物科技机架专有原生纯 CSS 系统 (防外部 CDN 崩溃与 SVG 爆屏)    *//* ========================================================================= */
+.champagne-card {
+  background: linear-gradient(175deg, #171920 0%, #101217 60%, #0c0d10 100%);
+  border: 1px solid rgba(223, 195, 132, 0.18);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.8), inset 0 1px 1px rgba(255, 255, 255, 0.07);
+}
+.bay-inset {
+  background: #08090b;
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.95), inset 0 1px 2px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+/* 双舱工作台机架原生栅格 (左 5 份，右 7 份) */
+.stitch-workstation-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 20px;
+  align-items: stretch;
+  width: 100%;
+}
+
+@media (max-width: 1100px) {
+.stitch-workstation-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.stitch-console-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.stitch-viewport-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+/* 物理旋钮三联阵列 */
+.knob-array {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.knob-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+/* 旋钮外轮廓：强制物理尺寸 64px 绝对不可摧毁，禁止任何溢出 */
+.knob-dial {
+  width: 64px;
+  height: 64px;
+  min-width: 64px;
+  min-height: 64px;
+  max-width: 64px;
+  max-height: 64px;
+  position: relative;
+  border-radius: 9999px;
+  background-color: #181a22;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.8), inset 0 1px 2px rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+  box-sizing: border-box;
+  transition: transform 0.15s ease, border-color 0.2s ease;
+}
+.knob-item:hover .knob-dial {
+  border: 1px solid rgba(223, 195, 132, 0.35);
+  transform: scale(1.02);
+}
+/* 旋钮内部 SVG 强制绝对居中并严格限制 64px */
+.knob-dial svg {
+  width: 64px;
+  height: 64px;
+  min-width: 64px;
+  min-height: 64px;
+  max-width: 64px;
+  max-height: 64px;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: block;
+}
+/* 旋钮内芯物理尺寸 44px */
+.knob-core {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 9999px;
+  background-color: #101217;
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.1), 0 3px 6px rgba(0, 0, 0, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  pointer-events: none;
+  z-index: 2;
+}
+/* 仪表盘圆形刻度物理约束 128px */
+.gauge-dial {
+  width: 128px;
+  height: 128px;
+  min-width: 128px;
+  min-height: 128px;
+  max-width: 128px;
+  max-height: 128px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gauge-dial svg {
+  width: 128px;
+  height: 128px;
+  display: block;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+/* 原生香槟金高光按键 */
+.btn-stitch-primary { display:inline-flex; align-items:center; justify-content:center; gap:8px; cursor:pointer; }
+/* 原生机架次级曜石按键 */
+.btn-stitch-secondary { display:inline-flex; align-items:center; justify-content:center; gap:8px; cursor:pointer; }
+/* 原生送审高光点火按键 */
+.btn-stitch-ignite { display:inline-flex; align-items:center; justify-content:center; gap:10px; cursor:pointer; }
+.stitch-workstation-grid {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 20px;
+  align-items: stretch;
+  width: 100%;
+}
+
+@media (max-width: 1100px) {
+.stitch-workstation-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.stitch-console-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.stitch-viewport-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+/* 物理旋钮三联阵列 */
+.knob-array {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.knob-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+/* 旋钮外轮廓：强制物理尺寸 64px 绝对不可摧毁，禁止任何溢出 */
+.knob-dial {
+  width: 64px;
+  height: 64px;
+  min-width: 64px;
+  min-height: 64px;
+  max-width: 64px;
+  max-height: 64px;
+  position: relative;
+  border-radius: 9999px;
+  background-color: #181a22;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.8), inset 0 1px 2px rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+  box-sizing: border-box;
+  transition: transform 0.15s ease, border-color 0.2s ease;
+}
+.knob-item:hover .knob-dial {
+  border: 1px solid rgba(223, 195, 132, 0.35);
+  transform: scale(1.02);
+}
+/* 旋钮内部 SVG 强制绝对居中并严格限制 64px */
+.knob-dial svg {
+  width: 64px;
+  height: 64px;
+  min-width: 64px;
+  min-height: 64px;
+  max-width: 64px;
+  max-height: 64px;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: block;
+}
+/* 旋钮内芯物理尺寸 44px */
+.knob-core {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 9999px;
+  background-color: #101217;
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.1), 0 3px 6px rgba(0, 0, 0, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  pointer-events: none;
+  z-index: 2;
+}
+/* 仪表盘圆形刻度物理约束 128px */
+.gauge-dial {
+  width: 128px;
+  height: 128px;
+  min-width: 128px;
+  min-height: 128px;
+  max-width: 128px;
+  max-height: 128px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gauge-dial svg {
+  width: 128px;
+  height: 128px;
+  display: block;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+/* 原生香槟金高光按键 */
+.btn-stitch-primary { display:inline-flex; align-items:center; justify-content:center; gap:8px; cursor:pointer; }
+/* 原生机架次级曜石按键 */
+.btn-stitch-secondary { display:inline-flex; align-items:center; justify-content:center; gap:8px; cursor:pointer; }
+/* 原生送审高光点火按键 */
+.btn-stitch-ignite { display:inline-flex; align-items:center; justify-content:center; gap:10px; cursor:pointer; }
+/* ========================================================================= *//* 10. 原生高精对齐机架系统 (消除残缺工具类导致的堆叠与错位)                  *//* ========================================================================= *//* 顶部子机架横向两端对齐 */
+.stitch-sub-header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  margin-bottom: 18px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.stitch-sub-header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.stitch-sub-header-left-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.stitch-sub-header-left-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--gw-font-body);
+  font-size:var(--gw-type-body-sm);
+  color: #9ca3af;
+}
+.stitch-sub-header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+/* 卡片标头统一两端对齐 */
+.stitch-card-header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  width: 100%;
+  box-sizing: border-box;
+}
+.stitch-card-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.stitch-card-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+/* 表单 Label 统一两端对齐 (标题靠左，指示/计数靠右) */
+.stitch-label-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--gw-font-mono);
+  
+  color: #9ca3af;
+  
+  
+  margin-bottom: 6px;
+  width: 100%;
+  box-sizing: border-box;
+ font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
+/* 旋钮列高精度对齐 */
+.knob-array {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.knob-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  text-align: center;
+}
+.knob-label-title {
+  font-family: var(--gw-font-mono);
+  
+  
+  color: #9ca3af;
+  
+  
+  white-space: nowrap;
+  
+ font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
+.knob-val-badge {
+  background: #101217;
+  border: 1px solid rgba(223, 195, 132, 0.25);
+  border-radius: 4px;
+  padding: 3px 8px;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,0.8);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.knob-val-badge span {
+  font-family: var(--gw-font-mono);
+  font-size:var(--gw-type-label-md);
+  font-weight: 600;
+  color: #fcdf9d;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1;
+}
+/* 操作按键组对齐 */
+.stitch-actions-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding-top: 4px;
+  box-sizing: border-box;
+}
+.stitch-actions-row button { flex:1; }
+/* 右舱底部视窗页脚两端对齐 */
+.stitch-viewport-footer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  width: 100%;
+  box-sizing: border-box;
+}

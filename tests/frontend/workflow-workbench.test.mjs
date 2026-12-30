@@ -1,10 +1,11 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('../../', import.meta.url);
-const read = path => readFileSync(new URL(path, root), 'utf8');
+const read = path => String(path).endsWith('.css') ? readCssAggregate(new URL(path, root)) : readFileSync(new URL(path, root), 'utf8');
 const controller = read('web/js/controllers/workflow-controller.js');
 const html = read('web/pages/workflow.html');
 const css = read('web/css/pages/workflow-workbench.css');

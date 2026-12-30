@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-527（GitHub #569）：统一资产库中栏重构补全 —— 自定义看板接入双模机架。
  *
@@ -13,10 +14,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/legacy-pages.js', '../../web/js/modules/asset-manager/upload.js', '../../web/js/modules/asset-manager/canvas-bridge.js', '../../web/js/modules/asset-manager/lut.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const CSS = readFileSync(
-    new URL('../../web/css/pages/asset-manager.css', import.meta.url),
-    'utf8'
-);
+const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 const SHELL_HTML = readFileSync(
     new URL('../../web/pages/assets.html', import.meta.url),
     'utf8'

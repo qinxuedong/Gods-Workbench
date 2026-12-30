@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-631 原生公共下拉组件试点：两页复用与新增违规 CI 必失败
  * 测试覆盖：AC1～AC10，GW-DoD-v1 规范，反向违规拦截与旧基线棘轮只减不增
@@ -433,7 +434,7 @@ export function collectUnenhancedSelects(repoRoot = REPO_ROOT) {
 
   for (const file of files) {
     const relPath = path.relative(repoRoot, file).split(path.sep).join('/');
-    const content = fs.readFileSync(file, 'utf8');
+    const content = String(file).endsWith('.css') ? readCssAggregate(file) : fs.readFileSync(file, 'utf8');
     const instances = extractSelectInstancesFromContent(content, relPath);
     for (const inst of instances) {
       unenhancedMatches.push(inst);
@@ -741,7 +742,7 @@ describe('QIN-631 原生公共下拉组件最小试点契约测试', () => {
     assert.ok(fs.existsSync(jsPath), 'JS 控制器必须存在');
     assert.ok(fs.existsSync(docPath), '契约文档必须存在');
 
-    const cssContent = fs.readFileSync(cssPath, 'utf8');
+    const cssContent = readCssAggregate(cssPath);
     assert.ok(cssContent.includes('.gw-select-shell'), 'CSS 必须定义 .gw-select-shell');
     assert.ok(cssContent.includes('.gw-native-select-input'), 'CSS 必须定义 .gw-native-select-input');
     assert.ok(cssContent.includes('var(--gw-control-bg)'), '必须使用 --gw-control-bg Token');

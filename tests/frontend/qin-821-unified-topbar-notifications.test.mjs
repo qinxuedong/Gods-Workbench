@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * Copyright 2026 qinxuedong (Gods-Workbench Authors)
  * SPDX-License-Identifier: FSL-1.1-Apache-2.0
@@ -11,7 +12,7 @@ import vm from 'node:vm';
 import { spawn, spawnSync } from 'node:child_process';
 
 const ROOT = process.cwd();
-const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const read = rel => String(rel).endsWith('.css') ? readCssAggregate(path.join(ROOT, rel)) : fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 function extractFunctionSource(source, fnName) {
   const sigRe = new RegExp(`(?:async\\s+)?function\\s+${fnName}\\s*\\(`);

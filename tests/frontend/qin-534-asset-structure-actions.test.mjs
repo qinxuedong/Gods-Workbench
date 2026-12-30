@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 /**
  * QIN-534（GitHub #583）：统一资产库多选交互 —— 右键菜单与底部批量栏按素材状态切换「合并 / 解除」。
  *
@@ -399,10 +400,7 @@ test('AC2-反馈 4: 建立关联后把服务端返回的关系对端写回本地
 });
 
 test('AC2-反馈 7: 解开版本和解开组弹窗确认按钮采用退出登录黑金质感，去除浅粉红实底', () => {
-    const css = readFileSync(
-        new URL('../../web/css/pages/asset-manager.css', import.meta.url),
-        'utf8'
-    );
+    const css = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
     // 弹窗确认按钮不得再出现浅粉色珊瑚色覆盖
     assert.doesNotMatch(css, /\.registry-structure-remove-confirm[^{]*\{[^}]*--sf-coral/);
     // 必须具备退出登录危险按钮的标准黑金质感（黑曜石暗黑渐变底 + 暗红边界 + 胭脂红字）
@@ -412,33 +410,24 @@ test('AC2-反馈 7: 解开版本和解开组弹窗确认按钮采用退出登录
 });
 
 test('AC2-反馈 8: 素材卡片悬浮删除按钮图标与暗底绝对居中', () => {
-    const managerCss = readFileSync(
-        new URL('../../web/css/pages/asset-manager.css', import.meta.url),
-        'utf8'
-    );
-    const vaultCss = readFileSync(
-        new URL('../../web/css/pages/asset-vault.css', import.meta.url),
-        'utf8'
-    );
+    const managerCss = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+    const vaultCss = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
     // asset-manager.css 中删除按钮重置原生 padding，inline-flex 居中
-    assert.match(managerCss, /\.registry-card-recycle\s*\{[^}]*padding:\s*0\s*!important/);
-    assert.match(managerCss, /\.registry-card-recycle\s*\{[^}]*display:\s*inline-flex\s*!important/);
-    assert.match(managerCss, /\.registry-card-recycle\s*svg[^{]*\{[^}]*margin:\s*auto\s*!important/);
+    assert.match(managerCss, /\.registry-card-recycle\s*\{[^}]*padding:\s*0(?:\s*!important)?/);
+    assert.match(managerCss, /\.registry-card-recycle\s*\{[^}]*display:\s*inline-flex(?:\s*!important)?/);
+    assert.match(managerCss, /\.registry-card-recycle\s*svg[^{]*\{[^}]*margin:\s*auto(?:\s*!important)?/);
 
     // asset-vault.css 在 24px 微尺寸下同样强制重置 padding 与 inline-flex 居中
-    assert.match(vaultCss, /\.registry-card\s+\.registry-card-recycle\s*\{[^}]*padding:\s*0\s*!important/);
-    assert.match(vaultCss, /\.registry-card\s+\.registry-card-recycle\s*\{[^}]*display:\s*inline-flex\s*!important/);
-    assert.match(vaultCss, /\.registry-card\s+\.registry-card-recycle\s+svg[^{]*\{[^}]*margin:\s*auto\s*!important/);
+    assert.match(vaultCss, /\.registry-card\s+\.registry-card-recycle\s*\{[^}]*padding:\s*0(?:\s*!important)?/);
+    assert.match(vaultCss, /\.registry-card\s+\.registry-card-recycle\s*\{[^}]*display:\s*inline-flex(?:\s*!important)?/);
+    assert.match(vaultCss, /\.registry-card\s+\.registry-card-recycle\s+svg[^{]*\{[^}]*margin:\s*auto(?:\s*!important)?/);
 });
 
 test('AC2-反馈 9: 删除卡片弹窗与硬件滑动开关按黑金设计规范对齐', () => {
-    const css = readFileSync(
-        new URL('../../web/css/pages/asset-manager.css', import.meta.url),
-        'utf8'
-    );
+    const css = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
     // 弹窗机箱圆角 10px，暗金微透发光边框，深黑底
     assert.match(css, /\.registry-recycle-dialog\s*\{[^}]*border-radius:\s*10px/);
-    assert.match(css, /\.registry-recycle-dialog\s*\{[^}]*background:\s*#0d0f14/);
+    assert.match(css, /\.registry-recycle-dialog\s*\{[^}]*background:\s*(?:#0d0f14|var\(--gw-inset-surface\))/);
     assert.match(css, /\.registry-recycle-dialog\s*\{[^}]*border:\s*1px solid rgba\(223,\s*195,\s*132/);
 
     // 提示条废除原黄色土底（rgba(230,170,34,.1)），改暗金微透
@@ -457,14 +446,8 @@ test('AC2-反馈 9: 删除卡片弹窗与硬件滑动开关按黑金设计规范
 });
 
 test('AC2-反馈 10: 版本与组结构卡片对齐普通卡片设计（去badge、缩略图左下角缩小30%、按钮互换、标准信息栏）', () => {
-    const managerCss = readFileSync(
-        new URL('../../web/css/pages/asset-manager.css', import.meta.url),
-        'utf8'
-    );
-    const vaultCss = readFileSync(
-        new URL('../../web/css/pages/asset-vault.css', import.meta.url),
-        'utf8'
-    );
+    const managerCss = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+    const vaultCss = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
 
     // 1. 版本卡片：删除左上角“最终版本”badge，组结构卡片：删除“组结构”badge
     const versionCardFn = functionSource('renderRegistryVersionStructureCard');

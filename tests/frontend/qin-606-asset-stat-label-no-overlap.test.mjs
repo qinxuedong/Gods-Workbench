@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // QIN-694 后：2/3 不再永远钉死，13 卡单排以固有宽扩展或横滚；徽标省略策略保留，且不得压到「资产总量」。
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => String(relativePath).endsWith('.css') ? readCssAggregate(path.join(root, relativePath)) : readFileSync(path.join(root, relativePath), 'utf8');
 
 const vaultCss = read('web/css/pages/asset-vault.css');
 const js = readFileSync(path.join(root, 'web/js/modules/asset-manager.js'), 'utf8');

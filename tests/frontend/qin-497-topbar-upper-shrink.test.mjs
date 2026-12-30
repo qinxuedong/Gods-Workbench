@@ -1,3 +1,4 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 // QIN-497 (GitHub #507)：素材页 / 工作流页上层机架须参与共享的收缩与省略规则。
 // 回归门禁：这两页长期缺 `.master-deck-upper` 语义类，QIN-491 的行内可收缩修复
 // 对它们无效，中央状态位保持 `shrink-0` 且不省略，项目名稍长就把播控 / 时钟 / 排期
@@ -7,7 +8,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const css = readFileSync(new URL('../../web/css/base/hardware-design-system.css', import.meta.url), 'utf8');
+const css = readCssAggregate(new URL('../../web/css/base/hardware-design-system.css', import.meta.url));
 const readPage = (name) => readFileSync(new URL(`../../web/pages/${name}`, import.meta.url), 'utf8');
 
 const LEGACY_PAGES = ['assets.html', 'workflow.html'];

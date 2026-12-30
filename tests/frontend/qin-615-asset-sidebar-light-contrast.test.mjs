@@ -1,8 +1,9 @@
+import { readCssAggregate } from './css-aggregate.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const css = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const css = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 const embed = readFileSync(new URL('../../web/embeds/asset-manager.html', import.meta.url), 'utf8');
 const inspectorStart = css.indexOf('.asset-detail-inspector {\n');
 const inspectorEnd = css.indexOf('.asset-detail-media-canvas-help {', inspectorStart);
