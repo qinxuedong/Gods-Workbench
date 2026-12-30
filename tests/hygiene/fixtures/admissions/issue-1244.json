@@ -3,6 +3,7 @@
   "issue": 1244,
   "authorization_basis": "GitHub Issue #1244 (QIN-857), PM Option B design-approved split of asset-manager deferred submodules (preview/settings/organize/media-canvas), 2026-12-30",
   "files": [
+    "tests/contracts/assets/test_qin_721_cross_root_reuse.py",
     "tests/contracts/projects/test_project_detail_frontend_runtime.py",
     "tests/contracts/projects/test_unified_entry.py",
     "tests/frontend/asset-manager-deferred-split.test.mjs",
