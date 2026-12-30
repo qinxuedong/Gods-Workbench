@@ -1,4 +1,4 @@
-// API 设置域：薄入口引导（图标刷新、浮窗注册、全局事件与 window.onload 启动）
+// API 设置域：薄入口引导（图标刷新、浮窗注册、全局事件与首屏加载启动）
 
 function refreshIcons(){ if(window.lucide) lucide.createIcons(); }
 
