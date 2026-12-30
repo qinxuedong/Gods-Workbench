@@ -15,7 +15,7 @@ def test_project_creation_reads_back_real_gates_and_keeps_retry_key_until_verifi
     node = shutil.which("node")
     if not node:
         pytest.skip("Node unavailable for frontend runtime contract")
-    source_path = ROOT / "web/js/controllers/projects-controller.js"
+    source_path = ROOT / "web/js/modules/projects/create-modal.js"
     script = r"""
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -74,7 +74,8 @@ const fetch = async (url, init) => {
     ]
   };}};
 };
-const context = {assert, state, window, document, localStorage, dateInputTimestamp, selectProject,
+const ctx = {selectProject, render, load: async () => {}, fetchCounts: async () => {}};
+const context = {assert, state, ctx, window, document, localStorage, dateInputTimestamp, selectProject,
   render, showToast, setDispatchStatus, HardwareDeck, fetch, console, encodeURIComponent, Uint8Array};
 vm.createContext(context);
 vm.runInContext(source.slice(start, end), context);

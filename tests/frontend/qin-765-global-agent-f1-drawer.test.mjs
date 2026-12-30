@@ -36,10 +36,28 @@ const SCRIPT = {
   floating: path.join(ROOT, 'web/js/core/floating-dismissal.js'),
   omnibar: path.join(ROOT, 'web/js/core/omnibar.js'),
   home: path.join(ROOT, 'web/js/controllers/home-controller.js'),
-  projects: path.join(ROOT, 'web/js/controllers/projects-controller.js'),
+  projects: [
+    'web/js/modules/projects/shared.js',
+    'web/js/modules/projects/render.js',
+    'web/js/modules/projects/create-modal.js',
+    'web/js/modules/projects/actions.js',
+    'web/js/modules/projects/global-trash.js',
+    'web/js/modules/projects/archive-io.js',
+    'web/js/controllers/projects-controller.js',
+  ].map(rel => path.join(ROOT, rel)),
   production: path.join(ROOT, 'web/js/controllers/production-controller.js'),
   settings: path.join(ROOT, 'web/js/controllers/settings.js'),
-  canvas: path.join(ROOT, 'web/js/modules/canvas-workspace.js'),
+  canvas: [
+    'web/js/modules/canvas-workspace/shared.js',
+    'web/js/modules/canvas-workspace/catalog-load.js',
+    'web/js/modules/canvas-workspace/wiring.js',
+    'web/js/modules/canvas-workspace/port-order.js',
+    'web/js/modules/canvas-workspace/persistence-jobs.js',
+    'web/js/modules/canvas-workspace/render.js',
+    'web/js/modules/canvas-workspace/interactions.js',
+    'web/js/modules/canvas-workspace/integrations.js',
+    'web/js/modules/canvas-workspace.js',
+  ].map(rel => path.join(ROOT, rel)),
 };
 
 const PRODUCT_GLOBALS = [
@@ -83,7 +101,9 @@ async function importFreshScript(sourcePath) {
   const dir = mkdtempSync(path.join(tmpdir(), 'gw-qin765-'));
   tempDirs.push(dir);
   const file = path.join(dir, `product-script-${++scriptSeq}.mjs`);
-  writeFileSync(file, readFileSync(sourcePath, 'utf8'), 'utf8');
+  const paths = Array.isArray(sourcePath) ? sourcePath : [sourcePath];
+  const combined = paths.map(p => readFileSync(p, 'utf8')).join('\n');
+  writeFileSync(file, combined, 'utf8');
   await import(pathToFileURL(file).href);
 }
 
