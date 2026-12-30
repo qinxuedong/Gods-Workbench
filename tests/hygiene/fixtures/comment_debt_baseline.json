@@ -68,7 +68,6 @@
     "gw/core/platform.py": 1,
     "gw/core/runtime_paths.py": 2,
     "gw/core/sqlite_vec_engine.py": 2,
-    "gw/core/storage.py": 27,
     "gw/core/team_messages.py": 1,
     "gw/core/trusted_local.py": 4,
     "gw/core/write_window.py": 1,

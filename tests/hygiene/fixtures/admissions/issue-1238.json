@@ -1,0 +1,24 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1238,
+  "authorization_basis": "GitHub Issue #1238 (QIN-851), 拆解 gw/core/storage.py 为 12 个无环深模块与兼容门面",
+  "files": [
+    "gw/core/storage.py",
+    "gw/core/json_state.py",
+    "gw/core/path_security.py",
+    "gw/core/file_locks.py",
+    "gw/core/runtime_backup.py",
+    "gw/core/storage_paths.py",
+    "gw/core/mount_probe.py",
+    "gw/core/project_workspace_paths.py",
+    "gw/core/project_media_paths.py",
+    "gw/core/project_workspace_cleanup.py",
+    "gw/core/output_paths.py",
+    "gw/core/project_manifest.py",
+    "gw/core/project_archive.py",
+    "tests/hygiene/fixtures/code_health_baseline.json",
+    "tests/hygiene/fixtures/comment_debt_baseline.json",
+    "tests/hygiene/fixtures/admissions/issue-1238.json"
+  ],
+  "notes": "QIN-851 将 gw/core/storage.py 拆解为 12 个无环深模块并收缩为兼容门面，同步摘牌代码健康与注释债务基线。"
+}
