@@ -242,7 +242,7 @@ function makeBrowserSkip() {
 }
 
 const PY_RUNTIME_AUDIT = String.raw`
-import json, math, os, re, shutil, socket, sys, tempfile, threading, time
+import json, math, os, re, shutil, socket, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
 import uvicorn
 from playwright.sync_api import sync_playwright
@@ -413,15 +413,30 @@ try:
             assert f1["userBorder"] == f1["accentComputed"], f"F1 {theme} 用户气泡 border 与 accent 不一致: {f1}"
             ctx.close()
 
-        # 4) signalFlowAccentColor 画笔对比度 + 资产库左侧目录树双主题未选中/选中对比度 >= 4.5:1
+        # 4) signalFlowAccentColor 画笔对比度 + 资产库左侧目录树真实免登指针点击选中与双主题对比度 >= 4.5:1
+        AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "admin", "X-User-Id": "qin859-audit"}
+        def api_req(method, path, payload=None):
+            data = json.dumps(payload).encode("utf-8") if payload is not None else None
+            hdrs = dict(AUTH)
+            if data is not None:
+                hdrs["Content-Type"] = "application/json"
+            req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=hdrs, method=method)
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8") or "{}")
+
+        _, proj_resp = api_req("POST", "/api/asset-registry/projects", {"name": "审计项目", "project_type": "other"})
+        pid = proj_resp["project"]["project_id"]
+        api_req("POST", "/api/canvases", {"project_id": pid, "title": "审计画布A", "mode": "classic"})
+        api_req("POST", "/api/canvases", {"project_id": pid, "title": "审计画布B", "mode": "smart"})
+
         for theme in ("dark", "light"):
-            ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, extra_http_headers=AUTH)
             page = ctx.new_page()
             page.add_init_script(f"localStorage.setItem('studio_theme','{theme}');localStorage.setItem('canvas_theme','{theme}');localStorage.setItem('theme','{theme}');")
-            page.route("**/api/asset-auth/status**", auth_mock)
             page.goto(f"http://127.0.0.1:{port}/static/embeds/asset-manager.html", wait_until="load", timeout=15000)
-            page.wait_for_selector(".asset-tree-node .asset-tree-row", timeout=10000)
-            page.wait_for_timeout(300)
+            page.wait_for_function("() => { const sk = document.getElementById('assetManagerBootSkeleton'); return !sk || sk.hidden || getComputedStyle(sk).display === 'none'; }", timeout=15000)
+            page.wait_for_selector(".asset-tree-node:not(.is-empty) > .asset-tree-row", state="visible", timeout=10000)
+            page.wait_for_timeout(400)
             brush = page.evaluate("""async () => {
                 const mod = await import('/static/js/modules/asset-manager/settings.js');
                 return mod.signalFlowAccentColor();
@@ -432,9 +447,13 @@ try:
                 assert contrast(brush, "#fcfbf8") >= 3.0 and contrast(brush, "#eae8e2") >= 3.0, f"亮色画笔对比度不足 3:1: {brush}"
             else:
                 assert contrast(brush, "#090a0d") >= 3.0, f"暗色画笔对比度不足 3:1: {brush}"
-            rows = page.locator(".asset-tree-node .asset-tree-row")
-            assert rows.count() >= 2, f"资产库左侧目录树节点不足 ({theme}): {rows.count()}"
-            rows.first.evaluate("el => el.click()")
+            canvas_toggle = page.locator('[data-asset-tree-toggle="system:canvas-assets"]').first
+            canvas_toggle.click(timeout=10000)
+            page.wait_for_function("""() => [...document.querySelectorAll('.asset-tree-node:not(.is-empty) > .asset-tree-row .asset-tree-count')].filter(el => el.textContent.trim().length > 0).length >= 2""", timeout=10000)
+            counted_rows = page.locator(".asset-tree-node:not(.is-empty) > .asset-tree-row").filter(has=page.locator(".asset-tree-count", has_text=re.compile(r"^\d+$")))
+            assert counted_rows.count() >= 2, f"展开画布资产后带非空计数的非空节点不足 2 个 ({theme}): {counted_rows.count()}"
+            counted_rows.nth(1).click(timeout=10000)
+            page.wait_for_selector(".asset-tree-node.is-selected", timeout=5000)
             page.wait_for_timeout(150)
             tree_audit = page.evaluate("""() => {
                 const opaqueBg = (el) => {
@@ -450,34 +469,38 @@ try:
                     if (!node) return null;
                     const row = node.querySelector(':scope > .asset-tree-row');
                     const name = row?.querySelector('.asset-tree-name');
-                    const icon = row?.querySelector('.asset-tree-icon');
                     const count = row?.querySelector('.asset-tree-count');
                     return {
+                        classes: node.className,
+                        isFirstChild: node.parentElement?.firstElementChild === node,
+                        opacity: parseFloat(getComputedStyle(node).opacity || '1'),
                         panelBg: opaqueBg(row?.parentElement),
                         rowBg: row ? getComputedStyle(row).backgroundColor : null,
+                        nameText: name ? name.textContent.trim() : '',
                         nameColor: name ? getComputedStyle(name).color : null,
-                        iconColor: icon ? getComputedStyle(icon).color : null,
+                        countText: count ? count.textContent.trim() : '',
                         countColor: count ? getComputedStyle(count).color : null,
                     };
                 };
-                let sel = document.querySelector('.asset-tree-node.is-selected');
-                if (!sel) {
-                    const firstNode = document.querySelector('.asset-tree-node');
-                    if (firstNode) { firstNode.classList.add('is-selected', 'is-path'); sel = firstNode; }
-                }
-                const unsel = document.querySelector('.asset-tree-node:not(.is-selected)');
-                return { sel: readNode(sel), unsel: readNode(unsel) };
+                const sels = [...document.querySelectorAll('.asset-tree-node.is-selected')];
+                const unsels = [...document.querySelectorAll('.asset-tree-node:not(.is-selected):not(.is-empty)')];
+                const unselWithCount = unsels.find(n => /^\\d+$/.test((n.querySelector(':scope > .asset-tree-row .asset-tree-count')?.textContent || '').trim())) || null;
+                return { selCount: sels.length, sel: readNode(sels[0]), unsel: readNode(unselWithCount) };
             }""")
-            assert tree_audit["sel"] and tree_audit["unsel"], f"资产库目录树缺少选中/未选中样本 ({theme}): {tree_audit}"
+            assert tree_audit["selCount"] == 1, f"真实指针点击后自然选中数应为 1 ({theme}): {tree_audit}"
+            assert tree_audit["sel"] and tree_audit["unsel"], f"资产库目录树缺少真实选中/未选中样本 ({theme}): {tree_audit}"
+            assert not tree_audit["sel"]["isFirstChild"], f"真实指针点击样本不得为首个子节点 ({theme}): {tree_audit['sel']}"
             for kind in ("unsel", "sel"):
                 sample = tree_audit[kind]
+                assert sample["opacity"] >= 0.99, f"目录树样本 {theme}/{kind} 不得为半透明空节点: {sample}"
+                assert len(sample["nameText"]) > 0, f"目录树样本 {theme}/{kind} 名称为空: {sample}"
+                assert re.match(r"^\d+$", sample["countText"]), f"目录树样本 {theme}/{kind} 缺少真实数字计数: {sample}"
                 eff_bg = composite_over(sample["rowBg"], sample["panelBg"])
                 name_cr = contrast(sample["nameColor"], eff_bg)
+                count_cr = contrast(sample["countColor"], eff_bg)
+                print(f"TREE_CONTRAST {theme}/{kind} name={sample['nameText']}({name_cr:.2f}:1) count={sample['countText']}({count_cr:.2f}:1) effBg={eff_bg}")
                 assert name_cr >= 4.5, f"资产库目录树 {theme}/{kind} 名称对比度不足 4.5:1 ({name_cr:.2f}:1): {sample}"
-                if sample["countColor"]:
-                    count_min = 4.5 if theme == "light" else 3.0
-                    count_cr = contrast(sample["countColor"], eff_bg)
-                    assert count_cr >= count_min, f"资产库目录树 {theme}/{kind} 计数对比度不足 {count_min}:1 ({count_cr:.2f}:1): {sample}"
+                assert count_cr >= 4.5, f"资产库目录树 {theme}/{kind} 计数对比度不足 4.5:1 ({count_cr:.2f}:1): {sample}"
             ctx.close()
 
         browser.close()

@@ -12,6 +12,7 @@ html:has(> body.gw-page--asset-manager) {
   --shadow:rgb(0 0 0 / .24); --gold-bright:var(--gold-flare);
 }
 /* 明色偏好继承 hardware-tokens.css 唯一 --gw-* 亮色真源，此处仅保留页内额外回退。 */
+html:not([data-theme="light"]) body.gw-page--asset-manager .asset-tree-node:not(.is-selected) > .asset-tree-row .asset-tree-count { color:var(--gw-text-muted); }
 html[data-theme="light"]:has(> body.gw-page--asset-manager) {
   color-scheme:light;
   --gold-flare:#eddab3;
