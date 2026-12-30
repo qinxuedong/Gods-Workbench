@@ -26,12 +26,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from gw import __version__
 from gw.api.routes_agent_references import router as agent_references_router
 from gw.api.routes_ai import router as ai_router
+from gw.api.routes_asset_collect import router as asset_collect_router
 from gw.api.routes_asset_library import router as asset_library_router
 from gw.api.routes_asset_registry import router as asset_registry_router
-from gw.api.routes_fonts import router as fonts_router
-from gw.api.routes_asset_collect import router as asset_collect_router
 from gw.api.routes_asset_registry import unassigned_router as asset_unassigned_router
 from gw.api.routes_asset_review import router as asset_review_router
 from gw.api.routes_auth import router as auth_router
@@ -41,6 +41,7 @@ from gw.api.routes_decision import router as decision_router
 from gw.api.routes_entities import router as entities_router
 from gw.api.routes_episode_pipeline import router as episode_pipeline_router
 from gw.api.routes_export import router as export_router
+from gw.api.routes_fonts import router as fonts_router
 from gw.api.routes_god_canvas import jobs_router
 from gw.api.routes_god_canvas import router as god_canvas_router
 from gw.api.routes_local_accounts import router as local_accounts_router
@@ -65,12 +66,11 @@ from gw.core.config import (
     resolve_auth_mode,
 )
 from gw.core.errors import CleanroomException
+from gw.core.platform import RELEASE_AUTHORIZED
 from gw.core.write_window import (
     WriteWindowClosed,
     install_write_window_middleware,
 )
-from gw import __version__
-from gw.core.platform import RELEASE_AUTHORIZED
 from gw.god_workflow.routes import router as god_workflow_router
 from gw.observability import telemetry as observability_telemetry
 from gw.video_tasks.routes import router as video_tasks_router
@@ -211,11 +211,10 @@ async def _app_lifespan(app: FastAPI):
                 if _r.path:
                     _version = probe_tool_version(_r.path)
                     _parts.append(
-                        "%s=有 来源=%s 版本=%s"
-                        % (_tool_name, _r.source, _version or "未知")
+                        "{}=有 来源={} 版本={}".format(_tool_name, _r.source, _version or "未知")
                     )
                 else:
-                    _parts.append("%s=无 来源=%s" % (_tool_name, _r.source))
+                    _parts.append(f"{_tool_name}=无 来源={_r.source}")
             logging.getLogger("gw.api.app").info("FFmpeg 自检：%s", "；".join(_parts))
         except Exception:  # pragma: no cover - 自检失败绝不阻断启动
             logging.getLogger("gw.api.app").warning("FFmpeg 自检执行异常（不阻断启动）")

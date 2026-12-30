@@ -45,8 +45,8 @@ DRIVERS = (
 
 
 def _git(*args: str) -> str:
-    result = subprocess.run(
-        ["git", *args], check=True, capture_output=True, text=True
+    result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
+        ["git", *args], check=True, capture_output=True, text=True  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
     )
     return result.stdout.strip()
 

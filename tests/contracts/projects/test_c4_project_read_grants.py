@@ -19,12 +19,12 @@ import re
 
 from fastapi.testclient import TestClient
 
-OWNER_TOKEN = "c4-owner-token"
-OTHER_TOKEN = "c4-other-token"
-THIRD_TOKEN = "c4-third-token"
-GOV_TOKEN = "c4-gov-token"
-ADMIN_TOKEN = "c4-admin-token"
-READONLY_TOKEN = "c4-readonly-token"
+OWNER_TOKEN = "c4-owner-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+OTHER_TOKEN = "c4-other-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+THIRD_TOKEN = "c4-third-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+GOV_TOKEN = "c4-gov-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+ADMIN_TOKEN = "c4-admin-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+READONLY_TOKEN = "c4-readonly-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 OWNER = {"Authorization": "Bearer " + OWNER_TOKEN, "X-User-Role": "editor"}
 OTHER = {"Authorization": "Bearer " + OTHER_TOKEN, "X-User-Role": "editor"}

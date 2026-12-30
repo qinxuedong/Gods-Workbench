@@ -332,10 +332,9 @@ def test_qin_721_reuses_shot_vectors_without_encoding(tmp_path, monkeypatch):
         asset_b = _asset_by_storage_root("qin721_nas", "clip.mp4")
         assert asset_b["sha256"] == asset_a["sha256"]
 
-        with SQLiteVecEngine(db_path) as engine:
-            with engine._lock:
-                rows_b = engine._db.execute(
-                    """SELECT s.shot_index, er.content_hash, er.sample_index, v.embedding
+        with SQLiteVecEngine(db_path) as engine, engine._lock:
+            rows_b = engine._db.execute(
+                """SELECT s.shot_index, er.content_hash, er.sample_index, v.embedding
                        FROM mvp1_shot_embedding_rows er
                        JOIN mvp1_shots s
                          ON s.row_id = er.shot_row_id
@@ -343,8 +342,8 @@ def test_qin_721_reuses_shot_vectors_without_encoding(tmp_path, monkeypatch):
                        JOIN mvp1_shot_vectors v ON v.rowid = er.embedding_id
                        WHERE s.asset_id = ?
                        ORDER BY s.shot_index, er.sample_index""",
-                    (asset_b["asset_id"],),
-                ).fetchall()
+                (asset_b["asset_id"],),
+            ).fetchall()
         expected_blob = struct.pack(f"<{len(seeded)}f", *seeded)
         assert len(rows_b) == 2
         assert {str(row[1]) for row in rows_b} == {

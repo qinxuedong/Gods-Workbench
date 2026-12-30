@@ -94,7 +94,7 @@ def _wait_job(job_id: str, timeout: float = 30.0) -> dict:
         if job["status"] not in ("queued", "running", "paused"):
             return job
         time.sleep(0.05)
-    raise AssertionError("预热任务超时未结束：%s" % job_id)
+    raise AssertionError(f"预热任务超时未结束：{job_id}")
 
 
 def _wait_status(job_id: str, statuses: tuple[str, ...], timeout: float = 15.0) -> dict:
@@ -104,7 +104,7 @@ def _wait_status(job_id: str, statuses: tuple[str, ...], timeout: float = 15.0) 
         if job["status"] in statuses:
             return job
         time.sleep(0.03)
-    raise AssertionError("预热任务未进入状态 %s：%s" % (statuses, job_id))
+    raise AssertionError(f"预热任务未进入状态 {statuses}：{job_id}")
 
 
 def _cache_files(runtime: dict[str, Path]) -> list[Path]:
@@ -119,7 +119,7 @@ def _cache_files(runtime: dict[str, Path]) -> list[Path]:
 
 
 def test_preview_all_endpoint_returns_async_job(media_runtime: dict[str, Path]) -> None:
-    asset_ids = [_register_asset(media_runtime, "preview-%d.png" % index)[0] for index in range(3)]
+    asset_ids = [_register_asset(media_runtime, f"preview-{index}.png")[0] for index in range(3)]
 
     with TestClient(create_app()) as client:
         started = time.monotonic()
@@ -134,7 +134,7 @@ def test_preview_all_endpoint_returns_async_job(media_runtime: dict[str, Path]) 
         assert data["scope"] == "library"
         assert data["total"] == len(asset_ids)
         job_id = data["job_id"]
-        assert data["poll_hint"] == "/api/asset-thumbnails/jobs/%s" % job_id
+        assert data["poll_hint"] == f"/api/asset-thumbnails/jobs/{job_id}"
         # 真异步：3 项 × 300ms 限速远未跑完，POST 已返回。
         assert elapsed < 0.7, elapsed
 
@@ -159,10 +159,10 @@ def test_preview_all_endpoint_returns_async_job(media_runtime: dict[str, Path]) 
 
 
 def test_preview_all_is_idempotent_across_runs(media_runtime: dict[str, Path]) -> None:
-    asset_ids = [_register_asset(media_runtime, "repeat-%d.png" % index)[0] for index in range(2)]
+    asset_ids = [_register_asset(media_runtime, f"repeat-{index}.png")[0] for index in range(2)]
 
     job_id, poll_hint, total = media_repo.start_preview_all_job({"throttle_ms": 0})
-    assert poll_hint == "/api/asset-thumbnails/jobs/%s" % job_id
+    assert poll_hint == f"/api/asset-thumbnails/jobs/{job_id}"
     assert total == len(asset_ids)
     first = _wait_job(job_id)
     assert first["status"] == "succeeded", first
@@ -246,7 +246,7 @@ def test_preview_all_rebuild_clears_then_regenerates(
 ) -> None:
     """AC3：``mode="rebuild"`` 先清空缓存树，再全量重生成（skipped 必须为 0）。"""
     for index in range(2):
-        _register_asset(media_runtime, "rebuild-%d.png" % index)
+        _register_asset(media_runtime, f"rebuild-{index}.png")
 
     first_id, _, _ = media_repo.start_preview_all_job({"throttle_ms": 0})
     first = _wait_job(first_id)
@@ -329,7 +329,7 @@ def test_preview_all_reuses_running_job_instead_of_duplicating(
     media_runtime: dict[str, Path],
 ) -> None:
     for index in range(2):
-        _register_asset(media_runtime, "dedupe-%d.png" % index)
+        _register_asset(media_runtime, f"dedupe-{index}.png")
 
     first_id, _, _ = media_repo.start_preview_all_job({"throttle_ms": 400})
     second_id, _, _ = media_repo.start_preview_all_job({"throttle_ms": 400})
@@ -373,7 +373,7 @@ def test_preview_all_reconciles_interrupted_job(media_runtime: dict[str, Path]) 
 
     job_id, poll_hint, total = media_repo.start_preview_all_job({"throttle_ms": 0})
     assert job_id != "pjob_9001", "遗留 running 记录不得被复用"
-    assert poll_hint == "/api/asset-thumbnails/jobs/%s" % job_id
+    assert poll_hint == f"/api/asset-thumbnails/jobs/{job_id}"
     assert total == 1
 
     interrupted = media_repo.get_job("pjob_9001")["task"]
@@ -416,7 +416,7 @@ def test_preview_all_runs_items_concurrently_without_losing_any(
     """并发预热必须逐项落盘：并发不是「抽样」或「只跑第一批」。"""
     count = 12
     for index in range(count):
-        _register_asset(media_runtime, "parallel-%d.png" % index)
+        _register_asset(media_runtime, f"parallel-{index}.png")
 
     job_id, _, total = media_repo.start_preview_all_job(
         {"throttle_ms": 0, "workers": 4}
@@ -436,7 +436,7 @@ def test_preview_all_pause_freezes_progress_then_resume_finishes(
     """暂停后进度不再推进；继续后把剩余项跑完。"""
     count = 12
     for index in range(count):
-        _register_asset(media_runtime, "pause-%d.png" % index)
+        _register_asset(media_runtime, f"pause-{index}.png")
 
     job_id, _, total = media_repo.start_preview_all_job(
         {"workers": 1, "throttle_ms": 500}
@@ -470,7 +470,7 @@ def test_preview_all_cancel_stops_early_and_reports_partial_result(
     """取消必须在跑完之前停：状态为 cancelled，并如实回报已完成项。"""
     count = 12
     for index in range(count):
-        _register_asset(media_runtime, "cancel-%d.png" % index)
+        _register_asset(media_runtime, f"cancel-{index}.png")
 
     job_id, _, total = media_repo.start_preview_all_job(
         {"workers": 1, "throttle_ms": 500}

@@ -38,9 +38,7 @@ def isolated_server_environment(
     env = dict(source)
     for key in list(env):
         upper = key.upper()
-        if upper in {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "OPENAI_API_KEY"}:
-            env.pop(key, None)
-        elif any(
+        if upper in {"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "OPENAI_API_KEY"} or any(
             token in upper
             for token in ("TOKEN", "SECRET", "PASSWORD", "COOKIE", "API_KEY")
         ):

@@ -164,11 +164,10 @@ def _tracks(
                 clip = dict(raw)
                 clip["_track_kind"] = kind
                 audio.append(clip)
-            elif kind in {"subtitle", "subtitles", "caption"}:
-                if clips:
-                    _fail(
-                        400, "UNSUPPORTED_SUBTITLE_TRACK", "母带导出暂不支持独立字幕轨"
-                    )
+            elif kind in {"subtitle", "subtitles", "caption"} and clips:
+                _fail(
+                    400, "UNSUPPORTED_SUBTITLE_TRACK", "母带导出暂不支持独立字幕轨"
+                )
     if not video:
         _fail(400, "EMPTY_VIDEO_TIMELINE", "时间线没有可导出的视频片段")
     return video, audio
@@ -393,7 +392,7 @@ def build_ffmpeg_command(
 
 
 def _run(command: list[str], *, timeout: int) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(command, capture_output=True, timeout=timeout, check=False)
+    return subprocess.run(command, capture_output=True, timeout=timeout, check=False)  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
 
 
 def _hardware_encoder(ffmpeg_path: str) -> str | None:
@@ -554,3 +553,4 @@ def render_master_mp4(
     if last_error:
         raise last_error
     _fail(500, "MASTER_EXPORT_FAILED", "FFmpeg 未能生成有效母带")
+    raise RuntimeError("unreachable")

@@ -55,6 +55,7 @@ from typing import Any
 from gw.asset_library.service import default_asset_library_service
 from gw.core import audit as audit_log
 from gw.core.errors import CleanroomException
+from gw.core.runtime_paths import resolve_runtime_paths
 from gw.god_canvas.service import default_god_canvas_service
 from gw.observability import telemetry
 from gw.observability.models import (
@@ -77,7 +78,6 @@ from gw.observability.models import (
     SeriesMetric,
 )
 from gw.projects_hub.service import default_projects_service
-from gw.core.runtime_paths import resolve_runtime_paths
 
 CONTRACT_VERSION = "p12-a4-1"
 SERVICE_NAME = "observability"
@@ -240,7 +240,8 @@ def _validate_limit(limit: Any | None) -> int:
     if limit is None or limit == "":
         return DEFAULT_LIMIT
     value = _coerce_int(limit, "limit")
-    assert value is not None
+    if value is None:
+        raise RuntimeError("limit value missing")
     if value < 1 or value > MAX_LIMIT:
         raise CleanroomException(
             status_code=400,
@@ -488,7 +489,7 @@ class ObservabilityService:
         gaps: list[str] = []
         unknown = [name for name in requested if name not in telemetry.KNOWN_METRICS]
         for name in unknown:
-            gaps.append("指标 %s 不在真实采样白名单内，未返回任何点" % name)
+            gaps.append(f"指标 {name} 不在真实采样白名单内，未返回任何点")
         for name in requested:
             if name not in telemetry.KNOWN_METRICS:
                 metrics.append(
@@ -504,7 +505,7 @@ class ObservabilityService:
                         metric=name, data_status=DataStatus.DEGRADED, points=points
                     )
                 )
-                gaps.append("指标 %s 真实采样不足 2 点，未渲染曲线（禁止插值）" % name)
+                gaps.append(f"指标 {name} 真实采样不足 2 点，未渲染曲线（禁止插值）")
             else:
                 metrics.append(
                     SeriesMetric(metric=name, data_status=DataStatus.OK, points=points)
@@ -1061,9 +1062,7 @@ class ObservabilityService:
                 return True
             if win_start_ms is not None and ts_ms < win_start_ms:
                 return False
-            if win_end_ms is not None and ts_ms > win_end_ms:
-                return False
-            return True
+            return not (win_end_ms is not None and ts_ms > win_end_ms)
 
         def _task_matches_filters(task: ObservabilityTask) -> bool:
             return (
@@ -1565,8 +1564,7 @@ class ObservabilityService:
                     HealthCheck(
                         name="metrics_series",
                         status="ok",
-                        message_safe="指标采样存储可读，当前共 %d 个真实采样点"
-                        % sample_total,
+                        message_safe=f"指标采样存储可读，当前共 {sample_total} 个真实采样点",
                     )
                 )
             else:
@@ -1589,7 +1587,7 @@ class ObservabilityService:
                 HealthCheck(
                     name="source_registry",
                     status="ok",
-                    message_safe="已真实登记 %d 个数据源" % len(registered),
+                    message_safe=f"已真实登记 {len(registered)} 个数据源",
                 )
             )
         else:

@@ -349,7 +349,7 @@ def test_listener_rejects_wildcard_and_multiple_pids(monkeypatch):
         psutil,
         "net_connections",
         lambda **_: [
-            S(status=psutil.CONN_LISTEN, laddr=S(port=8188, ip="0.0.0.0"), pid=42)
+            S(status=psutil.CONN_LISTEN, laddr=S(port=8188, ip="0.0.0.0"), pid=42)  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
         ],
     )
     assert ProcessBackend().listener(8188) is None
@@ -454,6 +454,7 @@ def test_bridge_command_bound_to_subject(client, monkeypatch):
 def test_qin_583_comfy_control_status_is_async_nonblocking():
     """QIN-583: 验证 GET /comfy-control 为 async 异步端点，不阻塞单进程事件循环。"""
     import asyncio
+
     from gw.god_workflow import routes
 
     assert asyncio.iscoroutinefunction(routes.comfy_control_status), (
@@ -464,6 +465,7 @@ def test_qin_583_comfy_control_status_is_async_nonblocking():
 def test_qin_583_probe_fast_fail_timeout(monkeypatch):
     """QIN-583: 验证 probe 使用紧凑超时 (<= 0.5s) 快速失败。"""
     import httpx
+
     from gw.god_workflow import comfy_control
 
     observed_timeout = None

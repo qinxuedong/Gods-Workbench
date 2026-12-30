@@ -17,7 +17,6 @@
 import json
 
 from gw.asset_registry import repository as repo
-
 from tools.scene_detection_coverage import collect_coverage, main
 
 

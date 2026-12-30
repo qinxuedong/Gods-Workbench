@@ -6,7 +6,6 @@ import runpy
 import sys
 from importlib import import_module
 
-
 DEFAULT_CPU_THREADS = 16
 
 try:

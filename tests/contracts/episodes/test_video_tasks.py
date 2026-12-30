@@ -1,5 +1,6 @@
 """视频任务的契约、恢复、安全边界与本地媒体路径回归。"""
 
+import contextlib
 import json
 import shutil
 import socket
@@ -104,7 +105,7 @@ def _make_clip(path, *, size="64x64", rate=10, duration="0.5"):
         "+faststart",
         str(path),
     ]
-    result = subprocess.run(command, capture_output=True, timeout=45, check=False)
+    result = subprocess.run(command, capture_output=True, timeout=45, check=False)  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
     assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
     assert path.is_file() and path.stat().st_size > 0
     return path
@@ -154,10 +155,8 @@ def _provider_server(video_path, mode="success"):
                 return
             if state["mode"] == "unknown":
                 self.close_connection = True
-                try:
+                with contextlib.suppress(OSError):
                     self.connection.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
                 self.connection.close()
                 return
             self._json({"task_id": "upstream-test-1"})

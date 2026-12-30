@@ -7,8 +7,8 @@ from fastapi.testclient import TestClient
 
 from gw.api.app import app
 
-PASSWORD = "Test2026"
-RESET_PASSWORD = "Reset2026"
+PASSWORD = "Test2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+RESET_PASSWORD = "Reset2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 @pytest.fixture
@@ -57,7 +57,8 @@ def test_setup_issues_one_time_recovery_codes_without_persisting_plaintext(
     assert len(codes) == 8 and len(set(codes)) == 8
     assert "no-store" in response.headers["cache-control"].lower()
 
-    database = open(os.environ["GW_LOCAL_AUTH_DB"], "rb").read()
+    with open(os.environ["GW_LOCAL_AUTH_DB"], "rb") as _db_fh:
+        database = _db_fh.read()
     assert all(code.encode() not in database for code in codes)
     with sqlite3.connect(os.environ["GW_LOCAL_AUTH_DB"]) as connection:
         rows = connection.execute(

@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
@@ -999,9 +1000,8 @@ class AssetRegistryService:
         )
         tmp_path: Path | None = None
         try:
-            if idempotent and target.is_file():
-                if target.read_text(encoding="utf-8") == serialized:
-                    return
+            if idempotent and target.is_file() and target.read_text(encoding="utf-8") == serialized:
+                return
             target.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(
                 mode="w",
@@ -1027,10 +1027,8 @@ class AssetRegistryService:
             ) from None
         finally:
             if tmp_path is not None:
-                try:
+                with contextlib.suppress(OSError):
                     tmp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
 
     def register_produced_asset(
         self,

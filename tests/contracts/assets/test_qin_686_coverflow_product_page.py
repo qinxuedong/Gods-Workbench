@@ -7,13 +7,16 @@ import struct
 import zlib
 from urllib.parse import urlsplit
 
-import pytest
 import playwright.sync_api as browser_api
+import pytest
 from fastapi.testclient import TestClient
-from playwright_support import browser_channel_available, launch_chromium, open_playwright
+from playwright_support import (
+    browser_channel_available,
+    launch_chromium,
+    open_playwright,
+)
 
 from gw.api.app import app
-
 
 pytestmark = [
     pytest.mark.browser,

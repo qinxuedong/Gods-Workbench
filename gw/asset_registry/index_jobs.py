@@ -34,7 +34,7 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from queue import Empty, Queue
 from typing import Any
@@ -335,7 +335,7 @@ def _enrich_age_seconds_since(timestamp: object) -> float | None:
             parsed = None
     if parsed is None:
         return None
-    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    now_utc = datetime.now(UTC).replace(tzinfo=None)
     return max(0.0, (now_utc - parsed).total_seconds())
 
 
@@ -839,7 +839,7 @@ def _probe_cuda_gpu() -> dict[str, Any]:
             }
             if os.name == "nt":
                 run_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            completed = subprocess.run(
+            completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 [
                     executable,
                     "--query-gpu=name,memory.total,memory.free",
@@ -927,9 +927,7 @@ def recommend_index_concurrency(
         storage_info.get("has_network_mount")
         or str(storage_info.get("transport") or "") == "network"
     )
-    if network:
-        video_concurrency, hash_concurrency = 1, 1
-    elif memory > 0 and memory < 4 * GIB:
+    if network or memory > 0 and memory < 4 * GIB:
         video_concurrency, hash_concurrency = 1, 1
     elif memory >= 16 * GIB and cpu >= 16:
         video_concurrency, hash_concurrency = 4, 4
@@ -2738,10 +2736,8 @@ def _root_group_path_keys(member_ids, aliases):
         if isinstance(alias, dict):
             scan_path = alias.get("scan_path")
             if scan_path:
-                try:
+                with suppress(CleanroomException):
                     keys.add(storage.directory_path_key(str(scan_path)))
-                except CleanroomException:
-                    pass
     return keys
 
 
@@ -4062,10 +4058,7 @@ class IndexJobs:
         code = str(error_code or "INDEX_EXECUTION_FAILED")
         prev_code = job.get("last_failure_code")
         prev_count = int(job.get("consecutive_failures") or 0)
-        if prev_code == code:
-            consecutive = prev_count + 1
-        else:
-            consecutive = 1
+        consecutive = prev_count + 1 if prev_code == code else 1
         job.update(
             status="failed",
             phase=phase,
@@ -4210,9 +4203,8 @@ class IndexJobs:
                     if root_key and (entry_key == root_key or entry_key.startswith(prefix)):
                         root_used = True
                 for other_id, other in (raw.get("registration_ops") or {}).items():
-                    if other_id != operation_id and isinstance(other, dict):
-                        if other.get("path_key") == operation.get("path_key"):
-                            source_used = root_used = True
+                    if other_id != operation_id and isinstance(other, dict) and other.get("path_key") == operation.get("path_key"):
+                        source_used = root_used = True
                 root_state = default_storage_allowed_roots_service._state.read()
                 if any(
                     str(record.get("id") or "") == root_id
@@ -5291,8 +5283,8 @@ class IndexJobs:
 
     def _run_asr_transcription(self, job_id, attempt, request):
         """沿用资产任务队列，对授权范围中的可见视频生成台词和 FTS 文档。"""
-        from gw.asset_registry import repository as repo, transcript_index
-        from gw.asset_registry import asr_transcription
+        from gw.asset_registry import asr_transcription, transcript_index
+        from gw.asset_registry import repository as repo
 
         engine = str(request.get("engine") or "funasr")
         model = str(request.get("model") or "paraformer-zh")
@@ -5412,7 +5404,8 @@ class IndexJobs:
 
     def _run_video_descriptions(self, job_id, attempt, roots):
         """为显式范围内可见视频逐个镜头生成摘要；自动任务按最新开关执行。"""
-        from gw.asset_registry import repository as repo, video_descriptions
+        from gw.asset_registry import repository as repo
+        from gw.asset_registry import video_descriptions
 
         job = self._checkpoint(job_id, attempt)
         request = job.get("_request") or {}
@@ -5511,7 +5504,8 @@ class IndexJobs:
 
     def _run_content_labels(self, job_id, attempt, roots):
         """QIN-726：串行内容级标签批处理（图片受控 VLM 打标 + 视频投影 + 指纹复用）。"""
-        from gw.asset_registry import repository as repo, video_descriptions
+        from gw.asset_registry import repository as repo
+        from gw.asset_registry import video_descriptions
 
         job = self._checkpoint(job_id, attempt)
         request = job.get("_request") or {}
@@ -5776,10 +5770,7 @@ class IndexJobs:
                 current = self.store.read()["jobs"][job_id]
                 current["_content_label_checkpoint"] = cp
                 current.update(
-                    phase="tagging",
-                    scanned=progress["assets"],
-                    error_count=progress["failed"],
-                    result=progress,
+                    phase="tagging", scanned=progress["assets"], error_count=progress["failed"], result=progress,
                 )
                 current["version"] += 1
                 self._save(current)
@@ -5788,7 +5779,8 @@ class IndexJobs:
 
     def _enqueue_auto_video_descriptions(self, job, files, tasks, pre_commit_existing):
         """只为本次新建/改变视频镜头排队；不枚举历史资产做补跑。"""
-        from gw.asset_registry import repository as repo, video_descriptions
+        from gw.asset_registry import repository as repo
+        from gw.asset_registry import video_descriptions
 
         settings = video_descriptions.get_settings()
         if not settings["auto_enabled"] or not settings["provider_id"] or not settings["model"]:
@@ -5951,9 +5943,11 @@ class IndexJobs:
 
                         stat_info = task.get("stat")
                         size_bytes = int(getattr(stat_info, "st_size", 0) or 0)
-                        with _EnrichVideoLease(heartbeat, size_bytes=size_bytes) as lease:
-                            with observe_scene_timeout(lease.extend_to):
-                                value = self._enrich_video_value(task)
+                        with (
+                            _EnrichVideoLease(heartbeat, size_bytes=size_bytes) as lease,
+                            observe_scene_timeout(lease.extend_to),
+                        ):
+                            value = self._enrich_video_value(task)
                     elif kind == "media_meta":
                         value = self._enrich_media_meta_value(task)
                     else:
@@ -8548,9 +8542,7 @@ class IndexJobs:
                         expected_pairs = _expected_shot_pairs(asset)
                         if expected_pairs and not (
                             expected_pairs <= indexed_vector_pairs.get(asset_id, set())
-                        ):
-                            vector_candidates[asset_id] = dict(asset)
-                        elif repo.is_vectorizable_image_asset(asset):
+                        ) or repo.is_vectorizable_image_asset(asset):
                             vector_candidates[asset_id] = dict(asset)
                 return receipts[receipt_id]
             by_relpath = {}
@@ -8658,9 +8650,7 @@ class IndexJobs:
                                     expected_pairs
                                     <= indexed_vector_pairs.get(asset_id, set())
                                 )
-                            ):
-                                vector_candidates[asset_id] = dict(existing)
-                            elif repo.is_vectorizable_image_asset(existing):
+                            ) or repo.is_vectorizable_image_asset(existing):
                                 vector_candidates[asset_id] = dict(existing)
                         continue
                     if update_only:
@@ -8688,9 +8678,7 @@ class IndexJobs:
                         if isinstance(record_meta, dict)
                         else None
                     )
-                    if isinstance(record_segments, list) and record_segments:
-                        vector_candidates[asset_id] = dict(record)
-                    elif repo.is_vectorizable_image_asset(record):
+                    if isinstance(record_segments, list) and record_segments or repo.is_vectorizable_image_asset(record):
                         vector_candidates[asset_id] = dict(record)
                     added += 1
                 if added or updated:
@@ -9014,9 +9002,7 @@ class IndexJobs:
                                 expected_pairs
                                 <= indexed_vector_pairs.get(asset_id, set())
                             )
-                        ):
-                            vector_candidates[asset_id] = dict(existing)
-                        elif repo.is_vectorizable_image_asset(existing):
+                        ) or repo.is_vectorizable_image_asset(existing):
                             vector_candidates[asset_id] = dict(existing)
                     elif asset_id:
                         expected_pairs = {
@@ -9076,6 +9062,7 @@ class IndexJobs:
                         if x.get("hash_mode") == HASH_MODE_SAMPLED
                     )
                 return result, vector_candidates
+        raise RuntimeError("unreachable")
 
 
 class _ScanFiles(list):

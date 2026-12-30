@@ -312,15 +312,16 @@ def main(argv: list[str]) -> int:
         print("[merge-json] 警告: 基线不是 JSON 对象，按无基线处理", file=sys.stderr)
 
     merge_common.write_text(ours_path, merge_common.dump_json(merged))
-    if merge_common.is_base_ledger(rel_path):
-        # Git 传入的 %A 可能是临时文件；直接以刚写出的合并结果计算钉值。
-        if not merge_common.update_base_pin(repo_root, ours_path):
-            print(
-                "[merge-json] 冲突: 未能更新 ADMISSION_BASE_METADATA_SHA256，"
-                "请运行 scripts/fix-hygiene-registry.py --fix",
-                file=sys.stderr,
-            )
-            return 1
+    # Git 传入的 %A 可能是临时文件；直接以刚写出的合并结果计算钉值。
+    if merge_common.is_base_ledger(rel_path) and not merge_common.update_base_pin(
+        repo_root, ours_path
+    ):
+        print(
+            "[merge-json] 冲突: 未能更新 ADMISSION_BASE_METADATA_SHA256，"
+            "请运行 scripts/fix-hygiene-registry.py --fix",
+            file=sys.stderr,
+        )
+        return 1
     print(
         "[merge-json] 提示: 合并完成后请运行 "
         "python3 scripts/fix-hygiene-registry.py --check",

@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
-
 from media_doubles import GOVERNOR, HEADERS, TASKS, count_assets, prepare_workflow
 
 REGISTRY = "/api/asset-registry"

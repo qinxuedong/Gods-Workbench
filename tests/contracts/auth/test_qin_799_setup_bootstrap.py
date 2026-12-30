@@ -382,7 +382,7 @@ def test_cli_setup_admin_subprocess_equivalence_and_lock_boundary(
     data_root.mkdir(parents=True, exist_ok=True)
     storage.acquire_data_dir_lock(data_root)
     try:
-        locked = subprocess.run(
+        locked = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [sys.executable, "-c", cli_driver],
             cwd=str(repo_root),
             env=env,
@@ -399,7 +399,7 @@ def test_cli_setup_admin_subprocess_equivalence_and_lock_boundary(
         storage.release_data_dir_lock(data_root)
 
     # 2. 停服释放数据锁后：CLI 子进程成功创建首管并输出恢复码。
-    created = subprocess.run(
+    created = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", cli_driver],
         cwd=str(repo_root),
         env=env,

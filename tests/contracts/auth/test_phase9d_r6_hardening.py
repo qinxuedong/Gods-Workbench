@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -333,12 +336,6 @@ def test_session_cookie_has_secure_flag_when_issuer_is_https(clean_env, monkeypa
     )
 
 
-import json
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-import pytest
-
 # ---------------------------------------------------------------------------
 # R6-8：重定向逐跳重校验必须同时锁「允许范围 + 起始 origin」
 # ---------------------------------------------------------------------------
@@ -397,7 +394,7 @@ def test_redirect_to_foreign_origin_never_hits_attacker(clean_env):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         start_url = f"http://127.0.0.1:{redirector.server_address[1]}/jwks.json"
-        with pytest.raises(Exception):
+        with pytest.raises((ValueError, OSError)):
             gw_config.fetch_jwks(
                 gw_config.JwksEndpointConfig(url=start_url, timeout_seconds=5)
             )
@@ -435,7 +432,7 @@ def test_redirect_guard_binding_is_per_thread(clean_env):
 
 def test_default_allowlist_is_empty_and_strict(clean_env):
     """默认不得预置任何第三方主机：DEFAULT_ENDPOINT_HOSTS 必须为空集。"""
-    assert gw_config.DEFAULT_ENDPOINT_HOSTS == frozenset()
+    assert frozenset() == gw_config.DEFAULT_ENDPOINT_HOSTS
     assert gw_config.resolve_endpoint_hosts() == frozenset()
     # 未配置时 is_trusted_endpoint 必须与 is_same_origin_as 逐条等价。
     issuers = [

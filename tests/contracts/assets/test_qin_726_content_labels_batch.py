@@ -26,7 +26,7 @@ from gw.core.errors import CleanroomException
 BASE = "/api/asset-registry"
 EDITOR = {"Authorization": "Bearer qin726-editor", "X-User-Role": "editor"}
 READONLY = {"Authorization": "Bearer qin726-readonly", "X-User-Role": "readonly"}
-SECRET = "sk-qin726-secret-do-not-leak"
+SECRET = "sk-qin726-secret-do-not-leak"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 MODEL = "vision-model"
 
 
@@ -573,7 +573,7 @@ def test_auto_trigger_skips_when_disabled_without_model_call(runtime, monkeypatc
     _seed({"asset_a": _asset(root, "asset_a", "a.png")})
     _configure(root, auto_enabled=False)
     calls = _mock_model(monkeypatch, lambda *_args: pytest.fail("auto 关闭不得调用模型"))
-    token = "qin726-editor"
+    token = "qin726-editor"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     auth = jobs.AuthContext(
         role="editor",
         subject="local:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:32],

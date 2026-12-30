@@ -61,7 +61,7 @@ def _write_json(path: Path, payload: object) -> None:
 
 def _git_sha() -> str:
     result = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
+        ["git", "rev-parse", "HEAD"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -93,7 +93,7 @@ def _write_artifacts(
     lines = [
         "# C14 控时长视频生成实测报告",
         "",
-        f"- 任务：QIN-219 / C14-T4",
+        "- 任务：QIN-219 / C14-T4",
         f"- 状态：`{evidence.get('status', 'not_run')}`",
         f"- Commit：`{evidence.get('commit_sha', 'unknown')}`",
         f"- 浏览器：{(evidence.get('browser') or {}).get('engine', '未运行')}",
@@ -121,7 +121,7 @@ def _free_port() -> int:
 
 def _health_ready(base: str) -> bool:
     try:
-        with urlopen(f"{base}/healthz", timeout=1) as response:
+        with urlopen(f"{base}/healthz", timeout=1) as response:  # noqa: S310  # 测试仅请求本机回环临时 HTTP 服务
             payload = json.loads(response.read(4096).decode("utf-8"))
         return response.status == 200 and payload.get("status") == "ok"
     except (OSError, URLError, ValueError, json.JSONDecodeError):
@@ -189,7 +189,7 @@ class _OwnedServer:
         try:
             for version, color in colors.items():
                 path = preview_dir / f"{version}.mp4"
-                subprocess.run(
+                subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                     [
                         ffmpeg,
                         "-hide_banner",

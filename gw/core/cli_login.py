@@ -565,7 +565,7 @@ class LoginController:
             if generation is None:
                 return self._snapshot_locked()
         try:
-            process = subprocess.Popen([executable, *self._login_args], **_popen_options())
+            process = subprocess.Popen([executable, *self._login_args], **_popen_options())  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         except OSError:
             self._record_start_failure(generation, "login")
             _raise_cli_error(
@@ -659,7 +659,7 @@ class LoginController:
         with self._lock:
             generation = self._begin_locked(actor_key, operation, endpoint)
         try:
-            process = subprocess.Popen([executable, *argv], **_popen_options())
+            process = subprocess.Popen([executable, *argv], **_popen_options())  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         except OSError:
             self._record_start_failure(generation, operation)
             _raise_cli_error(

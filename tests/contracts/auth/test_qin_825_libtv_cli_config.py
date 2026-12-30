@@ -603,7 +603,7 @@ def test_status_overview_and_env_sanitization(
     assert r_upg.json()["state"] == "upgrade_available"
     assert r_upg.json()["upgrade_available"] is True
     assert r_upg.json()["logged_in"] is True
-    assert r_upg.json()["token_source"] == "file"
+    assert r_upg.json()["token_source"] == "file"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
     # status 失败 / 损坏 JSON → 503，不回显原始输出
     _set_profile_fake_cfg(env_setup["fake_home"], {"version": "1.2.2", "status_fail": True})
@@ -755,7 +755,7 @@ def test_proof1_os_gate_no_aba_lock_protocol(env_setup: dict[str, Path]):
     cli_profiles._write_lock_record(lock_path, stale_record)
     taken = cli_profiles.acquire_lock(lock_path, gate_path, op="new", profile_id="p_lock0001")
     assert taken is not None
-    assert taken.owner_token != "old_token_pid_reuse"
+    assert taken.owner_token != "old_token_pid_reuse"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     taken.release()
 
     # 1b. boot_id 不一致判死
@@ -791,7 +791,7 @@ def test_proof1_os_gate_no_aba_lock_protocol(env_setup: dict[str, Path]):
     with pytest.raises(cli_profiles.CleanroomException) as exc:
         cli_profiles.acquire_lock(lock_path, gate_path, op="steal", profile_id="p_lock0001")
     assert exc.value.code == "CLI_LOCK_HOLDER_ALIVE"
-    assert json.loads(lock_path.read_text(encoding="utf-8"))["owner_token"] == "alive_but_unresponsive"
+    assert json.loads(lock_path.read_text(encoding="utf-8"))["owner_token"] == "alive_but_unresponsive"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
     # 1e. 双竞争者并发抢占陈旧锁唯一赢家
     lock_path.write_text("{corrupt", encoding="utf-8")

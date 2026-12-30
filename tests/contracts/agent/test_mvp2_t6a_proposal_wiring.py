@@ -30,7 +30,7 @@ from gw.agent_runtime.policy import (
 from gw.agent_runtime.service import AgentRuntimeService, ProposedAction
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
 
-_PASSWORD = "Test2026"
+_PASSWORD = "Test2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 _ORIGIN_HEADERS = {"Origin": "http://localhost"}
 
 

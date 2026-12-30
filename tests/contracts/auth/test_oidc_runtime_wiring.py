@@ -483,7 +483,7 @@ def test_redirect_to_non_whitelisted_host_is_rejected(clean_env):
 
     # 绑定 0.0.0.0 使其在 0.0.0.0:PORT 上真实可达：这样若代码真的跟随了重定向，
     # 白名单外目标一定会被命中（否则用例会因「连不上」而假通过）。
-    inner = ThreadingHTTPServer(("0.0.0.0", 0), _Inner)
+    inner = ThreadingHTTPServer(("0.0.0.0", 0), _Inner)  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
     state["target"] = f"http://0.0.0.0:{inner.server_address[1]}/jwks.json"
     outer = ThreadingHTTPServer(("127.0.0.1", 0), _Outer)
     for server in (inner, outer):
@@ -492,7 +492,7 @@ def test_redirect_to_non_whitelisted_host_is_rejected(clean_env):
         start_url = f"http://127.0.0.1:{outer.server_address[1]}/jwks.json"
         assert gw_config.is_allowed_jwks_url(start_url) is True
         assert gw_config.is_allowed_jwks_url(state["target"]) is False
-        with pytest.raises(Exception):
+        with pytest.raises((ValueError, OSError)):
             gw_config.fetch_jwks(
                 gw_config.JwksEndpointConfig(url=start_url, timeout_seconds=5)
             )
@@ -721,7 +721,7 @@ def test_redirect_to_foreign_origin_is_blocked(clean_env):
         assert gw_config.is_allowed_jwks_url(start_url) is True
         assert gw_config.is_allowed_jwks_url(state["target"]) is True
         assert gw_config.is_same_origin_as(state["target"], start_url) is False
-        with pytest.raises(Exception):
+        with pytest.raises((ValueError, OSError)):
             gw_config.fetch_jwks(
                 gw_config.JwksEndpointConfig(url=start_url, timeout_seconds=5)
             )

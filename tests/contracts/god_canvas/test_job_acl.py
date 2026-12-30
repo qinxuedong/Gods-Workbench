@@ -19,7 +19,7 @@ from gw.observability.service import ObservabilityService
 from gw.projects_hub import service as projects
 from gw.projects_hub.models import ProjectCreateRequest
 
-PASSWORD = "CanvasTest2026"
+PASSWORD = "CanvasTest2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 @pytest.fixture

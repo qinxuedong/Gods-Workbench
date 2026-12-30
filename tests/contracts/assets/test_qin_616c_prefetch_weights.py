@@ -1,9 +1,8 @@
 """QIN-616c setup entry point and its Hugging Face cache boundary."""
 
-from pathlib import Path
 import sys
+from pathlib import Path
 from types import ModuleType
-
 
 MODEL_ID = "OFA-Sys/chinese-clip-vit-base-patch16"
 MODEL_DIR = "models--OFA-Sys--chinese-clip-vit-base-patch16"

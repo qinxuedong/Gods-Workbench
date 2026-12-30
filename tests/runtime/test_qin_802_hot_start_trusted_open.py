@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import socket
 import subprocess
@@ -67,10 +68,8 @@ def _start_http_server(
                 self.send_response(status_code)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                try:
+                with contextlib.suppress(OSError):
                     self.wfile.write(payload)
-                except OSError:
-                    pass
             else:
                 self.send_response(404)
                 self.end_headers()
@@ -284,7 +283,7 @@ def test_hot_start_unresponsive_port_preserves_lock_file(
         "sys.stdin.readline(); "
         "lock.release()"
     )
-    holder = subprocess.Popen(
+    holder = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", holder_code, str(data_dir)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -374,7 +373,7 @@ def test_lock_conflict_non_loopback_host_does_not_hot_start(
     )
 
     with pytest.raises(SystemExit) as exc_info:
-        run.main(["--test", "--open-browser", "--host", "0.0.0.0", "--port", "2077"])
+        run.main(["--test", "--open-browser", "--host", "0.0.0.0", "--port", "2077"])  # noqa: S104  # 测试用例构造通配地址样本以验证监听与校验逻辑
 
     assert exc_info.value.code != 0
     assert probed == []

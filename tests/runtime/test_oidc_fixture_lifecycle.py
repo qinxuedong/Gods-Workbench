@@ -382,7 +382,7 @@ def test_runtime_data_is_isolated_before_application_import_and_restored(
     finally:
         _fixture._finish_application_environment(cleanup_state)
 
-    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "preserve-in-parent-only"
+    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "preserve-in-parent-only"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     assert "GW_RUNTIME_MODE" not in os.environ
     assert reset_calls == ["runtime", "discovery", "runtime", "discovery"]
 
@@ -419,7 +419,7 @@ def test_application_import_failure_restores_environment(monkeypatch, tmp_path):
     finally:
         _fixture._finish_application_environment(cleanup_state)
 
-    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "restore-me"
+    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "restore-me"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     assert "GW_RUNTIME_MODE" not in os.environ
     assert reset_calls == ["runtime", "discovery", "runtime", "discovery"]
 
@@ -456,7 +456,7 @@ def test_app_factory_failure_still_restores_environment(monkeypatch, tmp_path):
     finally:
         _fixture._finish_application_environment(cleanup_state)
 
-    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "restore-me-too"
+    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "restore-me-too"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     assert "GW_RUNTIME_MODE" not in os.environ
     assert reset_calls == ["runtime", "discovery", "runtime", "discovery"]
 
@@ -679,7 +679,7 @@ def test_fixture_health_failure_cleans_node_and_app_and_restores_environment(
     assert state.servers and state.servers[0].should_exit is True
     assert state.servers[0].run_thread is not None
     assert state.servers[0].run_thread.is_alive() is False
-    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "restore-after-health-failure"
+    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "restore-after-health-failure"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     assert "GW_RUNTIME_MODE" not in os.environ
     assert state.reset_calls == ["runtime", "discovery", "runtime", "discovery"]
 
@@ -707,7 +707,7 @@ def test_fixture_normal_yield_reaps_every_owned_resource(monkeypatch, tmp_path):
     assert state.sessions[0].closed is True
     assert state.servers[0].should_exit is True
     assert state.servers[0].run_thread.is_alive() is False
-    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "restore-after-success"
+    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "restore-after-success"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     assert "GW_RUNTIME_MODE" not in os.environ
     assert state.reset_calls == ["runtime", "discovery", "runtime", "discovery"]
 
@@ -732,6 +732,6 @@ def test_fixture_import_and_factory_failures_reap_node_and_restore_environment(
     assert state.process.terminated is True
     assert state.process.waited is True
     assert state.sessions == []
-    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "restore-after-app-failure"
+    assert os.environ["GW_SENTINEL_PROVIDER_SECRET"] == "restore-after-app-failure"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     assert "GW_RUNTIME_MODE" not in os.environ
     assert state.reset_calls == ["runtime", "discovery", "runtime", "discovery"]

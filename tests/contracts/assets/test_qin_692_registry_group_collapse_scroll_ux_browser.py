@@ -11,17 +11,23 @@ import base64
 import json
 import math
 import os
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from playwright_support import browser_channel_available, launch_chromium, open_playwright
+from playwright_support import (
+    browser_channel_available,
+    launch_chromium,
+    open_playwright,
+)
 
 from gw.api.app import create_app
-from gw.asset_registry import index_jobs, repository as asset_repo
+from gw.asset_registry import index_jobs
+from gw.asset_registry import repository as asset_repo
 from gw.core import storage
 
 pytestmark = [
@@ -483,113 +489,115 @@ def test_qin692_ac1_ac3_real_page_group_ids_titles_and_mode_isolation(
         collapse_value=json.dumps({"source": [], "folder": [], "custom": ["custom-a"]}),
         custom_groups=groups,
     )
-    with TestClient(create_app()) as client:
-        with _real_product_page(
-            client,
-            chrome_browser,
-            init_script=init,
-            expected_asset_ids=runtime["asset_ids"],
-        ) as (page, frame):
-            frame.wait_for_function(
-                "() => document.querySelectorAll('[data-registry-group-toggle][data-registry-group-mode=source]').length === 2",
-                timeout=30000,
-            )
-            source_a = frame.locator(
-                f'[data-registry-group-toggle][data-registry-group-mode="source"][data-registry-group-id="{runtime["source_a_id"]}"]'
-            )
-            source_b = frame.locator(
-                f'[data-registry-group-toggle][data-registry-group-mode="source"][data-registry-group-id="{runtime["source_b_id"]}"]'
-            )
-            assert source_a.count() == source_b.count() == 1
-            _assert_group(
-                _group_state(frame, "source", runtime["source_a_id"]),
-                expanded=True,
-                title="source-a",
-                card_id="qin692_asset_a",
-            )
-            _assert_group(
-                _group_state(frame, "source", runtime["source_b_id"]),
-                expanded=True,
-                title="source-b",
-                card_id="qin692_asset_b",
-            )
-            source_a.click()
-            frame.wait_for_function(
-                "id => [...document.querySelectorAll('[data-registry-group-toggle]')]"
-                ".some(button => button.dataset.registryGroupId === id && button.getAttribute('aria-expanded') === 'false')",
-                arg=runtime["source_a_id"],
-                timeout=10000,
-            )
-            _assert_group(
-                _group_state(frame, "source", runtime["source_a_id"]),
-                expanded=False,
-                title="source-a",
-                card_id="qin692_asset_a",
-            )
-            _assert_group(
-                _group_state(frame, "source", runtime["source_b_id"]),
-                expanded=True,
-                title="source-b",
-                card_id="qin692_asset_b",
-            )
-            collapse_state = json.loads(frame.evaluate(f"() => localStorage.getItem('{COLLAPSE_KEY}')"))
-            assert collapse_state["source"] == [runtime["source_a_id"]]
+    with (
+        TestClient(create_app()) as client,
+        _real_product_page(
+        client,
+        chrome_browser,
+        init_script=init,
+        expected_asset_ids=runtime["asset_ids"],
+    ) as (page, frame),
+    ):
+        frame.wait_for_function(
+            "() => document.querySelectorAll('[data-registry-group-toggle][data-registry-group-mode=source]').length === 2",
+            timeout=30000,
+        )
+        source_a = frame.locator(
+            f'[data-registry-group-toggle][data-registry-group-mode="source"][data-registry-group-id="{runtime["source_a_id"]}"]'
+        )
+        source_b = frame.locator(
+            f'[data-registry-group-toggle][data-registry-group-mode="source"][data-registry-group-id="{runtime["source_b_id"]}"]'
+        )
+        assert source_a.count() == source_b.count() == 1
+        _assert_group(
+            _group_state(frame, "source", runtime["source_a_id"]),
+            expanded=True,
+            title="source-a",
+            card_id="qin692_asset_a",
+        )
+        _assert_group(
+            _group_state(frame, "source", runtime["source_b_id"]),
+            expanded=True,
+            title="source-b",
+            card_id="qin692_asset_b",
+        )
+        source_a.click()
+        frame.wait_for_function(
+            "id => [...document.querySelectorAll('[data-registry-group-toggle]')]"
+            ".some(button => button.dataset.registryGroupId === id && button.getAttribute('aria-expanded') === 'false')",
+            arg=runtime["source_a_id"],
+            timeout=10000,
+        )
+        _assert_group(
+            _group_state(frame, "source", runtime["source_a_id"]),
+            expanded=False,
+            title="source-a",
+            card_id="qin692_asset_a",
+        )
+        _assert_group(
+            _group_state(frame, "source", runtime["source_b_id"]),
+            expanded=True,
+            title="source-b",
+            card_id="qin692_asset_b",
+        )
+        collapse_state = json.loads(frame.evaluate(f"() => localStorage.getItem('{COLLAPSE_KEY}')"))
+        assert collapse_state["source"] == [runtime["source_a_id"]]
 
-            _switch_group_mode(frame, "folder")
-            frame.wait_for_function(
-                "() => [...document.querySelectorAll('[data-registry-group-toggle]')]"
-                ".some(button => button.dataset.registryGroupId === 'shots/day-1')",
-                timeout=30000,
-            )
-            folder_state = _group_state(frame, "folder", "shots/day-1")
-            _assert_group(folder_state, expanded=True, title="day-1")
-            assert folder_state["titleTooltip"] == "shots/day-1"
-            _assert_group(_group_state(frame, "folder", "根目录"), expanded=True, title="根目录")
-            frame.locator(
-                '[data-registry-group-toggle][data-registry-group-mode="folder"][data-registry-group-id="shots/day-1"]'
-            ).click()
-            frame.wait_for_function(
-                "() => [...document.querySelectorAll('[data-registry-group-toggle]')]"
-                ".some(button => button.dataset.registryGroupId === 'shots/day-1' && button.getAttribute('aria-expanded') === 'false')",
-                timeout=10000,
-            )
+        _switch_group_mode(frame, "folder")
+        frame.wait_for_function(
+            "() => [...document.querySelectorAll('[data-registry-group-toggle]')]"
+            ".some(button => button.dataset.registryGroupId === 'shots/day-1')",
+            timeout=30000,
+        )
+        folder_state = _group_state(frame, "folder", "shots/day-1")
+        _assert_group(folder_state, expanded=True, title="day-1")
+        assert folder_state["titleTooltip"] == "shots/day-1"
+        _assert_group(_group_state(frame, "folder", "根目录"), expanded=True, title="根目录")
+        frame.locator(
+            '[data-registry-group-toggle][data-registry-group-mode="folder"][data-registry-group-id="shots/day-1"]'
+        ).click()
+        frame.wait_for_function(
+            "() => [...document.querySelectorAll('[data-registry-group-toggle]')]"
+            ".some(button => button.dataset.registryGroupId === 'shots/day-1' && button.getAttribute('aria-expanded') === 'false')",
+            timeout=10000,
+        )
 
-            _switch_group_mode(frame, "source")
-            frame.wait_for_function(
-                "id => [...document.querySelectorAll('[data-registry-group-toggle]')]"
-                ".some(button => button.dataset.registryGroupId === id && button.getAttribute('aria-expanded') === 'false')",
-                arg=runtime["source_a_id"],
-                timeout=30000,
-            )
-            _assert_group(
-                _group_state(frame, "source", runtime["source_a_id"]),
-                expanded=False,
-                title="source-a",
-                card_id="qin692_asset_a",
-            )
+        _switch_group_mode(frame, "source")
+        frame.wait_for_function(
+            "id => [...document.querySelectorAll('[data-registry-group-toggle]')]"
+            ".some(button => button.dataset.registryGroupId === id && button.getAttribute('aria-expanded') === 'false')",
+            arg=runtime["source_a_id"],
+            timeout=30000,
+        )
+        _assert_group(
+            _group_state(frame, "source", runtime["source_a_id"]),
+            expanded=False,
+            title="source-a",
+            card_id="qin692_asset_a",
+        )
 
-            _switch_group_mode(frame, "custom")
-            frame.wait_for_function(
-                "() => [...document.querySelectorAll('[data-registry-group-toggle]')]"
-                ".some(button => button.dataset.registryGroupId === 'custom-a')",
-                timeout=30000,
-            )
-            _assert_group(_group_state(frame, "custom", "custom-a"), expanded=False, title="我的组")
-            _assert_group(_group_state(frame, "custom", "ungrouped"), expanded=True, title="未分组", count="1")
+        _switch_group_mode(frame, "custom")
+        frame.wait_for_function(
+            "() => [...document.querySelectorAll('[data-registry-group-toggle]')]"
+            ".some(button => button.dataset.registryGroupId === 'custom-a')",
+            timeout=30000,
+        )
+        _assert_group(_group_state(frame, "custom", "custom-a"), expanded=False, title="我的组")
+        _assert_group(_group_state(frame, "custom", "ungrouped"), expanded=True, title="未分组", count="1")
 
-            _switch_group_mode(frame, "none")
-            assert frame.locator("[data-registry-group-toggle]").count() == 0
-            assert frame.locator(".registry-grid-group-header").count() == 0
-            assert frame.locator(".registry-asset-group.grouped").count() == 0
+        _switch_group_mode(frame, "none")
+        assert frame.locator("[data-registry-group-toggle]").count() == 0
+        assert frame.locator(".registry-grid-group-header").count() == 0
+        assert frame.locator(".registry-asset-group.grouped").count() == 0
 
-            view_settings = json.loads(frame.evaluate(f"() => localStorage.getItem('{VIEW_SETTINGS_KEY}')"))
-            assert view_settings["cardSize"] == 176
-            assert view_settings["aspect"] == "original"
-            assert view_settings["simple"] is True
-            assert view_settings["layout"] == "grid"
-            assert view_settings["groupMode"] == "none"
-            assert "source" not in view_settings
-            assert "folder" not in view_settings
+        view_settings = json.loads(frame.evaluate(f"() => localStorage.getItem('{VIEW_SETTINGS_KEY}')"))
+        assert view_settings["cardSize"] == 176
+        assert view_settings["aspect"] == "original"
+        assert view_settings["simple"] is True
+        assert view_settings["layout"] == "grid"
+        assert view_settings["groupMode"] == "none"
+        assert "source" not in view_settings
+        assert "folder" not in view_settings
 
 
 def test_qin692_ac2_real_page_grid_list_collapse_and_lut_has_no_toggle(
@@ -600,51 +608,53 @@ def test_qin692_ac2_real_page_grid_list_collapse_and_lut_has_no_toggle(
         group_mode="source",
         collapse_value=json.dumps({"source": [runtime["source_a_id"]], "folder": [], "custom": []}),
     )
-    with TestClient(create_app()) as client:
-        with _real_product_page(
-            client,
-            chrome_browser,
-            init_script=init,
-            expected_asset_ids=runtime["asset_ids"],
-        ) as (page, frame):
-            frame.wait_for_function(
-                "() => document.querySelector('.registry-grid-band [data-registry-group-toggle][aria-expanded=\"false\"]')",
-                timeout=30000,
-            )
-            grid_state = _group_state(frame, "source", runtime["source_a_id"])
-            _assert_group(grid_state, expanded=False, title="source-a", card_id="qin692_asset_a")
-            grid_content = frame.evaluate(
-                "id => { const button = [...document.querySelectorAll('[data-registry-group-toggle]')].find(node => node.dataset.registryGroupId === id);"
-                " const section = button.closest('section'); const content = [...section.children].find(node => node.classList.contains('registry-grid'));"
-                " return {hidden: content.hidden, cardCount: content.querySelectorAll('[data-registry-card]').length}; }",
-                runtime["source_a_id"],
-            )
-            assert grid_content == {"hidden": True, "cardCount": 1}
+    with (
+        TestClient(create_app()) as client,
+        _real_product_page(
+        client,
+        chrome_browser,
+        init_script=init,
+        expected_asset_ids=runtime["asset_ids"],
+    ) as (page, frame),
+    ):
+        frame.wait_for_function(
+            "() => document.querySelector('.registry-grid-band [data-registry-group-toggle][aria-expanded=\"false\"]')",
+            timeout=30000,
+        )
+        grid_state = _group_state(frame, "source", runtime["source_a_id"])
+        _assert_group(grid_state, expanded=False, title="source-a", card_id="qin692_asset_a")
+        grid_content = frame.evaluate(
+            "id => { const button = [...document.querySelectorAll('[data-registry-group-toggle]')].find(node => node.dataset.registryGroupId === id);"
+            " const section = button.closest('section'); const content = [...section.children].find(node => node.classList.contains('registry-grid'));"
+            " return {hidden: content.hidden, cardCount: content.querySelectorAll('[data-registry-card]').length}; }",
+            runtime["source_a_id"],
+        )
+        assert grid_content == {"hidden": True, "cardCount": 1}
 
-            frame.locator('[data-registry-layout="list"]').click()
-            frame.wait_for_function(
-                "() => document.querySelector('.registry-content.registry-layout-list')",
-                timeout=30000,
-            )
-            list_state = _group_state(frame, "source", runtime["source_a_id"])
-            _assert_group(list_state, expanded=False, title="source-a", card_id="qin692_asset_a")
-            list_content = frame.evaluate(
-                "id => { const button = [...document.querySelectorAll('[data-registry-group-toggle]')].find(node => node.dataset.registryGroupId === id);"
-                " const section = button.closest('section'); const content = [...section.children].find(node => node.classList.contains('registry-list'));"
-                " return {hidden: content.hidden, cardCount: content.querySelectorAll('[data-registry-card]').length}; }",
-                runtime["source_a_id"],
-            )
-            assert list_content == {"hidden": True, "cardCount": 1}
+        frame.locator('[data-registry-layout="list"]').click()
+        frame.wait_for_function(
+            "() => document.querySelector('.registry-content.registry-layout-list')",
+            timeout=30000,
+        )
+        list_state = _group_state(frame, "source", runtime["source_a_id"])
+        _assert_group(list_state, expanded=False, title="source-a", card_id="qin692_asset_a")
+        list_content = frame.evaluate(
+            "id => { const button = [...document.querySelectorAll('[data-registry-group-toggle]')].find(node => node.dataset.registryGroupId === id);"
+            " const section = button.closest('section'); const content = [...section.children].find(node => node.classList.contains('registry-list'));"
+            " return {hidden: content.hidden, cardCount: content.querySelectorAll('[data-registry-card]').length}; }",
+            runtime["source_a_id"],
+        )
+        assert list_content == {"hidden": True, "cardCount": 1}
 
-            # 嵌入金库时左栏树在外壳且不重复渲染；LUT 库入口是产品模块顶栏导航卡。
-            # 切到列表后统计区可能重绘，用当前 DOM 直接点击，避免 Playwright 句柄过期。
-            frame.wait_for_function(
-                """() => Boolean(document.querySelector('[data-registry-nav="lut"]'))""",
-                timeout=30000,
-            )
-            frame.evaluate("""() => document.querySelector('[data-registry-nav="lut"]').click()""")
-            frame.wait_for_function("() => document.querySelector('[data-lut-dropzone]')", timeout=60000)
-            assert frame.locator("[data-registry-group-toggle]").count() == 0
+        # 嵌入金库时左栏树在外壳且不重复渲染；LUT 库入口是产品模块顶栏导航卡。
+        # 切到列表后统计区可能重绘，用当前 DOM 直接点击，避免 Playwright 句柄过期。
+        frame.wait_for_function(
+            """() => Boolean(document.querySelector('[data-registry-nav="lut"]'))""",
+            timeout=30000,
+        )
+        frame.evaluate("""() => document.querySelector('[data-registry-nav="lut"]').click()""")
+        frame.wait_for_function("() => document.querySelector('[data-lut-dropzone]')", timeout=60000)
+        assert frame.locator("[data-registry-group-toggle]").count() == 0
 
 
 def test_qin692_ac2_real_page_residual_organize_board_grid_list_collapse(
@@ -657,42 +667,44 @@ def test_qin692_ac2_real_page_residual_organize_board_grid_list_collapse(
         layout="grid",
         collapse_value=json.dumps({"source": [runtime["source_a_id"]], "folder": [], "custom": []}),
     )
-    with TestClient(create_app()) as client:
-        with _real_product_page(
-            client,
-            chrome_browser,
-            init_script=init,
-            expected_asset_ids=runtime["asset_ids"],
-        ) as (_page, frame):
-            frame.wait_for_function(
-                "() => document.querySelector('.registry-content.registry-layout-grid')"
-                " && document.querySelector('[data-registry-layout=\"list\"]')",
-                timeout=30000,
-            )
-            # 看板只在内存中传给产品 organize 导出，避免 boot 迁移读取或清理夹具。
-            _open_residual_organize_board(frame, board)
-            _assert_residual_organize_board_view(frame, runtime, layout="grid")
+    with (
+        TestClient(create_app()) as client,
+        _real_product_page(
+        client,
+        chrome_browser,
+        init_script=init,
+        expected_asset_ids=runtime["asset_ids"],
+    ) as (_page, frame),
+    ):
+        frame.wait_for_function(
+            "() => document.querySelector('.registry-content.registry-layout-grid')"
+            " && document.querySelector('[data-registry-layout=\"list\"]')",
+            timeout=30000,
+        )
+        # 看板只在内存中传给产品 organize 导出，避免 boot 迁移读取或清理夹具。
+        _open_residual_organize_board(frame, board)
+        _assert_residual_organize_board_view(frame, runtime, layout="grid")
 
-            # 直接 render() 回总览后切列表；残留看板本身不拥有 activeTab。
-            frame.evaluate(
-                """async () => {
-                  const {render} = await import('/static/js/modules/asset-manager.js');
-                  render();
-                }"""
-            )
-            frame.wait_for_function(
-                "() => document.querySelector('.registry-content.registry-layout-grid')"
-                " && document.querySelector('[data-registry-layout=\"list\"]')",
-                timeout=30000,
-            )
-            frame.locator('[data-registry-layout="list"]').click()
-            frame.wait_for_function(
-                "() => document.querySelector('.registry-content.registry-layout-list')"
-                " && document.querySelector('[data-registry-layout=\"list\"]')?.getAttribute('aria-pressed') === 'true'",
-                timeout=30000,
-            )
-            _open_residual_organize_board(frame, board)
-            _assert_residual_organize_board_view(frame, runtime, layout="list")
+        # 直接 render() 回总览后切列表；残留看板本身不拥有 activeTab。
+        frame.evaluate(
+            """async () => {
+              const {render} = await import('/static/js/modules/asset-manager.js');
+              render();
+            }"""
+        )
+        frame.wait_for_function(
+            "() => document.querySelector('.registry-content.registry-layout-grid')"
+            " && document.querySelector('[data-registry-layout=\"list\"]')",
+            timeout=30000,
+        )
+        frame.locator('[data-registry-layout="list"]').click()
+        frame.wait_for_function(
+            "() => document.querySelector('.registry-content.registry-layout-list')"
+            " && document.querySelector('[data-registry-layout=\"list\"]')?.getAttribute('aria-pressed') === 'true'",
+            timeout=30000,
+        )
+        _open_residual_organize_board(frame, board)
+        _assert_residual_organize_board_view(frame, runtime, layout="list")
 
 
 @pytest.mark.parametrize(
@@ -718,22 +730,24 @@ def test_qin692_ac3_real_page_invalid_unreadable_preferences_default_expanded(
         collapse_value=stored_value,
         throw_get=throw_get,
     )
-    with TestClient(create_app()) as client:
-        with _real_product_page(
-            client,
-            chrome_browser,
-            init_script=init,
-            expected_asset_ids=runtime["asset_ids"],
-        ) as (_page, frame):
-            frame.wait_for_function(
-                "() => document.querySelectorAll('[data-registry-group-toggle][data-registry-group-mode=source]').length === 2",
-                timeout=30000,
-            )
-            for group_id in (runtime["source_a_id"], runtime["source_b_id"]):
-                state = _group_state(frame, "source", group_id)
-                assert state is not None, case
-                assert state["expanded"] == "true", case
-                assert state["hidden"] is False, case
+    with (
+        TestClient(create_app()) as client,
+        _real_product_page(
+        client,
+        chrome_browser,
+        init_script=init,
+        expected_asset_ids=runtime["asset_ids"],
+    ) as (_page, frame),
+    ):
+        frame.wait_for_function(
+            "() => document.querySelectorAll('[data-registry-group-toggle][data-registry-group-mode=source]').length === 2",
+            timeout=30000,
+        )
+        for group_id in (runtime["source_a_id"], runtime["source_b_id"]):
+            state = _group_state(frame, "source", group_id)
+            assert state is not None, case
+            assert state["expanded"] == "true", case
+            assert state["hidden"] is False, case
 
 
 def test_qin692_ac3_ac4_real_page_collapse_persists_and_failed_write_is_atomic(
@@ -741,41 +755,27 @@ def test_qin692_ac3_ac4_real_page_collapse_persists_and_failed_write_is_atomic(
 ) -> None:
     runtime = _runtime(tmp_path, monkeypatch)
     base_collapse = json.dumps({"source": [], "folder": [], "custom": []})
-    with TestClient(create_app()) as client:
-        with _real_product_page(
-            client,
-            chrome_browser,
-            init_script=_initialization_script(group_mode="source", collapse_value=base_collapse),
-            expected_asset_ids=runtime["asset_ids"],
-        ) as (page, frame):
-            toggle = frame.locator(
-                f'[data-registry-group-toggle][data-registry-group-mode="source"][data-registry-group-id="{runtime["source_a_id"]}"]'
-            )
-            toggle.wait_for(state="visible", timeout=30000)
-            click_targets = [
-                toggle.locator(".registry-group-collapse-icon"),
-                toggle.locator(".registry-group-title strong"),
-                toggle.locator(".registry-group-title em"),
-            ]
-            expected_expanded = True
-            for target in click_targets:
-                target.click()
-                expected_expanded = not expected_expanded
-                frame.wait_for_function(
-                    "({id, expanded}) => [...document.querySelectorAll('[data-registry-group-toggle]')]"
-                    ".some(button => button.dataset.registryGroupId === id && button.getAttribute('aria-expanded') === String(expanded))",
-                    arg={"id": runtime["source_a_id"], "expanded": expected_expanded},
-                    timeout=10000,
-                )
-                _assert_group(
-                    _group_state(frame, "source", runtime["source_a_id"]),
-                    expanded=expected_expanded,
-                    title="source-a",
-                    card_id="qin692_asset_a",
-                )
-            box = toggle.bounding_box()
-            assert box is not None
-            toggle.click(position={"x": box["width"] - 2, "y": box["height"] / 2})
+    with (
+        TestClient(create_app()) as client,
+        _real_product_page(
+        client,
+        chrome_browser,
+        init_script=_initialization_script(group_mode="source", collapse_value=base_collapse),
+        expected_asset_ids=runtime["asset_ids"],
+    ) as (page, frame),
+    ):
+        toggle = frame.locator(
+            f'[data-registry-group-toggle][data-registry-group-mode="source"][data-registry-group-id="{runtime["source_a_id"]}"]'
+        )
+        toggle.wait_for(state="visible", timeout=30000)
+        click_targets = [
+            toggle.locator(".registry-group-collapse-icon"),
+            toggle.locator(".registry-group-title strong"),
+            toggle.locator(".registry-group-title em"),
+        ]
+        expected_expanded = True
+        for target in click_targets:
+            target.click()
             expected_expanded = not expected_expanded
             frame.wait_for_function(
                 "({id, expanded}) => [...document.querySelectorAll('[data-registry-group-toggle]')]"
@@ -789,41 +789,57 @@ def test_qin692_ac3_ac4_real_page_collapse_persists_and_failed_write_is_atomic(
                 title="source-a",
                 card_id="qin692_asset_a",
             )
-            if expected_expanded:
-                toggle.locator(".registry-group-collapse-icon").click()
-                expected_expanded = False
-            assert expected_expanded is False
-            stored = json.loads(frame.evaluate(f"() => localStorage.getItem('{COLLAPSE_KEY}')"))
-            assert stored == {"source": [runtime["source_a_id"]], "folder": [], "custom": []}
-            _assert_group(
-                _group_state(frame, "source", runtime["source_a_id"]),
-                expanded=False,
-                title="source-a",
-                card_id="qin692_asset_a",
-            )
+        box = toggle.bounding_box()
+        assert box is not None
+        toggle.click(position={"x": box["width"] - 2, "y": box["height"] / 2})
+        expected_expanded = not expected_expanded
+        frame.wait_for_function(
+            "({id, expanded}) => [...document.querySelectorAll('[data-registry-group-toggle]')]"
+            ".some(button => button.dataset.registryGroupId === id && button.getAttribute('aria-expanded') === String(expanded))",
+            arg={"id": runtime["source_a_id"], "expanded": expected_expanded},
+            timeout=10000,
+        )
+        _assert_group(
+            _group_state(frame, "source", runtime["source_a_id"]),
+            expanded=expected_expanded,
+            title="source-a",
+            card_id="qin692_asset_a",
+        )
+        if expected_expanded:
+            toggle.locator(".registry-group-collapse-icon").click()
+            expected_expanded = False
+        assert expected_expanded is False
+        stored = json.loads(frame.evaluate(f"() => localStorage.getItem('{COLLAPSE_KEY}')"))
+        assert stored == {"source": [runtime["source_a_id"]], "folder": [], "custom": []}
+        _assert_group(
+            _group_state(frame, "source", runtime["source_a_id"]),
+            expanded=False,
+            title="source-a",
+            card_id="qin692_asset_a",
+        )
 
-            page.reload(wait_until="domcontentloaded", timeout=120000)
-            page.locator("#assetSidebarOverview").click()
-            page.wait_for_function(
-                "() => !!document.querySelector('#assetVaultFrame')?.contentDocument?.getElementById('assetManagerRoot')",
-                timeout=60000,
-            )
-            frame = next(
-                item for item in page.frames if urlsplit(item.url).path.endswith("/asset-manager.html")
-            )
-            frame.wait_for_function(
-                "id => { const button = [...document.querySelectorAll('[data-registry-group-toggle]')]"
-                ".find(node => node.dataset.registryGroupId === id); return button?.getAttribute('aria-expanded') === 'false'"
-                " && button.closest('section').querySelector('[data-registry-card]'); }",
-                arg=runtime["source_a_id"],
-                timeout=60000,
-            )
-            _assert_group(
-                _group_state(frame, "source", runtime["source_a_id"]),
-                expanded=False,
-                title="source-a",
-                card_id="qin692_asset_a",
-            )
+        page.reload(wait_until="domcontentloaded", timeout=120000)
+        page.locator("#assetSidebarOverview").click()
+        page.wait_for_function(
+            "() => !!document.querySelector('#assetVaultFrame')?.contentDocument?.getElementById('assetManagerRoot')",
+            timeout=60000,
+        )
+        frame = next(
+            item for item in page.frames if urlsplit(item.url).path.endswith("/asset-manager.html")
+        )
+        frame.wait_for_function(
+            "id => { const button = [...document.querySelectorAll('[data-registry-group-toggle]')]"
+            ".find(node => node.dataset.registryGroupId === id); return button?.getAttribute('aria-expanded') === 'false'"
+            " && button.closest('section').querySelector('[data-registry-card]'); }",
+            arg=runtime["source_a_id"],
+            timeout=60000,
+        )
+        _assert_group(
+            _group_state(frame, "source", runtime["source_a_id"]),
+            expanded=False,
+            title="source-a",
+            card_id="qin692_asset_a",
+        )
 
         failed_init = _initialization_script(
             group_mode="source",
@@ -880,46 +896,48 @@ def test_qin692_ac5_ac6_real_page_zoom_hint_and_product_footer_paging_states(
         return payload
 
     init = _initialization_script(group_mode="source")
-    with TestClient(create_app()) as client:
-        with _real_product_page(
-            client,
-            chrome_browser,
-            init_script=init,
-            asset_response_transform=page_response,
-            expected_asset_ids=runtime["asset_ids"],
-        ) as (_page, frame):
-            scroll_area = frame.locator(".registry-assets-scroll[data-registry-zoom-area]")
-            scroll_area.wait_for(state="visible", timeout=30000)
-            assert scroll_area.get_attribute("title") is None
-            assert frame.evaluate(
-                "() => [...document.querySelectorAll('.registry-content [title], .registry-content [role=tooltip]')]"
-                ".filter(node => node.getClientRects().length > 0)"
-                ".every(node => node.getAttribute('title') !== 'Shift+滚轮调整预览大小' && !node.innerText.includes('Shift+滚轮调整预览大小'))"
-            )
-            footer = frame.locator(".registry-vault-footer")
-            third = footer.locator("span").nth(2)
-            frame.wait_for_function(
-                "() => { const spans = document.querySelector('.registry-vault-footer')?.querySelectorAll('span');"
-                " return spans?.length === 3 && spans[2].hidden === true; }",
-                timeout=30000,
-            )
-            assert third.is_hidden()
-            assert "下滑" not in footer.inner_text()
-            assert "加载更多" not in footer.inner_text()
+    with (
+        TestClient(create_app()) as client,
+        _real_product_page(
+        client,
+        chrome_browser,
+        init_script=init,
+        asset_response_transform=page_response,
+        expected_asset_ids=runtime["asset_ids"],
+    ) as (_page, frame),
+    ):
+        scroll_area = frame.locator(".registry-assets-scroll[data-registry-zoom-area]")
+        scroll_area.wait_for(state="visible", timeout=30000)
+        assert scroll_area.get_attribute("title") is None
+        assert frame.evaluate(
+            "() => [...document.querySelectorAll('.registry-content [title], .registry-content [role=tooltip]')]"
+            ".filter(node => node.getClientRects().length > 0)"
+            ".every(node => node.getAttribute('title') !== 'Shift+滚轮调整预览大小' && !node.innerText.includes('Shift+滚轮调整预览大小'))"
+        )
+        footer = frame.locator(".registry-vault-footer")
+        third = footer.locator("span").nth(2)
+        frame.wait_for_function(
+            "() => { const spans = document.querySelector('.registry-vault-footer')?.querySelectorAll('span');"
+            " return spans?.length === 3 && spans[2].hidden === true; }",
+            timeout=30000,
+        )
+        assert third.is_hidden()
+        assert "下滑" not in footer.inner_text()
+        assert "加载更多" not in footer.inner_text()
 
-            frame.evaluate(
-                "() => { const area = document.querySelector('.registry-assets-scroll');"
-                " if (area.scrollHeight - area.clientHeight > 8) area.scrollTo(0, area.scrollHeight);"
-                " else { window.scrollTo(0, document.scrollingElement.scrollHeight); }"
-                " window.dispatchEvent(new Event('scroll')); }"
-            )
-            frame.wait_for_function(
-                "() => { const span = document.querySelector('.registry-vault-footer')?.querySelectorAll('span')?.[2];"
-                " return !!span && span.hidden === false && /^当前显示 \\d+ 项$/.test(span.textContent.trim()); }",
-                timeout=30000,
-            )
-            assert third.is_visible()
-            assert third.inner_text().strip() == f"当前显示 {len(runtime['assets'])} 项"
+        frame.evaluate(
+            "() => { const area = document.querySelector('.registry-assets-scroll');"
+            " if (area.scrollHeight - area.clientHeight > 8) area.scrollTo(0, area.scrollHeight);"
+            " else { window.scrollTo(0, document.scrollingElement.scrollHeight); }"
+            " window.dispatchEvent(new Event('scroll')); }"
+        )
+        frame.wait_for_function(
+            "() => { const span = document.querySelector('.registry-vault-footer')?.querySelectorAll('span')?.[2];"
+            " return !!span && span.hidden === false && /^当前显示 \\d+ 项$/.test(span.textContent.trim()); }",
+            timeout=30000,
+        )
+        assert third.is_visible()
+        assert third.inner_text().strip() == f"当前显示 {len(runtime['assets'])} 项"
 
 
 def _page_scroll_snapshot(target: Any) -> dict[str, Any]:
@@ -1076,54 +1094,56 @@ def test_qin692_ac7_real_page_scroll_top_resets_container_and_document_scrollers
 ) -> None:
     runtime = _runtime(tmp_path / "container", monkeypatch, source_a_count=60)
     init = _initialization_script(group_mode="source")
-    with TestClient(create_app()) as client:
-        with _real_product_page(
-            client,
-            chrome_browser,
-            viewport=(1920, 1080),
-            init_script=init,
-            expected_asset_ids=runtime["asset_ids"],
-        ) as (_page, frame):
-            button = frame.locator(".registry-assets-scroll [data-registry-scroll-top]")
-            button.wait_for(state="attached", timeout=30000)
-            _wait_boot_deferred_renders_settled(frame, label="容器级首屏延后重绘")
-            _wait_page_layout_settled(frame, label="容器级初始布局")
-            assert button.is_hidden()
-            button_attrs = button.evaluate(
-                "node => ({label: node.getAttribute('aria-label'), title: node.getAttribute('title'), text: node.textContent.trim()})"
-            )
-            assert button_attrs == {"label": "回到顶部", "title": None, "text": ""}
-            scroll_state = frame.evaluate(
+    with (
+        TestClient(create_app()) as client,
+        _real_product_page(
+        client,
+        chrome_browser,
+        viewport=(1920, 1080),
+        init_script=init,
+        expected_asset_ids=runtime["asset_ids"],
+    ) as (_page, frame),
+    ):
+        button = frame.locator(".registry-assets-scroll [data-registry-scroll-top]")
+        button.wait_for(state="attached", timeout=30000)
+        _wait_boot_deferred_renders_settled(frame, label="容器级首屏延后重绘")
+        _wait_page_layout_settled(frame, label="容器级初始布局")
+        assert button.is_hidden()
+        button_attrs = button.evaluate(
+            "node => ({label: node.getAttribute('aria-label'), title: node.getAttribute('title'), text: node.textContent.trim()})"
+        )
+        assert button_attrs == {"label": "回到顶部", "title": None, "text": ""}
+        scroll_state = frame.evaluate(
+            "() => { const area = document.querySelector('.registry-assets-scroll');"
+            " return {selfScrollable: area.scrollHeight - area.clientHeight > 8,"
+            " scrollHeight: area.scrollHeight, clientHeight: area.clientHeight}; }"
+        )
+        assert scroll_state["selfScrollable"], scroll_state
+        frame.locator(".registry-assets-scroll").evaluate("area => area.scrollTo(0, area.scrollHeight)")
+        try:
+            frame.wait_for_function(
                 "() => { const area = document.querySelector('.registry-assets-scroll');"
-                " return {selfScrollable: area.scrollHeight - area.clientHeight > 8,"
-                " scrollHeight: area.scrollHeight, clientHeight: area.clientHeight}; }"
+                " const button = area?.querySelector('[data-registry-scroll-top]');"
+                " return area?.dataset.registryPageScrollMode === 'container' && area.scrollTop > 1 && !button?.hidden; }",
+                timeout=30000,
             )
-            assert scroll_state["selfScrollable"], scroll_state
-            frame.locator(".registry-assets-scroll").evaluate("area => area.scrollTo(0, area.scrollHeight)")
-            try:
-                frame.wait_for_function(
-                    "() => { const area = document.querySelector('.registry-assets-scroll');"
-                    " const button = area?.querySelector('[data-registry-scroll-top]');"
-                    " return area?.dataset.registryPageScrollMode === 'container' && area.scrollTop > 1 && !button?.hidden; }",
-                    timeout=30000,
-                )
-            except Exception as exc:  # noqa: BLE001 - 容器级等待超时同样附带完整 DOM 快照
-                raise AssertionError(
-                    "QIN-692 AC7 容器滚动后未显示回顶按钮："
-                    + json.dumps(_page_scroll_snapshot(frame), ensure_ascii=False, sort_keys=True)
-                ) from exc
-            button.click()
-            try:
-                frame.wait_for_function(
-                    "() => { const area = document.querySelector('.registry-assets-scroll');"
-                    " return area?.scrollTop === 0 && area.querySelector('[data-registry-scroll-top]')?.hidden === true; }",
-                    timeout=30000,
-                )
-            except Exception as exc:  # noqa: BLE001 - 容器级回顶超时同样附带完整 DOM 快照
-                raise AssertionError(
-                    "QIN-692 AC7 容器级回顶后未复位："
-                    + json.dumps(_page_scroll_snapshot(frame), ensure_ascii=False, sort_keys=True)
-                ) from exc
+        except Exception as exc:  # noqa: BLE001 - 容器级等待超时同样附带完整 DOM 快照
+            raise AssertionError(
+                "QIN-692 AC7 容器滚动后未显示回顶按钮："
+                + json.dumps(_page_scroll_snapshot(frame), ensure_ascii=False, sort_keys=True)
+            ) from exc
+        button.click()
+        try:
+            frame.wait_for_function(
+                "() => { const area = document.querySelector('.registry-assets-scroll');"
+                " return area?.scrollTop === 0 && area.querySelector('[data-registry-scroll-top]')?.hidden === true; }",
+                timeout=30000,
+            )
+        except Exception as exc:  # noqa: BLE001 - 容器级回顶超时同样附带完整 DOM 快照
+            raise AssertionError(
+                "QIN-692 AC7 容器级回顶后未复位："
+                + json.dumps(_page_scroll_snapshot(frame), ensure_ascii=False, sort_keys=True)
+            ) from exc
 
     # 页面级滚动：独立打开产品模块页（不加 vault=1），短视口 + 少量卡片让容器不可自滚，
     # 由文档滚动触发回到顶部。外壳 iframe 的页面级滚动由下方专项用例单独覆盖。

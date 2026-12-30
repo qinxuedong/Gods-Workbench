@@ -37,7 +37,7 @@ EVENT_LOGIN_DENIED = "auth.login.denied"
 EVENT_LOGIN_ALREADY_AUTHENTICATED = "auth.login.already_authenticated"
 EVENT_SESSION_ESTABLISHED = "auth.session.established"
 EVENT_CALLBACK_REJECTED = "auth.callback.rejected"
-EVENT_TOKEN_REJECTED = "auth.token.rejected"
+EVENT_TOKEN_REJECTED = "auth.token.rejected"  # noqa: S105  # 审计事件类型常量，非凭据
 EVENT_ROLE_REJECTED = "auth.role.rejected"
 EVENT_SESSION_REVOKED = "auth.session.revoked"
 EVENT_LOGOUT = "auth.logout"
@@ -52,7 +52,7 @@ EVENT_TEAM_DELETED = "auth.team.deleted"
 EVENT_MEMBER_UPDATED = "auth.member.updated"
 EVENT_MEMBER_DELETED = "auth.member.deleted"
 EVENT_APPROVAL_UPDATED = "auth.approval.updated"
-EVENT_TOKEN_CREATED = "auth.token.created"
+EVENT_TOKEN_CREATED = "auth.token.created"  # noqa: S105  # 审计事件类型常量，非凭据
 EVENT_WORKFLOW_TASK_ABANDONED = "workflow.task.abandoned"
 
 AUTH_EVENT_NAMES = frozenset(

@@ -27,7 +27,7 @@ def norm(p):
     return p[:-1] if p.endswith("}") else p
 
 
-def real(p, token="bogus-token"):
+def real(p, token="bogus-token"):  # noqa: S107  # 测试辅助函数默认占位凭据，非真实密钥
     return norm(p).replace("{p}", token).replace("{share_token}", token).replace("{asset_id}", "ast_0001")
 
 
@@ -88,7 +88,7 @@ def test_token_hash_only_and_plaintext_once():
 def test_password_and_max_access_count():
     """口令错误 401；超过最大访问次数 410。"""
     with TestClient(create_app()) as c:
-        token = _create_share(c, password="s3cret", max_access_count=1)
+        token = _create_share(c, password="s3cret", max_access_count=1)  # noqa: S106  # 测试用例传入占位凭据参数，非真实密钥
         meta = c.get(f"/api/public/shares/{token}").json()
         assert meta["requires_password"] is True
         wrong = c.post(f"/api/public/shares/{token}/access", json={"password": "bad"})

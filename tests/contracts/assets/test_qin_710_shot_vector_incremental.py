@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -39,7 +39,7 @@ class _FakeEmbedder:
         model_id: str = embedder_mod.DEFAULT_MODEL_ID,
         *,
         data_root: str | Path | None = None,
-        calls: List[bool] | None = None,
+        calls: list[bool] | None = None,
         in_lock_probe: Any = None,
         vec_value: float = 1.0,
     ) -> None:
@@ -51,7 +51,7 @@ class _FakeEmbedder:
         self._in_lock_probe = in_lock_probe
         self._vec_value = vec_value
 
-    def encode_image(self, _frame: Any) -> List[float]:
+    def encode_image(self, _frame: Any) -> list[float]:
         if self._calls is not None and callable(self._in_lock_probe):
             self._calls.append(bool(self._in_lock_probe()))
         return [self._vec_value] + [0.0] * (self.dimensions - 1)
@@ -60,12 +60,12 @@ class _FakeEmbedder:
 class _TrackedState:
     """可追踪写锁作用域的内存注册表状态替身。"""
 
-    def __init__(self, raw: Dict[str, Any]) -> None:
+    def __init__(self, raw: dict[str, Any]) -> None:
         self._raw = raw
         self.inside_mutate = False
         self.mutate_calls = 0
 
-    def read(self) -> Dict[str, Any]:
+    def read(self) -> dict[str, Any]:
         return self._raw
 
     def mutate(self, callback):
@@ -80,10 +80,10 @@ class _TrackedState:
 def _prepare_video_env(
     monkeypatch,
     tmp_path: Path,
-    raw: Dict[str, Any],
+    raw: dict[str, Any],
     *,
-    decode_calls: List[bool],
-    encode_calls: List[bool],
+    decode_calls: list[bool],
+    encode_calls: list[bool],
     state_holder: _TrackedState,
 ) -> Path:
     source_root = tmp_path / "source-root"
@@ -123,7 +123,7 @@ def _prepare_video_env(
     return source_root
 
 
-def _scan_items(source_root: Path, segments: list[dict]) -> List[dict]:
+def _scan_items(source_root: Path, segments: list[dict]) -> list[dict]:
     root_id = storage.root_identity_id(source_root)
     return [
         {
@@ -144,10 +144,10 @@ def _scan_items(source_root: Path, segments: list[dict]) -> List[dict]:
 
 def test_pass2_skips_unchanged_assets_and_decouples_mutate_lock(monkeypatch, tmp_path: Path):
     """AC1/AC2/AC4.1：首轮建库不在 mutate 锁内编码；Pass 2 未变更资产 0 次抽帧与编码。"""
-    raw: Dict[str, Any] = {"assets": {}, "revision": 0}
+    raw: dict[str, Any] = {"assets": {}, "revision": 0}
     state_holder = _TrackedState(raw)
-    decode_calls: List[bool] = []
-    encode_calls: List[bool] = []
+    decode_calls: list[bool] = []
+    encode_calls: list[bool] = []
     source_root = _prepare_video_env(
         monkeypatch,
         tmp_path,
@@ -160,7 +160,7 @@ def test_pass2_skips_unchanged_assets_and_decouples_mutate_lock(monkeypatch, tmp
     scanner = object.__new__(index_jobs.IndexJobs)
     monkeypatch.setattr(scanner, "_check", lambda *_args: None)
 
-    presence_in_lock: List[bool] = []
+    presence_in_lock: list[bool] = []
     orig_presence = repo.search_index_presence
 
     def _tracked_presence(*, expected_model_id=None):
@@ -219,10 +219,10 @@ def test_rebuild_search_index_reuses_vectors_without_lock_or_redecoding(
     monkeypatch, tmp_path: Path
 ):
     """AC3/AC4.2：rebuild_search_index 不持 mutate 写锁且直接复刻既有向量，零抽帧重算。"""
-    raw: Dict[str, Any] = {"assets": {}, "revision": 0}
+    raw: dict[str, Any] = {"assets": {}, "revision": 0}
     state_holder = _TrackedState(raw)
-    decode_calls: List[bool] = []
-    encode_calls: List[bool] = []
+    decode_calls: list[bool] = []
+    encode_calls: list[bool] = []
     source_root = _prepare_video_env(
         monkeypatch,
         tmp_path,
@@ -266,10 +266,10 @@ def test_partial_shot_vector_coverage_self_heals_on_pass2_and_receipt_reentry(
     monkeypatch, tmp_path: Path
 ):
     """P1：同一资产仅部分镜头有向量时，Pass 2 及同 receipt 重入均自愈补齐缺失镜头。"""
-    raw: Dict[str, Any] = {"assets": {}, "revision": 0}
+    raw: dict[str, Any] = {"assets": {}, "revision": 0}
     state_holder = _TrackedState(raw)
-    decode_calls: List[bool] = []
-    encode_calls: List[bool] = []
+    decode_calls: list[bool] = []
+    encode_calls: list[bool] = []
     source_root = _prepare_video_env(
         monkeypatch,
         tmp_path,
@@ -385,7 +385,7 @@ def test_rebuild_endpoint_offloads_missing_vectors_to_background_job(
 ):
     """AC3：SQLite 丢失后 HTTP /search-index/rebuild 秒级恢复文本/镜头并将向量补齐转入后台任务。"""
     client = _setup_endpoint_rebuild_env(monkeypatch, tmp_path)
-    submitted: List[tuple[str, dict]] = []
+    submitted: list[tuple[str, dict]] = []
 
     class _FakeJobs:
         def submit(self, kind, payload, _actor, _key):

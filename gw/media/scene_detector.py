@@ -16,15 +16,16 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import json
 import math
 import os
 import re
 import subprocess
 import threading
+from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from gw.core.errors import CleanroomException
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
@@ -128,7 +129,7 @@ def _run(
         else max(_PROCESS_TIMEOUT_SECONDS, int(timeout_seconds))
     )
     try:
-        return subprocess.run(
+        return subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             args,
             capture_output=True,
             text=True,

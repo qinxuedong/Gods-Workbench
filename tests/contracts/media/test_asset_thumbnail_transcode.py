@@ -315,7 +315,7 @@ def test_real_transcode_is_playable_h264_mp4(
     ffprobe = shutil.which("ffprobe")
     assert ffmpeg and ffprobe
     source = media_runtime["roots"] / "source.mov"
-    subprocess.run(
+    subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffmpeg,
             "-v",
@@ -345,7 +345,7 @@ def test_real_transcode_is_playable_h264_mp4(
         media_repo.get_thumbnail_settings(), source
     )[1]
     output = cache_dir / Path(result["items"][0]["transcode_output"]).name
-    probe = subprocess.run(
+    probe = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffprobe,
             "-v",

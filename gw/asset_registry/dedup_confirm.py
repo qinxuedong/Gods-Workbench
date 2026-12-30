@@ -29,20 +29,21 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor, wait
 import contextvars
-from contextlib import suppress
-from dataclasses import dataclass
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import threading
 import time
-from typing import Any, Callable, Mapping, Optional, Sequence, Tuple
 import uuid
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 from gw.core import storage
 from gw.core.asset_visibility import asset_owner_key, asset_visible, current_asset_owner
@@ -93,7 +94,7 @@ def _transaction_lock(path: Path) -> threading.RLock:
         return lock
 
 
-def _error(status: int, code: str, message: str, *, extra: Optional[dict[str, Any]] = None) -> None:
+def _error(status: int, code: str, message: str, *, extra: dict[str, Any] | None = None) -> None:
     raise CleanroomException(
         status,
         code,
@@ -122,7 +123,7 @@ def _owner(actor: Mapping[str, Any]) -> str:
     return _digest([actor.get("mode"), actor.get("domain"), actor.get("subject")])
 
 
-def _runtime_path_configuration() -> tuple[tuple[str, Optional[str]], ...]:
+def _runtime_path_configuration() -> tuple[tuple[str, str | None], ...]:
     return tuple((name, os.environ.get(name)) for name in RUNTIME_PATH_ENV_NAMES)
 
 
@@ -153,7 +154,7 @@ def build_full_sha256_cache(
     *,
     source: str,
     generation: int = 0,
-    computed_at: Optional[str] = None,
+    computed_at: str | None = None,
 ) -> dict[str, Any]:
     """构造可落盘的完整 SHA-256 确认缓存对象；绝不接受非标准 hex。"""
     digest = normalize_sha256_hex(sha256_hex)
@@ -181,7 +182,7 @@ def invalidate_full_sha256_cache(asset: dict[str, Any]) -> bool:
 def cache_matches_asset_and_stat(
     cache: Any,
     asset: Mapping[str, Any],
-    stat_result: Optional[os.stat_result] = None,
+    stat_result: os.stat_result | None = None,
 ) -> bool:
     """校验 full_sha256_cache 是否合法、已验真且与资产登记及磁盘文件版本匹配。"""
     if not isinstance(cache, Mapping) or cache.get("verified") is not True:
@@ -215,9 +216,7 @@ def cache_matches_asset_and_stat(
     cache_dev = int(cache.get("dev") or 0)
     actual_ino = int(getattr(stat_result, "st_ino", 0) or 0)
     actual_dev = int(getattr(stat_result, "st_dev", 0) or 0)
-    if (cache_ino or actual_ino) and (actual_ino != cache_ino or actual_dev != cache_dev):
-        return False
-    return True
+    return not ((cache_ino or actual_ino) and (actual_ino != cache_ino or actual_dev != cache_dev))
 
 
 def asset_has_local_binding(asset: Mapping[str, Any]) -> bool:
@@ -228,17 +227,15 @@ def asset_has_local_binding(asset: Mapping[str, Any]) -> bool:
     ):
         return True
     display = str(asset.get("display_path") or "").strip().lower()
-    if display and not display.startswith(("http://", "https://")):
-        return True
-    return False
+    return bool(display and not display.startswith(("http://", "https://")))
 
 
 def trusted_full_sha256(
     asset: Mapping[str, Any],
     *,
-    path: Optional[Path] = None,
-    stat_result: Optional[os.stat_result] = None,
-) -> Optional[str]:
+    path: Path | None = None,
+    stat_result: os.stat_result | None = None,
+) -> str | None:
     """仅返回可信、已验真且文件版本匹配的完整 SHA-256；否则返回 None。
 
     绝不把 ``hash_mode="sampled"`` 或未知/缺失 ``hash_mode`` 升级为可信完整 SHA；
@@ -281,12 +278,12 @@ def trusted_full_sha256(
 def resolve_asset_media_path(
     raw: Mapping[str, Any],
     asset_id: str,
-    record: Optional[Mapping[str, Any]] = None,
-) -> Optional[Path]:
+    record: Mapping[str, Any] | None = None,
+) -> Path | None:
     """解析资产对应的本地可读文件，兼顾允许根目录、受管上传及收集入库目录。"""
     from gw.asset_registry import repository as repo
 
-    path: Optional[Path] = None
+    path: Path | None = None
     try:
         path = repo._media_file_in_state(dict(raw), asset_id)
     except CleanroomException:
@@ -311,7 +308,7 @@ def resolve_asset_media_path(
 
 
 
-def _is_valid_asset_size(asset: Mapping[str, Any]) -> Optional[int]:
+def _is_valid_asset_size(asset: Mapping[str, Any]) -> int | None:
     size = asset.get("size_bytes")
     if isinstance(size, bool) or not isinstance(size, int) or size < 0:
         return None
@@ -332,7 +329,7 @@ class AggregateRateLimiter:
         self,
         max_bytes_per_sec: int,
         *,
-        burst_bytes: Optional[int] = None,
+        burst_bytes: int | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleeper: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -350,7 +347,7 @@ class AggregateRateLimiter:
         self,
         num_bytes: int,
         *,
-        check_stopped: Optional[Callable[[], None]] = None,
+        check_stopped: Callable[[], None] | None = None,
     ) -> None:
         if self.rate <= 0 or num_bytes <= 0:
             return
@@ -382,7 +379,7 @@ class AggregateRateLimiter:
 @dataclass(frozen=True)
 class ProcessIdentity:
     alive: bool
-    start_time_ns: Optional[int]
+    start_time_ns: int | None
 
 
 class DedupLockError(CleanroomException):
@@ -409,9 +406,8 @@ def default_inspect_process(pid: int) -> ProcessIdentity:
             return ProcessIdentity(alive=False, start_time_ns=None)
         try:
             exit_code = wintypes.DWORD()
-            if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
-                if exit_code.value != STILL_ACTIVE:
-                    return ProcessIdentity(alive=False, start_time_ns=None)
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)) and exit_code.value != STILL_ACTIVE:
+                return ProcessIdentity(alive=False, start_time_ns=None)
             creation = wintypes.FILETIME()
             exit_t = wintypes.FILETIME()
             kernel_t = wintypes.FILETIME()
@@ -471,7 +467,7 @@ class DedupWorkerLock:
         process_inspector: Callable[[int], ProcessIdentity] = default_inspect_process,
         clock_ns: Callable[[], int] = time.time_ns,
         heartbeat_ttl_seconds: float = DEFAULT_HEARTBEAT_TTL_SECONDS,
-        ping_probe: Optional[Callable[[Mapping[str, Any]], bool]] = None,
+        ping_probe: Callable[[Mapping[str, Any]], bool] | None = None,
     ) -> None:
         self.root = Path(root)
         self.lock_path = self.root / LOCK_FILENAME
@@ -502,7 +498,7 @@ class DedupWorkerLock:
             "attempt": int(attempt),
         }
 
-    def _read_existing_lock(self) -> Tuple[Optional[dict[str, Any]], bool]:
+    def _read_existing_lock(self) -> tuple[dict[str, Any] | None, bool]:
         """读取现有锁文件，返回 ``(payload, is_corrupted)``。"""
         try:
             raw_text = self.lock_path.read_text(encoding="utf-8")
@@ -591,21 +587,20 @@ class DedupWorkerLock:
 
             # 锁文件已存在：区分健康热启动 / 存活无响应 / 陈旧损坏恢复
             existing, corrupted = self._read_existing_lock()
-            if not corrupted and existing is not None:
-                if self._is_holder_alive_same_process(existing):
-                    if self._is_holder_healthy(existing):
-                        raise DedupLockError(
-                            409,
-                            "DEDUP_WORKER_ALREADY_RUNNING",
-                            "后台查重确认任务已在运行，不重复拉起实例",
-                            extra={"holder_instance_id": existing["instance_id"]},
-                        )
+            if not corrupted and existing is not None and self._is_holder_alive_same_process(existing):
+                if self._is_holder_healthy(existing):
                     raise DedupLockError(
                         409,
-                        "DEDUP_WORKER_UNRESPONSIVE",
-                        "查重确认实例进程仍存活但无响应，拒绝强行删锁或接管",
+                        "DEDUP_WORKER_ALREADY_RUNNING",
+                        "后台查重确认任务已在运行，不重复拉起实例",
                         extra={"holder_instance_id": existing["instance_id"]},
                     )
+                raise DedupLockError(
+                    409,
+                    "DEDUP_WORKER_UNRESPONSIVE",
+                    "查重确认实例进程仍存活但无响应，拒绝强行删锁或接管",
+                    extra={"holder_instance_id": existing["instance_id"]},
+                )
 
             # 允许恢复（锁损坏 或 持有者已死/PID 复用）：通过独占恢复夺标保证唯一赢家
             try:
@@ -750,10 +745,10 @@ class DedupConfirmJobs:
         self.closed = False
         self._active_worker_threads: set[threading.Thread] = set()
         self._running_jobs: dict[str, threading.Thread] = {}
-        self._active_worker_slot: Optional[str] = None
+        self._active_worker_slot: str | None = None
         # 可测试注入点
         self._test_rate_config: dict[str, Any] = {}
-        self._test_read_chunk_hook: Optional[Callable[[Path, int], None]] = None
+        self._test_read_chunk_hook: Callable[[Path, int], None] | None = None
         self._test_process_inspector = default_inspect_process
         self._test_clock: Callable[[], float] = time.monotonic
         self._test_sleeper: Callable[[float], None] = time.sleep
@@ -797,13 +792,13 @@ class DedupConfirmJobs:
     def configure_test_hooks(
         self,
         *,
-        max_read_bytes_per_sec: Optional[int] = None,
-        max_concurrency: Optional[int] = None,
-        chunk_size_bytes: Optional[int] = None,
-        read_chunk_hook: Optional[Callable[[Path, int], None]] = None,
-        process_inspector: Optional[Callable[[int], ProcessIdentity]] = None,
-        clock: Optional[Callable[[], float]] = None,
-        sleeper: Optional[Callable[[float], None]] = None,
+        max_read_bytes_per_sec: int | None = None,
+        max_concurrency: int | None = None,
+        chunk_size_bytes: int | None = None,
+        read_chunk_hook: Callable[[Path, int], None] | None = None,
+        process_inspector: Callable[[int], ProcessIdentity] | None = None,
+        clock: Callable[[], float] | None = None,
+        sleeper: Callable[[float], None] | None = None,
     ) -> None:
         with self.condition:
             if max_read_bytes_per_sec is not None:
@@ -955,7 +950,7 @@ class DedupConfirmJobs:
     def _build_candidates(
         self,
         *,
-        asset_ids: Optional[Sequence[str]] = None,
+        asset_ids: Sequence[str] | None = None,
     ) -> tuple[list[dict[str, Any]], int, list[str]]:
         """按精确 size_bytes 分桶，只筛选同 size >= 2 的疑似重复候选。"""
         from gw.asset_registry import repository as repo
@@ -964,7 +959,7 @@ class DedupConfirmJobs:
         removed_ids = repo._removed_root_ids()
         filter_ids = {str(aid).strip() for aid in (asset_ids or ()) if str(aid).strip()}
 
-        by_size: dict[int, list[tuple[str, dict[str, Any], Optional[Path]]]] = defaultdict(list)
+        by_size: dict[int, list[tuple[str, dict[str, Any], Path | None]]] = defaultdict(list)
         missing_cached_ids: list[str] = []
         for aid, record in sorted(raw.get("assets", {}).items()):
             if not isinstance(record, dict) or record.get("archived") or not asset_visible(record):
@@ -1070,7 +1065,7 @@ class DedupConfirmJobs:
         self._admission(actor)
         rate_params = self._resolve_rate_params(payload)
         raw_asset_ids = payload.get("asset_ids")
-        asset_ids: Optional[list[str]] = None
+        asset_ids: list[str] | None = None
         if raw_asset_ids is not None:
             if not isinstance(raw_asset_ids, list) or any(not isinstance(x, str) or not x.strip() for x in raw_asset_ids):
                 _error(400, "INVALID_REQUEST", "asset_ids 必须是非空字符串列表")
@@ -1441,11 +1436,10 @@ class DedupConfirmJobs:
                 return False
             # 绝不把 sampled 字段覆盖掉（保护 shot_source_key 与 QIN-575）
             record["full_sha256_cache"] = cache_entry
-            if str(record.get("hash_mode") or "") != "sampled" and not record.get("sha256"):
-                # 仅对原本无哈希的普通文件同步可复用全量摘要标记，不碰 sampled！
-                if int(stat_result.st_size) <= 512 * 1024 * 1024:
-                    record["sha256"] = digest
-                    record["hash_mode"] = "full"
+            # 仅对原本无哈希的普通文件同步可复用全量摘要标记，不碰 sampled！
+            if str(record.get("hash_mode") or "") != "sampled" and not record.get("sha256") and int(stat_result.st_size) <= 512 * 1024 * 1024:
+                record["sha256"] = digest
+                record["hash_mode"] = "full"
             record["size_bytes"] = int(stat_result.st_size)
             record["updated_at"] = storage.now_iso()
             repo._bump(raw)
@@ -1522,7 +1516,7 @@ class DedupConfirmJobs:
             worker_lock.acquire(job_id, attempt)
             acquired_lock = True
 
-            def mark_started(raw: dict[str, Any]) -> Optional[dict[str, Any]]:
+            def mark_started(raw: dict[str, Any]) -> dict[str, Any] | None:
                 cur = raw["jobs"].get(job_id)
                 if (
                     not cur
@@ -1825,7 +1819,7 @@ class DedupConfirmJobs:
                 self.condition.notify_all()
 
 
-_default: Optional[DedupConfirmJobs] = None
+_default: DedupConfirmJobs | None = None
 _default_lock = threading.Lock()
 
 

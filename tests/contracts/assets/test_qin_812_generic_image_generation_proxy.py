@@ -41,7 +41,7 @@ ADMIN_HEADERS = {"Authorization": "Bearer qin812-admin", "X-User-Role": "admin"}
 PNG_1X1 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII="
 )
-SECRET_API_KEY = "sk-qin812-super-secret-vault-key-9988"
+SECRET_API_KEY = "sk-qin812-super-secret-vault-key-9988"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 def _setup_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Path, Path]:

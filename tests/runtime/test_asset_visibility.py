@@ -1,13 +1,17 @@
+import contextlib
 import hashlib
 from types import SimpleNamespace
+
 import pytest
+
 from gw.core.asset_visibility import (
     asset_owner_key,
-    asset_visible,
     asset_request_scope,
+    asset_visible,
     current_asset_owner,
     current_auth_context,
 )
+
 
 def test_asset_owner_key():
     ctx = SimpleNamespace(identity_domain="test_domain", subject="user123")
@@ -107,10 +111,8 @@ async def test_asset_request_scope(monkeypatch):
     gen = asset_request_scope(authorization="Bearer xxx", x_user_role="admin")
     await gen.__anext__()
     await mock_endpoint()
-    try:
+    with contextlib.suppress(StopAsyncIteration):
         await gen.__anext__()
-    except StopAsyncIteration:
-        pass
 
     assert current_asset_owner.get() is None
     assert current_auth_context.get() is None

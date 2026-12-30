@@ -302,9 +302,10 @@ def build_i2v_request(
 # 兼容上层执行器和测试夹具使用的直观别名。
 fit_duration = fit_video_duration
 build_i2v_payload = build_i2v_request
-calculate_playback_rate = lambda source, target: round(
-    validate_source_duration(source) / validate_target_duration(target), _ROUND_DIGITS
-)
+def calculate_playback_rate(source: float, target: float) -> float:
+    return round(
+        validate_source_duration(source) / validate_target_duration(target), _ROUND_DIGITS
+    )
 
 
 __all__ = [

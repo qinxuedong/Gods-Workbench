@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import copy
 import hashlib
 import json
@@ -595,10 +596,8 @@ def _default_write_artifact(
             os.fsync(stream.fileno())
         os.replace(tmp_file, target_file)
     except OSError as exc:
-        try:
+        with contextlib.suppress(OSError):
             tmp_file.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise NodeExecutionError(
             "ARTIFACT_WRITE_FAILED", f"产物写盘失败: {exc}"
         ) from exc
@@ -1379,10 +1378,8 @@ class CanvasWorkflowExecutor:
                     "ASSET_REGISTER_FAILED", "资产台账登记未返回有效 asset_id"
                 )
         except Exception:
-            try:
+            with contextlib.suppress(OSError):
                 written_path.unlink(missing_ok=True)
-            except OSError:
-                pass
             raise
         return asset_id, display_path
 

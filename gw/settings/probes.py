@@ -276,7 +276,7 @@ def _headers(token: str | None, protocol: str = "openai") -> dict[str, str]:
         if protocol == "gemini":
             headers["x-goog-api-key"] = token
         else:
-            headers["Authorization"] = "Bearer %s" % token
+            headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
@@ -529,8 +529,7 @@ def _request_listing(payload: dict[str, Any], endpoint: str):
     message = (
         "模型目录已可见；分类为建议，生成权限和接口尚未验证。"
         if models
-        else "上游模型目录返回HTTP %d；没有可解析模型，未确认配置可用。"
-        % response.status_code
+        else f"上游模型目录返回HTTP {response.status_code}；没有可解析模型，未确认配置可用。"
     )
     return protocol, response.status_code, models, latency, message, model_names
 
@@ -736,7 +735,7 @@ def probe_async(payload: dict[str, Any]) -> dict[str, Any]:
 
     def mutate(raw: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         raw["sequence"] = int(raw.get("sequence", 0)) + 1
-        job_id = "pjob_%04d" % raw["sequence"]
+        job_id = f"pjob_{raw['sequence']:04d}"
         record = {
             "job_id": job_id,
             "status": "succeeded" if ok else "failed",
@@ -759,7 +758,7 @@ def probe_async(payload: dict[str, Any]) -> dict[str, Any]:
     job_id, _ = _probe_state().mutate(mutate)
     return {
         "job_id": job_id,
-        "poll_hint": "/api/providers/probe-async/jobs/%s" % job_id,
+        "poll_hint": f"/api/providers/probe-async/jobs/{job_id}",
         "ok": ok,
         "protocol": protocol,
         "status_code": status_code,

@@ -680,7 +680,7 @@ def _qin565_registry(asset_count: int) -> dict:
     rng = random.Random(565)  # noqa: S311 - 固定种子保证基准可复现
     assets: dict[str, dict] = {}
     for index in range(asset_count):
-        asset_id = "asset_%05d" % index
+        asset_id = f"asset_{index:05d}"
         segments = []
         cursor = 0.0
         for _shot in range(QIN565_SHOTS_PER_ASSET):
@@ -693,16 +693,16 @@ def _qin565_registry(asset_count: int) -> dict:
                     "start_sec": start,
                     "end_sec": end,
                     "tags": chosen,
-                    "summary": "%s与%s的镜头 %d" % (chosen[0], chosen[1], index),
+                    "summary": f"{chosen[0]}与{chosen[1]}的镜头 {index}",
                 }
             )
         root_id = "root_removed" if index in (37, 83, 151) else "root_library"
         asset = {
             "asset_id": asset_id,
-            "name": "ClipABC_%05d.mp4" % index if index % 7 == 0 else "素材_%05d.mp4" % index,
+            "name": f"ClipABC_{index:05d}.mp4" if index % 7 == 0 else f"素材_{index:05d}.mp4",
             "kind": "video",
-            "display_path": "footage/%s/素材_%05d.mp4" % (root_id, index),
-            "canonical_relpath": "footage/clip_%05d.mp4" % index,
+            "display_path": f"footage/{root_id}/素材_{index:05d}.mp4",
+            "canonical_relpath": f"footage/clip_{index:05d}.mp4",
             "storage_root_id": root_id,
             "root_id": root_id,
             "created_at": "2026-10-01T08:00:00Z",

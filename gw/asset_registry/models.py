@@ -16,7 +16,7 @@
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -30,7 +30,7 @@ from gw.cinematography.schema import (
 )
 
 
-class AspectRatio(str, Enum):
+class AspectRatio(StrEnum):
     """C18 资产过滤器支持的三种画幅比。"""
 
     LANDSCAPE_16_9 = "16:9"

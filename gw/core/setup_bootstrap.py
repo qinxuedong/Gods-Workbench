@@ -273,7 +273,8 @@ def create_first_admin_with_bootstrap(
         )
         raise failure
 
-    assert result is not None
+    if result is None:
+        raise RuntimeError("setup bootstrap result missing")
     principal, session_token, recovery_codes = result
     audit_log.record_management_event(
         audit_log.EVENT_BOOTSTRAP_COMPLETED,

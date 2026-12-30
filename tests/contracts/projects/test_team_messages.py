@@ -37,13 +37,13 @@ def bind(client: TestClient, token: str, role: str = "editor") -> dict:
     return response.json()
 
 
-def current_team(client: TestClient, team_id: str, token: str = "owner-token") -> dict:
+def current_team(client: TestClient, team_id: str, token: str = "owner-token") -> dict:  # noqa: S107  # 测试辅助函数默认占位凭据，非真实密钥
     response = client.get("/api/asset-auth/teams", headers=auth(token, "admin"))
     assert response.status_code == 200, response.text
     return next(team for team in response.json()["teams"] if team["team_id"] == team_id)
 
 
-def create_team(client: TestClient, token: str = "owner-token") -> dict:
+def create_team(client: TestClient, token: str = "owner-token") -> dict:  # noqa: S107  # 测试辅助函数默认占位凭据，非真实密钥
     bind(client, token, "admin")
     response = client.post(
         "/api/asset-auth/teams", headers=auth(token, "admin"), json={"name": "协作团队"}

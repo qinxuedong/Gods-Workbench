@@ -75,7 +75,7 @@ def gpu_telemetry() -> dict[str, Any] | None:
     if not exe:
         return None
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [exe, "--query-gpu=" + _NVIDIA_QUERY, "--format=csv,noheader,nounits"],
             capture_output=True,
             text=True,

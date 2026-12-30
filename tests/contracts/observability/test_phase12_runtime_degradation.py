@@ -196,7 +196,7 @@ def _run(controller: Path, plan: dict, tmp_path: Path) -> dict:
         pytest.skip("未找到 node，跳过 Workbench 运行时行为守卫")
     harness = tmp_path / "workbench_runtime_probe.mjs"
     harness.write_text(HARNESS, encoding="utf-8")
-    completed = subprocess.run(
+    completed = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [_NODE, str(harness), str(controller), json.dumps(plan, ensure_ascii=False)],
         capture_output=True,
         text=True,

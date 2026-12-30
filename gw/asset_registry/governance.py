@@ -27,23 +27,25 @@
 
 from __future__ import annotations
 
-import hashlib
 import gzip
+import hashlib
 import json
 import math
 import os
-from collections import Counter, OrderedDict
-from concurrent.futures import Future
-from copy import deepcopy
-from difflib import SequenceMatcher
-from itertools import chain
 import sqlite3
 import struct
 import threading
 import unicodedata
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from collections import Counter, OrderedDict
+from collections.abc import Sequence
+from concurrent.futures import Future
+from copy import deepcopy
+from difflib import SequenceMatcher
+from itertools import chain
+from typing import Any
 
-from gw.asset_registry import dedup_confirm, repository as repo
+from gw.asset_registry import dedup_confirm
+from gw.asset_registry import repository as repo
 from gw.asset_registry.governance_rules import (
     NamingRules,
     SimilarNameGroup,
@@ -52,7 +54,11 @@ from gw.asset_registry.governance_rules import (
 )
 from gw.asset_registry.service import DATA_STATUS_NOT_INTEGRATED
 from gw.core import storage
-from gw.core.asset_visibility import asset_visible, current_asset_owner, current_auth_context
+from gw.core.asset_visibility import (
+    asset_visible,
+    current_asset_owner,
+    current_auth_context,
+)
 from gw.core.errors import CleanroomException
 
 NS_GOVERNANCE = "asset_governance"
@@ -60,10 +66,7 @@ NS_GOVERNANCE = "asset_governance"
 # 命名建议规则：与仓库全局命名规范的分隔符/三位版本号口径一致；
 # 仅作为建议校验，不用于落盘文件名改写。
 DEFAULT_NAMING_RULES = NamingRules(
-    prefix=None,
-    separator="_",
-    version_suffix_pattern=r"_v\d+$",
-    suggested_version_suffix="v001",
+    prefix=None, separator="_", version_suffix_pattern=r"_v\d+$", suggested_version_suffix="v001",
 )
 
 # 向量近重阈值：索引写入前均已归一化，点积即余弦相似度。
@@ -71,14 +74,14 @@ NEAR_DUPLICATE_SIMILARITY = 0.98
 MAX_VECTOR_PAIR_CANDIDATES = 200
 MAX_SUGGESTION_ENTRIES = 200
 _GOVERNANCE_CACHE_LIMIT = 8
-_GOVERNANCE_CACHE: OrderedDict[tuple, Dict[str, Any]] = OrderedDict()
-_GOVERNANCE_JSON_CACHE: OrderedDict[tuple, Tuple[Dict[str, Any], bytes]] = OrderedDict()
-_GOVERNANCE_INFLIGHT: Dict[tuple, Future] = {}
+_GOVERNANCE_CACHE: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
+_GOVERNANCE_JSON_CACHE: OrderedDict[tuple, tuple[dict[str, Any], bytes]] = OrderedDict()
+_GOVERNANCE_INFLIGHT: dict[tuple, Future] = {}
 _GOVERNANCE_CACHE_LOCK = threading.Lock()
 
 # 受控词表同义映射：把自由标签归一到 ASC 工业代号（仅建议，不自动改写）。
 # 中文标准术语取自摄制元数据规范第 2.1/2.3/2.4/2.7 节。
-_TAG_SYNONYMS: Dict[str, str] = {}
+_TAG_SYNONYMS: dict[str, str] = {}
 for _code, _synonyms in (
     ("EWS", ("极远景", "大远景", "远景", "extreme wide shot")),
     ("WS", ("全景", "全身景", "wide shot", "full shot")),
@@ -113,7 +116,7 @@ for _code, _synonyms in (
         _TAG_SYNONYMS.setdefault(_synonym.casefold(), _code)
 
 
-def _blank() -> Dict[str, Any]:
+def _blank() -> dict[str, Any]:
     return {"revision": 1, "confirmations": []}
 
 
@@ -124,15 +127,12 @@ def state() -> storage.JsonState:
 
 def _suggestion_id(kind: str, *parts: Any) -> str:
     canonical = json.dumps(
-        [kind, *(str(part) for part in parts)],
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
+        [kind, *(str(part) for part in parts)], ensure_ascii=False, sort_keys=True, separators=(",", ":"),
     )
     return f"gs_{hashlib.sha256(canonical.encode('utf-8')).hexdigest()[:24]}"
 
 
-def _registry_assets(raw: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _registry_assets(raw: dict[str, Any]) -> list[dict[str, Any]]:
     """可见资产快照，按稳定 asset_id 排序保证建议清单可复现。"""
     assets = []
     for item in raw.get("assets", {}).values():
@@ -145,7 +145,7 @@ def _registry_assets(raw: Dict[str, Any]) -> List[Dict[str, Any]]:
     return assets
 
 
-def _asset_tag_names(raw: Dict[str, Any], asset: Dict[str, Any]) -> List[str]:
+def _asset_tag_names(raw: dict[str, Any], asset: dict[str, Any]) -> list[str]:
     """把资产登记的 tags 解析为标签名；兼容两种历史形态：
     import 路径直接写标签名字符串，add_tags 路径写 tag_id 引用。"""
     tags = raw.get("tags", {})
@@ -162,10 +162,10 @@ def _asset_tag_names(raw: Dict[str, Any], asset: Dict[str, Any]) -> List[str]:
 
 
 def _asset_file_records(
-    assets: Sequence[Dict[str, Any]],
-) -> List[Tuple[str, int, str]]:
+    assets: Sequence[dict[str, Any]],
+) -> list[tuple[str, int, str]]:
     """提取带真实 sha256 与体积的文件记录；缺哈希的资产不参与文件查重建议。"""
-    records: List[Tuple[str, int, str]] = []
+    records: list[tuple[str, int, str]] = []
     for asset in assets:
         digest = str(asset.get("sha256") or "").strip()
         path = str(asset.get("display_path") or asset.get("name") or "").strip()
@@ -178,7 +178,7 @@ def _asset_file_records(
     return records
 
 
-def _display_paths(assets: Sequence[Dict[str, Any]]) -> List[str]:
+def _display_paths(assets: Sequence[dict[str, Any]]) -> list[str]:
     paths = []
     for asset in assets:
         path = str(asset.get("display_path") or asset.get("name") or "").strip()
@@ -187,7 +187,7 @@ def _display_paths(assets: Sequence[Dict[str, Any]]) -> List[str]:
     return paths
 
 
-def _group_similar_display_paths(names: Sequence[str], similarity_threshold: float = 0.9) -> Tuple[SimilarNameGroup, ...]:
+def _group_similar_display_paths(names: Sequence[str], similarity_threshold: float = 0.9) -> tuple[SimilarNameGroup, ...]:
     """以 q 元组重叠的必要条件剪枝，并保持原 SequenceMatcher 判定结果。"""
     candidates = []
     normalized_values = [(value, normalize_filename(value)) for value in names if value]
@@ -254,12 +254,12 @@ def _group_similar_display_paths(names: Sequence[str], similarity_threshold: flo
     frequent_grams = {gram for gram, frequency in gram_frequency.items() if frequency > 8}
     matchable_grams = {gram for gram, frequency in gram_frequency.items() if frequency > 1}
 
-    prior_by_length: Dict[int, List[int]] = {}
-    prior_length_masks: Dict[int, int] = {}
-    prior_gram_masks_by_length: Dict[int, Dict[str, int]] = {}
-    prior_count_masks_by_length: Dict[int, Dict[str, List[int]]] = {}
+    prior_by_length: dict[int, list[int]] = {}
+    prior_length_masks: dict[int, int] = {}
+    prior_gram_masks_by_length: dict[int, dict[str, int]] = {}
+    prior_count_masks_by_length: dict[int, dict[str, list[int]]] = {}
 
-    def add_count_mask(bit_planes: List[int], mask: int) -> None:
+    def add_count_mask(bit_planes: list[int], mask: int) -> None:
         for bit_index, plane in enumerate(bit_planes):
             carry = plane & mask
             if not carry:
@@ -351,7 +351,7 @@ def _group_similar_display_paths(names: Sequence[str], similarity_threshold: flo
                             omitted_common_universal = False
                             break
 
-            matcher: Optional[SequenceMatcher] = None
+            matcher: SequenceMatcher | None = None
             for other_length, required in required_by_length.items():
                 if required == 0:
                     continue
@@ -360,7 +360,7 @@ def _group_similar_display_paths(names: Sequence[str], similarity_threshold: flo
                 if adjusted_required <= 0:
                     candidate_mask = valid_mask
                 else:
-                    bit_planes: List[int] = []
+                    bit_planes: list[int] = []
                     postings = prior_gram_masks_by_length.get(other_length, {})
                     count_postings = prior_count_masks_by_length.get(other_length, {})
                     for gram in indexed_grams:
@@ -448,7 +448,7 @@ def _group_similar_display_paths(names: Sequence[str], similarity_threshold: flo
                 for level in range(count):
                     levels[level] |= candidate_bit
 
-    grouped: Dict[int, List[Tuple[str, str]]] = {}
+    grouped: dict[int, list[tuple[str, str]]] = {}
     for index, (value, normalized, _, _) in enumerate(candidates):
         grouped.setdefault(find(index), []).append((value, normalized))
     result = []
@@ -465,7 +465,7 @@ def _basename(path: str) -> str:
     return path.replace("\\", "/").rsplit("/", 1)[-1]
 
 
-def _naming_subject(asset: Dict[str, Any]) -> str:
+def _naming_subject(asset: dict[str, Any]) -> str:
     """命名建议对照的字符串：有登记路径时用文件名，否则用逻辑名。"""
     path = str(asset.get("display_path") or "").strip()
     if path:
@@ -473,7 +473,7 @@ def _naming_subject(asset: Dict[str, Any]) -> str:
     return str(asset.get("name") or "").strip()
 
 
-def _naming_already_resolved(asset: Dict[str, Any], suggested_name: Optional[str]) -> bool:
+def _naming_already_resolved(asset: dict[str, Any], suggested_name: str | None) -> bool:
     """逻辑名已合规，或已经等于建议名时，不再重复提出命名建议。
 
     确认只写入 name，不改 display_path，也不改源文件。若仍只看路径文件名，
@@ -487,9 +487,9 @@ def _naming_already_resolved(asset: Dict[str, Any], suggested_name: Optional[str
     return not validate_name(logical, DEFAULT_NAMING_RULES).violations
 
 
-def _distinct_member_asset_ids(members: Sequence[Any]) -> List[str]:
+def _distinct_member_asset_ids(members: Sequence[Any]) -> list[str]:
     """按出现顺序折叠镜头成员，只保留不同 asset_id。"""
-    asset_ids: List[str] = []
+    asset_ids: list[str] = []
     for member in members:
         if not isinstance(member, dict):
             continue
@@ -505,12 +505,12 @@ def _reject_self_relation(left: str, right: str) -> None:
         raise CleanroomException(400, "INVALID_REQUEST", "查重建议不能关联同一资产")
 
 
-def _pending_content_labels(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _pending_content_labels(asset: dict[str, Any]) -> list[dict[str, Any]]:
     """提取资产上待人工审校（status=auto）的内容级标签，跳过已确认与已屏蔽项。"""
     raw = asset.get("content_labels")
     if not isinstance(raw, list):
         return []
-    pending: List[Dict[str, Any]] = []
+    pending: list[dict[str, Any]] = []
     seen: set[str] = set()
     for entry in raw:
         if not isinstance(entry, dict):
@@ -538,17 +538,17 @@ def _pending_content_labels(asset: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _tagging_suggestions(
-    raw: Dict[str, Any], assets: Sequence[Dict[str, Any]]
-) -> List[Dict[str, Any]]:
+    raw: dict[str, Any], assets: Sequence[dict[str, Any]]
+) -> list[dict[str, Any]]:
     """把自由标签映射到受控词表，并消费待审校的内容级标签（仅建议，不自动写入）。"""
-    suggestions: List[Dict[str, Any]] = []
+    suggestions: list[dict[str, Any]] = []
     for asset in assets:
         asset_id = str(asset.get("asset_id") or asset.get("id") or "").strip()
         if not asset_id:
             continue
         names = _asset_tag_names(raw, asset)
         existing = {name.casefold() for name in names}
-        proposed: Dict[str, str] = {}
+        proposed: dict[str, str] = {}
         for name in names:
             code = _TAG_SYNONYMS.get(name.casefold())
             if (
@@ -597,7 +597,7 @@ def _tagging_suggestions(
     return suggestions
 
 
-def _vector_near_duplicates(engine: Any) -> List[Dict[str, Any]]:
+def _vector_near_duplicates(engine: Any) -> list[dict[str, Any]]:
     """通过 sqlite-vec 最近邻候选找近重，避免 Python 端枚举所有向量对。"""
     try:
         rows = engine._db.execute(
@@ -607,7 +607,7 @@ def _vector_near_duplicates(engine: Any) -> List[Dict[str, Any]]:
         ).fetchall()
     except sqlite3.Error:
         return []
-    vectors: List[Tuple[int, str, Tuple[float, ...], bytes]] = []
+    vectors: list[tuple[int, str, tuple[float, ...], bytes]] = []
     for row in rows:
         blob = row["embedding"]
         if not isinstance(blob, (bytes, bytearray)) or len(blob) % 4 != 0:
@@ -616,7 +616,7 @@ def _vector_near_duplicates(engine: Any) -> List[Dict[str, Any]]:
         vectors.append((int(row["vector_rowid"]), str(row["asset_id"]), values, bytes(blob)))
 
     row_to_index = {rowid: index for index, (rowid, _, _, _) in enumerate(vectors)}
-    pairs: List[Dict[str, Any]] = []
+    pairs: list[dict[str, Any]] = []
     # 只需保留输出上限内的靠前候选。若当前还未收满 200 对，先前索引最多已有
     # 199 个符合对；加上自身后，最近 401 条足以覆盖当前可输出的 200 个后续邻居。
     neighbor_limit = min(len(vectors), MAX_VECTOR_PAIR_CANDIDATES * 2 + 1)
@@ -660,9 +660,9 @@ def _vector_near_duplicates(engine: Any) -> List[Dict[str, Any]]:
     return pairs
 
 
-def _load_index_snapshot() -> Dict[str, Any]:
+def _load_index_snapshot() -> dict[str, Any]:
     """只读加载检索索引的镜头哈希组与向量近重候选；索引缺失/降级如实标注。"""
-    snapshot: Dict[str, Any] = {
+    snapshot: dict[str, Any] = {
         "shot_duplicate_groups": [],
         "vector_duplicate_pairs": [],
         "index_available": False,
@@ -696,7 +696,7 @@ def _load_index_snapshot() -> Dict[str, Any]:
     return snapshot
 
 
-def _duplicate_related_pairs(raw: Dict[str, Any]) -> set:
+def _duplicate_related_pairs(raw: dict[str, Any]) -> set:
     """已登记 duplicate 关系的资产对集合；用于抑制已确认的查重建议。"""
     pairs: set = set()
     for relation in raw.get("relations", []):
@@ -710,10 +710,10 @@ def _duplicate_related_pairs(raw: Dict[str, Any]) -> set:
 
 
 def _duplicate_file_suggestions(
-    raw: Dict[str, Any],
-    assets: Sequence[Dict[str, Any]],
+    raw: dict[str, Any],
+    assets: Sequence[dict[str, Any]],
     related_pairs: set,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """构造文件查重建议：严格区分完整 SHA 已确认(confirmed)与疑似(suspected)。
 
     规则（QIN-619 AC1~AC5）：
@@ -744,7 +744,7 @@ def _duplicate_file_suggestions(
             return []
 
     removed_ids = repo._removed_root_ids()
-    records: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]] = []
     for asset in assets:
         if (
             asset.get("archived")
@@ -807,14 +807,14 @@ def _duplicate_file_suggestions(
             }
         )
 
-    suggestions: List[Dict[str, Any]] = []
+    suggestions: list[dict[str, Any]] = []
     covered_pair_sets: set[frozenset[str]] = set()
 
     def _pair_already_related(ids: Sequence[str]) -> bool:
         located = [item for item in ids if item]
         return len(located) >= 2 and frozenset(located[:2]) in related_pairs
 
-    def _sort_members(items: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _sort_members(items: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         return sorted(
             items,
             key=lambda item: (
@@ -826,7 +826,7 @@ def _duplicate_file_suggestions(
         )
 
     # 1) 已确认组：按已验真完整 SHA-256 聚合
-    by_full: Dict[str, List[Dict[str, Any]]] = {}
+    by_full: dict[str, list[dict[str, Any]]] = {}
     for rec in records:
         if rec["full_sha"]:
             by_full.setdefault(rec["full_sha"], []).append(rec)
@@ -863,7 +863,7 @@ def _duplicate_file_suggestions(
         )
 
     # 2) 疑似组 A：采样哈希 / 未本地验真历史 sha256（绝不允许完整 SHA 不等的成员共组）
-    by_legacy: Dict[str, List[Dict[str, Any]]] = {}
+    by_legacy: dict[str, list[dict[str, Any]]] = {}
     for rec in records:
         if rec["legacy_sha"]:
             by_legacy.setdefault(rec["legacy_sha"], []).append(rec)
@@ -917,7 +917,7 @@ def _duplicate_file_suggestions(
             )
 
     # 3) 疑似组 B：同 size_bytes 候选（尚缺完整 SHA 确认者，避免漏掉新加入的同 size 文件）
-    by_size: Dict[int, List[Dict[str, Any]]] = {}
+    by_size: dict[int, list[dict[str, Any]]] = {}
     for rec in records:
         if rec["has_valid_size"]:
             by_size.setdefault(rec["size_bytes"], []).append(rec)
@@ -972,13 +972,13 @@ def _duplicate_file_suggestions(
     return suggestions
 
 
-def _build_suggestions_from_snapshot(raw: Dict[str, Any]) -> Dict[str, Any]:
+def _build_suggestions_from_snapshot(raw: dict[str, Any]) -> dict[str, Any]:
     """从注册表只读快照生成完整建议清单。"""
     assets = _registry_assets(raw)
     related_pairs = _duplicate_related_pairs(raw)
 
     paths = _display_paths(assets)
-    naming: List[Dict[str, Any]] = []
+    naming: list[dict[str, Any]] = []
     for asset in assets:
         subject = _naming_subject(asset)
         if not subject:
@@ -1004,7 +1004,7 @@ def _build_suggestions_from_snapshot(raw: Dict[str, Any]) -> Dict[str, Any]:
         if len(naming) >= MAX_SUGGESTION_ENTRIES:
             break
 
-    asset_by_display_path: Dict[str, Dict[str, Any]] = {}
+    asset_by_display_path: dict[str, dict[str, Any]] = {}
     for asset in assets:
         asset_by_display_path.setdefault(
             str(asset.get("display_path") or asset.get("name") or "").strip(), asset
@@ -1076,7 +1076,7 @@ def _build_suggestions_from_snapshot(raw: Dict[str, Any]) -> Dict[str, Any]:
         "tagging": tagging,
     }
     counts = {key: len(value) for key, value in suggestions.items()}
-    data_gaps: List[str] = []
+    data_gaps: list[str] = []
     if not index_snapshot["index_available"]:
         data_gaps.append("search_index_unavailable")
     elif not index_snapshot["vector_available"]:
@@ -1098,7 +1098,7 @@ def _build_suggestions_from_snapshot(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _visibility_cache_key(explicit_key: Optional[str]) -> str:
+def _visibility_cache_key(explicit_key: str | None) -> str:
     if explicit_key is not None:
         return str(explicit_key)
     auth = current_auth_context.get()
@@ -1122,7 +1122,7 @@ def _index_cache_signature() -> tuple:
     return tuple(signatures)
 
 
-def _cached_suggestions(visibility_key: Optional[str]) -> Tuple[tuple, Dict[str, Any]]:
+def _cached_suggestions(visibility_key: str | None) -> tuple[tuple, dict[str, Any]]:
     """返回内部只读结果；调用方不得修改缓存对象。"""
     raw = repo.readonly_registry_snapshot()
     runtime_identity = "\0".join(
@@ -1168,7 +1168,7 @@ def _cached_suggestions(visibility_key: Optional[str]) -> Tuple[tuple, Dict[str,
     return key, result
 
 
-def build_suggestions(*, visibility_key: Optional[str] = None) -> Dict[str, Any]:
+def build_suggestions(*, visibility_key: str | None = None) -> dict[str, Any]:
     """生成建议；对外返回独立副本，避免调用方修改缓存。"""
     _, result = _cached_suggestions(visibility_key)
     return deepcopy(result)
@@ -1198,7 +1198,7 @@ def build_suggestions_json(*, visibility_key: str, operator_role: str, compress:
     return encoded
 
 
-def find_suggestion(suggestion_id: str) -> Dict[str, Any]:
+def find_suggestion(suggestion_id: str) -> dict[str, Any]:
     """按稳定 suggestion_id 定位建议；不存在时抛受控错误。"""
     if not isinstance(suggestion_id, str) or not suggestion_id.strip():
         raise CleanroomException(400, "INVALID_REQUEST", "suggestion_id 不能为空")
@@ -1210,14 +1210,14 @@ def find_suggestion(suggestion_id: str) -> Dict[str, Any]:
     raise CleanroomException(404, "SUGGESTION_NOT_FOUND", "治理建议不存在或已失效")
 
 
-def _require_asset_ids(entry: Dict[str, Any], minimum: int = 2) -> List[str]:
+def _require_asset_ids(entry: dict[str, Any], minimum: int = 2) -> list[str]:
     asset_ids = [str(item) for item in entry.get("asset_ids") or [] if str(item)]
     if len(asset_ids) < minimum:
         raise CleanroomException(400, "INVALID_REQUEST", "建议成员缺少可定位的资产")
     return asset_ids
 
 
-def _apply_confirmation(entry: Dict[str, Any], expected_version: int) -> Dict[str, Any]:
+def _apply_confirmation(entry: dict[str, Any], expected_version: int) -> dict[str, Any]:
     """把单条确认写入注册表既有写入口；不改源文件、不删除任何数据。"""
     kind = entry["kind"]
     if kind == "tagging":
@@ -1304,8 +1304,8 @@ def confirm_suggestion(
     suggestion_id: str,
     expected_version: int,
     *,
-    operator: Optional[str] = None,
-) -> Dict[str, Any]:
+    operator: str | None = None,
+) -> dict[str, Any]:
     """确认单条建议：写注册表字段并追加确认审计记录。"""
     entry = find_suggestion(suggestion_id)
     result = _apply_confirmation(entry, expected_version)
@@ -1317,7 +1317,7 @@ def confirm_suggestion(
         "revision_after": result.get("revision"),
     }
 
-    def mutate(raw: Dict[str, Any]) -> Any:
+    def mutate(raw: dict[str, Any]) -> Any:
         raw.setdefault("confirmations", []).append(record)
         raw["revision"] = int(raw.get("revision", 1)) + 1
         return raw
@@ -1330,7 +1330,7 @@ def confirm_suggestion(
     }
 
 
-def list_confirmations() -> Dict[str, Any]:
+def list_confirmations() -> dict[str, Any]:
     """只读返回确认审计记录。"""
     raw = state().read()
     return {

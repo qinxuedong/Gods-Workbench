@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -660,7 +660,7 @@ def test_concurrency_single_execution_unregistered_fail_closed_and_restart_recov
 ) -> None:
     """并发确认仅执行一次、未注册执行器 fail-closed、过期拒绝、以及 executing 异常重启自愈（PM 安全补强 2）。"""
     db = SQLiteDatabase(Path("agent/runtime.sqlite3"), trusted_root=tmp_path)
-    now_box = {"now": datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)}
+    now_box = {"now": datetime(2026, 12, 24, 12, 0, 0, tzinfo=UTC)}
 
     store = GlobalPlanStore(db, clock=lambda: now_box["now"])
     bare_service = GlobalScopedToolService(store)

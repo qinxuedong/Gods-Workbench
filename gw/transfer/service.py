@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
@@ -25,7 +26,7 @@ import secrets
 import shutil
 import stat
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +44,7 @@ PROGRESS_PERSIST_BYTES = 512 * 1024
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _error(status_code: int, code: str, message: str, **extra: Any) -> CleanroomException:
@@ -84,10 +85,8 @@ def _ensure_directory(root: Path, *segments: str) -> Path:
             try:
                 info = current.lstat()
             except FileNotFoundError:
-                try:
+                with contextlib.suppress(FileExistsError):
                     current.mkdir()
-                except FileExistsError:
-                    pass
                 info = current.lstat()
             if _is_link(current) or not stat.S_ISDIR(info.st_mode):
                 raise _error(403, "TRANSFER_PATH_UNAVAILABLE", "传输目录包含不安全路径组件")

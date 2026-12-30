@@ -253,7 +253,7 @@ def test_background_job_reports_true_total(
     )
 
     job = media_repo.get_job(job_id)
-    assert poll_hint == "/api/asset-thumbnails/jobs/%s" % job_id
+    assert poll_hint == f"/api/asset-thumbnails/jobs/{job_id}"
     assert job["status"] == "succeeded"
     assert job["progress"] == {"processed": 3, "total": 3}
     assert job["result"]["generated"] == 3

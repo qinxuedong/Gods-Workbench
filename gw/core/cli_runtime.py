@@ -188,7 +188,7 @@ def run_cli(
         )
     command: list[str] = [executable, *argv]
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             command,
             capture_output=True,
             timeout=CLI_TIMEOUT_SECONDS,
@@ -302,7 +302,7 @@ def _run_cli_executable_argv(
     """在固定可执行文件与固定参数下运行外部 CLI；绝不使用 shell=True。"""
     command: list[str] = [executable, *argv]
     try:
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             command,
             capture_output=True,
             timeout=timeout_seconds,
@@ -593,7 +593,7 @@ def _fetch_jimeng_model_descriptions() -> tuple[dict[str, str], dict[str, str]]:
             JIMENG_MODEL_CONFIG_URL,
             headers={"User-Agent": "Mozilla/5.0 (compatible; Gods-Workbench/1.0)"},
         )
-        with urllib.request.urlopen(
+        with urllib.request.urlopen(  # noqa: S310  # 仅请求内置固定 HTTPS 模型配置端点
             request, timeout=JIMENG_MODEL_CONFIG_TIMEOUT_SECONDS
         ) as response:
             raw = response.read(JIMENG_MODEL_CONFIG_MAX_BYTES)

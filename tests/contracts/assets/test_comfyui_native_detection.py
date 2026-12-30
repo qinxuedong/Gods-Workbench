@@ -23,7 +23,11 @@ from gw.asset_registry import generation_metadata as gm
 from gw.asset_registry import index_jobs as jobs
 from gw.asset_registry import repository as repo
 from gw.core import storage
-from gw.god_workflow.parser import detect_comfyui_graph, extract_source_graph, parse_workflow
+from gw.god_workflow.parser import (
+    detect_comfyui_graph,
+    extract_source_graph,
+    parse_workflow,
+)
 
 BASE = "/api/asset-registry"
 AUTH = {"Authorization": "Bearer qin601-owner", "X-User-Role": "editor"}

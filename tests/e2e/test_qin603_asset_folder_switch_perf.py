@@ -191,7 +191,7 @@ def _head_sha() -> str:
 
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10,
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10,  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         )
         return result.stdout.strip() if result.returncode == 0 else ""
     except Exception:  # pragma: no cover - 环境缺失时留空，不让取证失败阻塞验收

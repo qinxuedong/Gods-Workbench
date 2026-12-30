@@ -6,6 +6,7 @@ import pytest
 from gw.core.errors import CleanroomException
 from gw.god_workflow.clients import ProviderClient, get_provider
 
+
 def mock_async_client_factory(status_code=200, chunks=None, stream_exc=None, aiter_exc=None):
     class MockClient:
         def __init__(self, *args, **kwargs):

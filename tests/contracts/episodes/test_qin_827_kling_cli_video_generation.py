@@ -54,7 +54,7 @@ def _make_real_mp4(path: Path) -> bool:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return False
-    done = subprocess.run(
+    done = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffmpeg,
             "-nostdin",
@@ -1333,7 +1333,7 @@ def test_kling_cli_error_sanitization_non_short_circuit_and_query_end_to_end(
     # 2. 端到端 kling_query_task（stdout ok:false, status:400, exit 1）与 HTTP 任务落库回显均不得泄露 token 本体
     _, state_path, _ = _setup_kling_env(tmp_path, monkeypatch)
     secret_msg = (
-        "upstream rejected header Authorization: Bearer real_upstream_jwt_abcdef123456 "
+        "upstream rejected header Authorization: Bearer real_upstream_jwt_abcdef123456 "  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
         "token=plain_tok_123456 13800138000"
     )
     state_path.write_text(

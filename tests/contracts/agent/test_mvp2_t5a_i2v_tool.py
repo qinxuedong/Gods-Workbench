@@ -50,7 +50,7 @@ from gw.agent_runtime.storage.sqlite import SQLiteDatabase
 
 # 伪造的服务返回值标记（仅用于断言清洗器剔除了凭据类字段，非真实凭据）。
 _FAKE_KEY_MARKER = "fake-key-marker"
-_FAKE_TOKEN_MARKER = "fake-token-marker"
+_FAKE_TOKEN_MARKER = "fake-token-marker"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 _FAKE_AUTH_MARKER = "fake-auth-marker"
 _ACTOR = Identifier("actor-001")
 

@@ -25,7 +25,7 @@ import shutil
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any
 
 from gw.core.errors import CleanroomException
 
@@ -39,7 +39,7 @@ _OWN_PREFIX = "gw-"
 
 #: 按 (mtime, size) 缓存解析结果，避免多字面安装重复解析同一目录。
 _IDENTITY_LOCK = threading.Lock()
-_IDENTITY_CACHE: Dict[str, Tuple[int, int, Tuple[Set[str], Set[str]]]] = {}
+_IDENTITY_CACHE: dict[str, tuple[int, int, tuple[set[str], set[str]]]] = {}
 
 
 def os_font_dir() -> Path:
@@ -69,7 +69,7 @@ def os_file_name(sha256: str, fmt: str) -> str:
     return f"gw-{sha256[:16]}.{suffix}" if suffix else f"gw-{sha256[:16]}"
 
 
-def _font_names(path: Path) -> Tuple[Set[str], Set[str]]:
+def _font_names(path: Path) -> tuple[set[str], set[str]]:
     """解析字体文件内的家族名与 PostScript 名（小写）；不可解析时返回空集。"""
     from gw.fonts import sfnt
 
@@ -103,7 +103,7 @@ def _font_names(path: Path) -> Tuple[Set[str], Set[str]]:
     return families, postscripts
 
 
-def _scan_dir_conflict(target: Path, families: Set[str], postscripts: Set[str]) -> None:
+def _scan_dir_conflict(target: Path, families: set[str], postscripts: set[str]) -> None:
     """扫描系统字体目录中「非本账本」字体，家族名或 PostScript 名命中即拒绝覆盖。"""
     if not families and not postscripts:
         return
@@ -121,12 +121,12 @@ def _scan_dir_conflict(target: Path, families: Set[str], postscripts: Set[str]) 
             raise CleanroomException(409, "OS_FONT_CONFLICT", "系统字体目录已存在同名字体")
 
 
-def _registry_conflict(families: Set[str], postscripts: Set[str]) -> bool:  # pragma: no cover - 仅 Windows
+def _registry_conflict(families: set[str], postscripts: set[str]) -> bool:  # pragma: no cover - 仅 Windows
     winreg, root, subkey = _registry_key()
     try:
         with winreg.OpenKey(root, subkey) as key:
             _name, value_count, _modified = winreg.QueryInfoKey(key)
-            names: List[str] = []
+            names: list[str] = []
             for index in range(value_count):
                 try:
                     names.append(str(winreg.EnumValue(key, index)[0]))
@@ -143,7 +143,7 @@ def _registry_conflict(families: Set[str], postscripts: Set[str]) -> bool:  # pr
     return False
 
 
-def install_file(source: Path, *, sha256: str, fmt: str) -> Dict[str, Any]:
+def install_file(source: Path, *, sha256: str, fmt: str) -> dict[str, Any]:
     """把已校验副本写入系统字体目录；同名或同名字体（非本账本）一律冲突拒绝。"""
     target = os_font_dir() / os_file_name(sha256, fmt)
     part = target.with_name(target.name + ".part")

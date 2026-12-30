@@ -13,7 +13,7 @@ from gw.core.errors import CleanroomException
 from gw.settings import chat
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
-SECRET = "qin751-chat-secret-test-only"
+SECRET = "qin751-chat-secret-test-only"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 @pytest.fixture()

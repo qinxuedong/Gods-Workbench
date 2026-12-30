@@ -18,14 +18,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List
 
 import pytest
 from fastapi.testclient import TestClient
 
 from gw.api import routes_asset_registry
 from gw.api.app import create_app
-from gw.asset_registry import index_jobs, repository as repo
+from gw.asset_registry import index_jobs
+from gw.asset_registry import repository as repo
 from gw.core import storage
 from gw.core.errors import CleanroomException
 from gw.core.sqlite_vec_engine import SQLiteVecEngine
@@ -76,7 +76,7 @@ def _configure_rebuild_env(
     *,
     with_valid_root: bool,
     with_builtin_invalid_local: bool,
-    extra_roots: List[Path] | None = None,
+    extra_roots: list[Path] | None = None,
 ) -> tuple[TestClient, index_jobs.IndexJobs, str | None]:
     monkeypatch.setenv("GW_RUNTIME_MODE", "test")
     monkeypatch.setenv("GW_DATA_DIR", str(tmp_path / "data"))

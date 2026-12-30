@@ -53,7 +53,7 @@ def _write_json(path: Path, payload: object) -> None:
 
 def _git_sha() -> str:
     result = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
+        ["git", "rev-parse", "HEAD"],  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -164,7 +164,7 @@ class _OwnedServer:
         log = self.log_path.open("ab")
         try:
             creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            self.process = subprocess.Popen(
+            self.process = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                 [sys.executable, str(REPO_ROOT / "run.py"), "--test"],
                 cwd=REPO_ROOT,
                 env=self.env,
