@@ -589,7 +589,7 @@
     const card = findPlanCard(planId);
     if (!card) return null;
     try {
-      const response = await global.fetch(`/api/agent/global/plans/${encodeURIComponent(planId)}`, {
+      const response = await (global.GW?.apiFetch || global.fetch)(`/api/agent/global/plans/${encodeURIComponent(planId)}`, {
         method: 'GET',
         credentials: 'same-origin',
       });
@@ -624,7 +624,7 @@
     if (Number.isInteger(options.expectedVersion)) body.expected_version = options.expectedVersion;
 
     try {
-      const response = await global.fetch(`/api/agent/global/plans/${encodeURIComponent(planId)}/confirm`, {
+      const response = await (global.GW?.apiFetch || global.fetch)(`/api/agent/global/plans/${encodeURIComponent(planId)}/confirm`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -687,7 +687,7 @@
     state.inflightPlans.add(planId);
     renderMessages();
     try {
-      const response = await global.fetch(`/api/agent/global/plans/${encodeURIComponent(planId)}/cancel`, {
+      const response = await (global.GW?.apiFetch || global.fetch)(`/api/agent/global/plans/${encodeURIComponent(planId)}/cancel`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -1074,7 +1074,7 @@
     if (systemPrompt) requestBody.system_prompt = systemPrompt;
 
     try {
-      const response = await global.fetch(CHAT_ENDPOINT, {
+      const response = await (global.GW?.apiFetch || global.fetch)(CHAT_ENDPOINT, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },

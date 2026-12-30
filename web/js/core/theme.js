@@ -364,7 +364,7 @@
         if (gw.api && typeof gw.api.request === 'function') return Promise.resolve(gw.api);
         if (_apiClientPromise) return _apiClientPromise;
         try {
-            _apiClientPromise = Promise.resolve().then(() => import('/static/js/core/api-client.js')).then(m => {
+            _apiClientPromise = Promise.resolve().then(() => (typeof gw._loadApiClient === 'function' ? gw._loadApiClient() : import('/static/js/core/api-client.js'))).then(m => {
                 const c = m?.default || m; if (c && typeof c.request === 'function') gw.api = c; return gw.api || { request: _fallbackFetch, requestJson: _fallbackRequestJson };
             }).catch(() => { _apiClientPromise = null; return { request: _fallbackFetch, requestJson: _fallbackRequestJson }; });
             return _apiClientPromise;

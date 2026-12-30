@@ -1851,7 +1851,7 @@ window.WorkbenchHome = (function () {
       filters: { viewMode: state.viewMode },
     }), {}];
     if (window.GWContextProvider?.register) window.GWContextProvider.register(...entry);
-    else (window.__gwContextProviderQueue = window.__gwContextProviderQueue || []).push(entry);
+    else (((window.GW = window.GW || {}).internal = window.GW.internal || {}).__gwContextProviderQueue = window.GW.internal.__gwContextProviderQueue || []).push(entry);
   })();
 
   return {

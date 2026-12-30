@@ -3040,7 +3040,7 @@
     };
     const entry = ['storyboard', readCanvasContext, { view: 'canvas' }];
     if (global.GWContextProvider?.register) global.GWContextProvider.register(...entry);
-    else (global.__gwContextProviderQueue = global.__gwContextProviderQueue || []).push(entry);
+    else (((global.GW = global.GW || {}).internal = global.GW.internal || {}).__gwContextProviderQueue = global.GW.internal.__gwContextProviderQueue || []).push(entry);
   })();
 
   // QIN-769：向 Space Hotbox 注册画布选中卡片多动作闭环（独立代码块，降低并发冲突）
@@ -3161,7 +3161,7 @@
               return true;
             }
             const targetUrl = `/static/pages/assets.html?highlight=${encodeURIComponent(assetId)}`;
-            if (!global.__gwTestDisableWindowOpen && global.location) {
+            if (!global.GW?.internal?.testDisableWindowOpen && global.location) {
               global.location.href = targetUrl;
             }
             return true;
@@ -3198,7 +3198,7 @@
 
     const entry = ['canvas', provider];
     if (global.GWSpaceHotbox?.registerScene) global.GWSpaceHotbox.registerScene(...entry);
-    else (global.__gwSpaceHotboxQueue = global.__gwSpaceHotboxQueue || []).push(entry);
+    else (((global.GW = global.GW || {}).internal = global.GW.internal || {}).spaceHotboxQueue = global.GW.internal.spaceHotboxQueue || []).push(entry);
   })();
 
   if (document.readyState === 'loading') {

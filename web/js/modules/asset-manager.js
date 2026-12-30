@@ -17512,7 +17512,7 @@ function readWorkbenchAssetContext() {
     if (!embedded) {
         const entry = ['assets', readWorkbenchAssetContext, {}];
         if (window.GWContextProvider?.register) window.GWContextProvider.register(...entry);
-        else (window.__gwContextProviderQueue = window.__gwContextProviderQueue || []).push(entry);
+        else (((window.GW = window.GW || {}).internal = window.GW.internal || {}).__gwContextProviderQueue = window.GW.internal.__gwContextProviderQueue || []).push(entry);
         return;
     }
     const ORIGIN = window.location.origin;
@@ -17650,7 +17650,7 @@ function readWorkbenchAssetContext() {
         };
 
         window.__gwConsumeHighlightDeepLink = function consumeHighlightDeepLink() {
-            if (window.__gwAssetHighlightConsumed) return false;
+            if (window.GW?.internal?.assetHighlightConsumed) return false;
             const params = new URLSearchParams(window.location.search || '');
             let deepLinkAssetId = String(params.get('highlight') || params.get('asset_id') || '').trim();
             if (!deepLinkAssetId && window.parent && window.parent !== window) {
@@ -17660,7 +17660,7 @@ function readWorkbenchAssetContext() {
                 } catch (_) {}
             }
             if (!deepLinkAssetId) return false;
-            window.__gwAssetHighlightConsumed = true;
+            ((window.GW = window.GW || {}).internal = window.GW.internal || {}).assetHighlightConsumed = true;
             if (typeof openRegistryAssetFromGlobalSearch === 'function') {
                 void openRegistryAssetFromGlobalSearch(deepLinkAssetId);
                 return true;

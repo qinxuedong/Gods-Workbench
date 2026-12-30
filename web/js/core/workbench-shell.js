@@ -733,13 +733,13 @@
     });
     // 进页与刷新不自动请求 /comfy-control，初始展示未检测
     renderComfyState(comfyLastState || {status:'untested', highlight:false});
-    if (!window.__gwComfyAuthBound) {
-      window.__gwComfyAuthBound = true;
+    if (!window.GW?.internal?.__gwComfyAuthBound) {
+      ((window.GW = window.GW || {}).internal = window.GW.internal || {}).__gwComfyAuthBound = true;
       window.addEventListener('gw-auth-state', () => { bindComfyControl(); renderComfyState(comfyLastState || {status:'untested', highlight:false}); });
     }
   }
-  if (!window.__gwComfyTaskEventsBound && typeof window !== 'undefined') {
-    window.__gwComfyTaskEventsBound = true;
+  if (!window.GW?.internal?.__gwComfyTaskEventsBound && typeof window !== 'undefined') {
+    ((window.GW = window.GW || {}).internal = window.GW.internal || {}).__gwComfyTaskEventsBound = true;
     window.addEventListener('gw-comfy-task-start', e => { startComfyPolling(`task:${e?.detail?.taskId || 'default'}`); void pollComfyState(); });
     window.addEventListener('gw-comfy-task-end', e => stopComfyPolling(`task:${e?.detail?.taskId || 'default'}`));
   }
@@ -819,14 +819,14 @@
     }
   }
   function runPendingGlobalAgentToggle() {
-    const pending = window.__gwPendingGlobalAgentToggle;
+    const pending = window.GW?.internal?.__gwPendingGlobalAgentToggle ?? window.__gwPendingGlobalAgentToggle;
     if (!pending || !window.GlobalAgentDrawer?.toggle) return;
-    window.__gwPendingGlobalAgentToggle = null;
+    if (window.GW?.internal) window.GW.internal.__gwPendingGlobalAgentToggle = null; else window.__gwPendingGlobalAgentToggle = null;
     window.GlobalAgentDrawer.toggle(pending);
   }
   function toggleGlobalAgentDrawer(options = {}) {
     if (window.GlobalAgentDrawer?.toggle) return window.GlobalAgentDrawer.toggle(options);
-    window.__gwPendingGlobalAgentToggle = options;
+    ((window.GW = window.GW || {}).internal = window.GW.internal || {}).__gwPendingGlobalAgentToggle = options;
     loadGlobalAgentDrawer();
     return null;
   }
@@ -996,8 +996,8 @@
     }
   }
   function bindGlobalAgentSurface() {
-    if (window.__gwGlobalAgentShellBound) return;
-    window.__gwGlobalAgentShellBound = true;
+    if (window.GW?.internal?.__gwGlobalAgentShellBound) return;
+    ((window.GW = window.GW || {}).internal = window.GW.internal || {}).__gwGlobalAgentShellBound = true;
     window.addEventListener('message', handleEmbeddedAgentMessage);
     document.addEventListener('click', event => {
       const orb = event.target?.closest?.('.topbar-master-deck .launch-orb-btn');
@@ -1674,8 +1674,8 @@
     bindComfyControl();
     injectTrash();
     bindTopbarStatus(document);
-    if (!window.__gwTopbarResizeBound) {
-      window.__gwTopbarResizeBound = true;
+    if (!window.GW?.internal?.__gwTopbarResizeBound) {
+      ((window.GW = window.GW || {}).internal = window.GW.internal || {}).__gwTopbarResizeBound = true;
       window.addEventListener('resize', () => topbarScheduleMeasure());
     }
     syncNavPills(location.href);

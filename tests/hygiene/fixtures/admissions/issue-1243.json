@@ -10,6 +10,7 @@
     "tests/frontend/qin-636-directory-settings-load.test.mjs",
     "tests/frontend/qin-638-installer-data-location.test.mjs",
     "tests/frontend/qin-657-video-descriptions.test.mjs",
+    "tests/frontend/qin-765-global-agent-f1-drawer.test.mjs",
     "tests/frontend/workflow-workbench.test.mjs",
     "tests/hygiene/fixtures/admissions/issue-1243.json",
     "web/js/controllers/agent-tasks.js",
@@ -17,6 +18,7 @@
     "web/js/controllers/assets-controller.js",
     "web/js/controllers/collab-controller.js",
     "web/js/controllers/home-controller.js",
+    "web/js/controllers/production-controller.js",
     "web/js/controllers/projects-controller.js",
     "web/js/controllers/settings.js",
     "web/js/controllers/storyboard-controller.js",
@@ -39,6 +41,7 @@
     "web/js/modules/asset-manager/settings.js",
     "web/js/modules/canvas-workspace.js",
     "web/js/modules/episode-pipeline.js",
+    "web/js/modules/global-agent-drawer.js",
     "web/js/modules/space-hotbox.js",
     "web/js/modules/task-center.js"
   ],
