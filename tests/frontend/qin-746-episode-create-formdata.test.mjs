@@ -40,8 +40,10 @@ import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
+import { EPISODE_PIPELINE_SCRIPT_PATHS } from './production-bundle-harness.mjs';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const PRODUCT_MODULE = path.join(ROOT, 'web', 'js', 'modules', 'episode-pipeline.js');
+const PRODUCT_MODULES = EPISODE_PIPELINE_SCRIPT_PATHS.map(rel => path.join(ROOT, rel));
 
 /* ------------------------------------------------------------------------- *
  * 最小 DOM 宿主：只实现产品脚本在该链路上真实用到的能力；未支持的 selector
@@ -423,9 +425,12 @@ async function bootHost({postHandler} = {}) {
     // 真实加载完整产品脚本：整份文件原样复制到临时目录（仅补 type=module），由原生 import() 执行；
     // 脚本自己注册文档级 submit 委托并执行首屏 load()，测试不切片、不替换任何产品逻辑。
     writeFileSync(path.join(treeRoot, 'package.json'), '{"type":"module"}\n', 'utf8');
-    const moduleFile = path.join(treeRoot, 'episode-pipeline.js');
-    copyFileSync(PRODUCT_MODULE, moduleFile);
-    await import(pathToFileURL(moduleFile).href);
+    for (let idx = 0; idx < PRODUCT_MODULES.length; idx += 1) {
+      const srcPath = PRODUCT_MODULES[idx];
+      const destFile = path.join(treeRoot, `${String(idx).padStart(2, '0')}-${path.basename(srcPath)}`);
+      copyFileSync(srcPath, destFile);
+      await import(pathToFileURL(destFile).href);
+    }
   } catch (error) {
     restoreGlobals();
     try { rmSync(treeRoot, {recursive: true, force: true}); } catch (_) {}

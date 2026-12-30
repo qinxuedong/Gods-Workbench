@@ -699,10 +699,8 @@ test('QA Blocker 1 回归：剧集页按钮透传 pipeline_id 且 production-con
   );
 
   // 验证 production-controller.js 路由初始化优先按 pipeline_id / run_id 匹配目标剧集而非硬编码首条
-  const prodControllerJs = readFileSync(
-    path.join(repoRoot, 'web/js/controllers/production-controller.js'),
-    'utf8',
-  );
+  const { readProductionControllerBundle } = await import('./production-bundle-harness.mjs');
+  const prodControllerJs = readProductionControllerBundle(repoRoot);
   const matchBlock = prodControllerJs.match(
     /const requestedPipelineId =[\s\S]*?\|\| candidatePipelines\[0\];/,
   );

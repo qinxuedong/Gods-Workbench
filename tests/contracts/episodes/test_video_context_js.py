@@ -13,14 +13,19 @@ def test_video_context_identity_late_response_and_original_submission(tmp_path):
     node = shutil.which("node")
     if not node:
         pytest.skip("Node不可用，无法执行前端函数")
-    text = (ROOT / "web/js/modules/episode-pipeline.js").read_text(encoding="utf-8")
-    context_functions = text[
-        text.index("  function videoRequestKey(") : text.index(
+    context_text = (
+        ROOT / "web/js/modules/episode-pipeline/episode-video-context.js"
+    ).read_text(encoding="utf-8")
+    actions_text = (
+        ROOT / "web/js/modules/episode-pipeline/episode-video-actions.js"
+    ).read_text(encoding="utf-8")
+    context_functions = context_text[
+        context_text.index("  function videoRequestKey(") : context_text.index(
             "  function videoContextMarkup("
         )
     ]
-    generation = text[
-        text.index("  function makeVideoIdempotencyKey(") : text.index(
+    generation = actions_text[
+        actions_text.index("  function makeVideoIdempotencyKey(") : actions_text.index(
             "  async function cancelVideoExport("
         )
     ]

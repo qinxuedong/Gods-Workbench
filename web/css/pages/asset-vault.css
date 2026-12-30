@@ -16,7 +16,7 @@ body.gw-signal.gw-page--asset-manager {
     --vault-line-gold: var(--gold-glow);
     --vault-gold: var(--gold-primary);
     --vault-gold-light: var(--gold-light);
-    --vault-cyan: var(--sf-cyan);
+    --vault-cyan: var(--gw-accent);
     --vault-green: var(--gw-success);
     --vault-accent: var(--gold-primary);
     --vault-bright: var(--gold-flare);
@@ -1694,7 +1694,7 @@ body.gw-signal.gw-page--asset-manager .asset-detail-media-canvas-toolbar :is(but
     border: 2px dashed var(--vault-accent);
     border-radius: 12px;
     background: color-mix(in srgb, var(--panel-bg) 86%, transparent);
-    color: var(--text-primary, var(--sf-text));
+    color: var(--text-primary, var(--gw-text));
     align-items: center;
     justify-content: center;
     gap: 10px;

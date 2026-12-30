@@ -10,8 +10,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 const SELF_PATH = 'tests/frontend/qin-801-storyboard-card-borders.test.mjs';
 
+import { readEpisodePipelineBundle } from './production-bundle-harness.mjs';
+
 test('QIN-801 静态门禁: episode-pipeline.js 零 border-outline 残留且双主题边框收敛至设计系统 token', () => {
-  const js = readRepo('web/js/modules/episode-pipeline.js');
+  const js = readEpisodePipelineBundle(ROOT);
   assert.doesNotMatch(js, /\bborder-outline\b/, 'episode-pipeline.js 不得残留未定义的 border-outline 类名');
   assert.ok(js.includes('storyboard-surface-card'), 'S4 分镜主容器应挂载 storyboard-surface-card 语义类');
   assert.ok(js.includes('storyboard-outline-card'), 'S4 分镜大纲子卡应挂载 storyboard-outline-card 语义类');
@@ -20,7 +22,7 @@ test('QIN-801 静态门禁: episode-pipeline.js 零 border-outline 残留且双�
   const start = css.indexOf('#stage-storyboard .storyboard-surface-card,');
   assert.ok(start >= 0, 'episode-pipeline.css 必须包含分镜卡片边框 token 收敛规则');
   const block = css.slice(start).replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(block, /#stage-storyboard \.storyboard-surface-card[\s\S]*?var\(--sf-line,\s*var\(--episode-line,\s*var\(--gw-border\)\)\)/);
+  assert.match(block, /#stage-storyboard \.storyboard-surface-card[\s\S]*?var\(--episode-line,\s*var\(--gw-border\)\)/);
   assert.match(block, /html\[data-theme="light"\] #stage-storyboard \.storyboard-surface-card/);
   assert.equal((block.match(/#[0-9a-fA-F]{3,6}\b/g) || []).length, 0, '分镜边框样式块严禁新增裸 #hex 色值');
 

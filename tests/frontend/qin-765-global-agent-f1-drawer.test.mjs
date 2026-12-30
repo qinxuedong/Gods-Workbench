@@ -36,10 +36,28 @@ const SCRIPT = {
   floating: path.join(ROOT, 'web/js/core/floating-dismissal.js'),
   omnibar: path.join(ROOT, 'web/js/core/omnibar.js'),
   home: path.join(ROOT, 'web/js/controllers/home-controller.js'),
-  projects: path.join(ROOT, 'web/js/controllers/projects-controller.js'),
+  projects: [
+    'web/js/modules/projects/shared.js',
+    'web/js/modules/projects/render.js',
+    'web/js/modules/projects/create-modal.js',
+    'web/js/modules/projects/actions.js',
+    'web/js/modules/projects/global-trash.js',
+    'web/js/modules/projects/archive-io.js',
+    'web/js/controllers/projects-controller.js',
+  ].map(rel => path.join(ROOT, rel)),
   production: path.join(ROOT, 'web/js/controllers/production-controller.js'),
   settings: path.join(ROOT, 'web/js/controllers/settings.js'),
-  canvas: path.join(ROOT, 'web/js/modules/canvas-workspace.js'),
+  canvas: [
+    'web/js/modules/canvas-workspace/shared.js',
+    'web/js/modules/canvas-workspace/catalog-load.js',
+    'web/js/modules/canvas-workspace/wiring.js',
+    'web/js/modules/canvas-workspace/port-order.js',
+    'web/js/modules/canvas-workspace/persistence-jobs.js',
+    'web/js/modules/canvas-workspace/render.js',
+    'web/js/modules/canvas-workspace/interactions.js',
+    'web/js/modules/canvas-workspace/integrations.js',
+    'web/js/modules/canvas-workspace.js',
+  ].map(rel => path.join(ROOT, rel)),
 };
 
 const PRODUCT_GLOBALS = [
@@ -83,7 +101,9 @@ async function importFreshScript(sourcePath) {
   const dir = mkdtempSync(path.join(tmpdir(), 'gw-qin765-'));
   tempDirs.push(dir);
   const file = path.join(dir, `product-script-${++scriptSeq}.mjs`);
-  writeFileSync(file, readFileSync(sourcePath, 'utf8'), 'utf8');
+  const paths = Array.isArray(sourcePath) ? sourcePath : [sourcePath];
+  const combined = paths.map(p => readFileSync(p, 'utf8')).join('\n');
+  writeFileSync(file, combined, 'utf8');
   await import(pathToFileURL(file).href);
 }
 
@@ -1437,16 +1457,15 @@ test('QIN-765 AC2/UI: 抽屉注入样式遵守黑金浮窗作用域、主题变�
     assert.match(css, /\.gw-gad-capsules\{[^}]*flex-wrap:wrap/);
     assert.match(css, /@media \(max-width:760px\)\{\.gw-gad-root\{top:8px;right:8px;bottom:8px;\}\.gw-gad-panel\{width:calc\(100vw - 16px\);/);
     assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.gw-gad-panel\{transition:none;/);
-    assert.match(css, /var\(--sf-raised,#182532\)/);
-    assert.match(css, /var\(--sf-text,#eef5f7\)/);
-    assert.match(css, /var\(--sf-line-strong/);
-    assert.match(css, /var\(--sf-muted/);
-    assert.match(css, /var\(--sf-amber/);
-    // dark 沿用黑金语义变量回退值；light 在抽屉根节点局部覆盖 --sf-* 变量（不改全局 CSS），
-    // 避免 shell 页面未定义 --sf-* 时浅色主题仍落回暗色。
-    assert.match(css, /:where\(html\[data-theme="light"\],html\.theme-light,body\[data-theme="light"\],body\.theme-light\) \.gw-gad-root\{[^}]*--sf-raised:#eeede8;[^}]*--sf-text:#2d302d;[^}]*--sf-primary-fill:#9bd5c0;[^}]*\}/);
-    assert.match(css, /\.gw-gad-panel\{[^}]*background:var\(--sf-raised,#182532\);color:var\(--sf-text,#eef5f7\)/);
-    assert.match(css, /\.gw-gad-orb-active\{[^}]*box-shadow:[^}]*outline:2px solid var\(--sf-amber,#f2c66d\)/);
+    assert.match(css, /var\(--gw-surface-raised,#182532\)/);
+    assert.match(css, /var\(--gw-text,#eef5f7\)/);
+    assert.match(css, /var\(--gw-line-strong/);
+    assert.match(css, /var\(--gw-text-muted/);
+    assert.match(css, /var\(--gw-warning/);
+    // dark 沿用黑金语义变量回退值；light 在抽屉根节点局部对齐 --gw-* 变量，保证浅色主题对比度。
+    assert.match(css, /:where\(html\[data-theme="light"\],html\.theme-light,body\[data-theme="light"\],body\.theme-light\) \.gw-gad-root\{[^}]*--gw-surface-raised:#eeede8;[^}]*--gw-text:#2d302d;[^}]*--gw-accent:#0f666e;[^}]*\}/);
+    assert.match(css, /\.gw-gad-panel\{[^}]*background:var\(--gw-surface-raised,#182532\);color:var\(--gw-text,#eef5f7\)/);
+    assert.match(css, /\.gw-gad-orb-active\{[^}]*box-shadow:[^}]*outline:2px solid var\(--gw-warning,#f2c66d\)/);
     // 根节点单例复用，不重复创建。
     keydown(host.document.body, { key: 'F1', code: 'F1' });
     keydown(host.document.body, { key: 'F1', code: 'F1' });

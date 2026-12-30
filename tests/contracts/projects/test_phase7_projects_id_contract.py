@@ -85,7 +85,7 @@ def test_projects_controller_render_path_consumes_project_id():
 
     崩溃点：`S${(p.id.slice(-1) || '1')}`（`p` 为项目对象，`p.id` 为 undefined 时 `.slice` 抛 TypeError）。
     """
-    js = _read(CONTROLLER_JS)
+    js = _read(REPO_ROOT / "web" / "js" / "modules" / "projects" / "render.js") + "\n" + _read(CONTROLLER_JS)
     assert re.search(r"p\.id\.slice\(", js), (
         "渲染路径应存在 `p.id.slice(...)` 取值（本缺陷的崩溃点）；"
         "若渲染改用了其他字段，请同步复核摄取归一化口径。"
@@ -141,7 +141,9 @@ def test_hardware_telemetry_normalizes_project_id_for_calendar():
 
 def test_episode_pipeline_normalizes_project_id():
     """剧集流水线页：未归一化时项目下拉与项目名回退全部失效。"""
-    js = _read(EPISODE_JS)
+    sub_dir = EPISODE_JS.parent / "episode-pipeline"
+    parts = [p.read_text(encoding="utf-8") for p in sorted(sub_dir.glob("*.js"))] if sub_dir.is_dir() else []
+    js = "\n".join([*parts, _read(EPISODE_JS)])
     _assert_contains(js, r"item\.id\s*\|\|\s*item\.project_id", "episode-pipeline 列表摄取")
     _assert_contains(js, r"pObj\.id\s*\|\|\s*pObj\.project_id", "episode-pipeline 单项目摄取")
 

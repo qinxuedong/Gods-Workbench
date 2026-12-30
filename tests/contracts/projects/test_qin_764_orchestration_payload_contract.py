@@ -128,8 +128,19 @@ const ctx = vm.createContext({
   clearTimeout
 });
 
-vm.runInContext(read('web/js/modules/episode-pipeline.js'), ctx);
-vm.runInContext(read('web/js/controllers/production-controller.js'), ctx);
+const html = read('web/pages/production.html');
+const prodScripts = [...html.matchAll(/<script\s+[^>]*src="([^"]+)"/g)]
+  .map(m => m[1].split('?')[0])
+  .filter(src => src.startsWith('/static/'))
+  .map(src => 'web/' + src.slice('/static/'.length))
+  .filter(rel =>
+    rel === 'web/js/modules/episode-pipeline/episode-backbone.js' ||
+    rel.startsWith('web/js/modules/production/') ||
+    rel === 'web/js/controllers/production-controller.js'
+  );
+for (const rel of prodScripts) {
+  vm.runInContext(read(rel), ctx, { filename: rel });
+}
 
 (async () => {
   await new Promise(r => setTimeout(r, 30));

@@ -11,11 +11,10 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
+import { readEpisodePipelineBundle } from './production-bundle-harness.mjs';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const MODULE_SRC = fs.readFileSync(
-  path.join(ROOT, 'web/js/modules/episode-pipeline.js'),
-  'utf8',
-);
+const MODULE_SRC = readEpisodePipelineBundle(ROOT);
 
 const SCRIPT_REVIEW_DIMENSIONS = [
   'StoryProgress',

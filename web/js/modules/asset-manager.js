@@ -7765,12 +7765,12 @@ function renderRegistryContentLabels(item={}, context='side'){
         const pct = entry.confidence != null ? ` ${Math.round(entry.confidence * 100)}%` : '';
         const badgeText = isAuto ? `自动${pct}` : '已确认';
         const chipStyle = isAuto
-            ? 'display:inline-flex;align-items:center;gap:5px;min-height:26px;max-width:100%;padding:3px 6px 3px 8px;border:1px solid var(--sf-gold, #c9a86a);border-radius:6px;background:color-mix(in srgb, var(--sf-gold, #c9a86a) 12%, var(--card));color:var(--text);'
+            ? 'display:inline-flex;align-items:center;gap:5px;min-height:26px;max-width:100%;padding:3px 6px 3px 8px;border:1px solid var(--gold-primary, #c9a86a);border-radius:6px;background:color-mix(in srgb, var(--gold-primary, #c9a86a) 12%, var(--card));color:var(--text);'
             : 'display:inline-flex;align-items:center;gap:5px;min-height:26px;max-width:100%;padding:3px 6px 3px 8px;border:1px solid var(--line-2);border-radius:6px;background:var(--soft);color:var(--text);';
         const badgeStyle = isAuto
-            ? 'font-size:var(--gw-type-label-md);line-height:1.2;padding:1px 5px;border-radius:999px;border:1px solid var(--sf-gold, #c9a86a);color:var(--sf-gold, #c9a86a);white-space:nowrap;flex:0 0 auto;'
+            ? 'font-size:var(--gw-type-label-md);line-height:1.2;padding:1px 5px;border-radius:999px;border:1px solid var(--gold-primary, #c9a86a);color:var(--gold-primary, #c9a86a);white-space:nowrap;flex:0 0 auto;'
             : 'font-size:var(--gw-type-label-md);line-height:1.2;padding:1px 5px;border-radius:999px;border:1px solid var(--line-2);color:var(--muted);white-space:nowrap;flex:0 0 auto;';
-        const confirmBtnStyle = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:1px solid var(--sf-gold, #c9a86a);border-radius:4px;background:color-mix(in srgb, var(--sf-gold, #c9a86a) 16%, transparent);color:var(--sf-gold, #c9a86a);cursor:pointer;flex:0 0 auto;';
+        const confirmBtnStyle = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:1px solid var(--gold-primary, #c9a86a);border-radius:4px;background:color-mix(in srgb, var(--gold-primary, #c9a86a) 16%, transparent);color:var(--gold-primary, #c9a86a);cursor:pointer;flex:0 0 auto;';
         const rejectBtnStyle = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:1px solid var(--line-2);border-radius:4px;background:transparent;color:var(--muted);cursor:pointer;flex:0 0 auto;';
         return `<span class="registry-content-label-chip is-${escapeAttr(entry.status)}" data-content-label-item="${escapeAttr(entry.label)}" data-content-label-status="${escapeAttr(entry.status)}" style="${chipStyle}">
             <em style="min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal;font-size:var(--gw-type-label-md);font-weight:700;">${escapeHtml(entry.label)}</em>

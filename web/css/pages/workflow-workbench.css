@@ -17,22 +17,16 @@
   --border-subtle: #1c1f2b;
   --border-gold: rgba(223, 195, 132, 0.25);
   --border-gold-bright: rgba(250, 226, 200, 0.42);
-  --primary: #dfc384;
-  --primary-soft: #ffffff;
-  --secondary: #ffffff;
-  --gold-dim: #ffffff;
+  --primary: var(--gold-primary);
+  --primary-soft: var(--gw-text);
+  --secondary: var(--gw-text);
   --compute: #38bdf8;
   --emerald: #10b981;
   --emerald-bright: #34d399;
   --amber: #f59e0b;
   --rose: #f43f5e;
   --purple: #c084fc;
-  --text-main: #ffffff;
-  --text-muted: #ffffff;
-  --text-dim: #ffffff;
-  --font-display: var(--gw-font-display);
-  --font-sans: var(--gw-font-body);
-  --font-mono: var(--gw-font-mono);
+  --text-dim: var(--gw-text-muted);
 }
 /* 按钮字号与材质均由hardware-buttons.css提供，页面不回写默认值，避免覆盖SM/XS变体。 */
 .workflow-workbench .left-bus-sidebar,
@@ -2025,14 +2019,13 @@ html[data-theme="light"] body.workflow-workbench {
   --border-subtle: rgb(198, 196, 188) !important;
   --border-gold: rgb(117 85 28 / .35) !important;
   --border-gold-bright: rgb(117 85 28 / .65) !important;
-  --primary: rgb(117, 85, 28) !important;
-  --primary-soft: rgb(96, 70, 22) !important;
-  --secondary: rgb(15, 102, 110) !important;
-  --gold-dim: rgb(117 85 28 / .14) !important;
-  --compute: rgb(15, 102, 110) !important;
-  --emerald-bright: rgb(31, 107, 67) !important;
-  --amber: rgb(138, 90, 0) !important;
-  --rose: rgb(180, 35, 24) !important;
+  --primary: var(--gold-primary) !important;
+  --primary-soft: var(--gold-ink) !important;
+  --secondary: var(--gw-info) !important;
+  --compute: var(--gw-info) !important;
+  --emerald-bright: var(--gw-success) !important;
+  --amber: var(--gw-warning) !important;
+  --rose: var(--gw-error) !important;
   background-color: var(--chassis-bg) !important;
   color: var(--gw-text) !important;
 }
@@ -2241,8 +2234,6 @@ html[data-theme="light"] .workflow-workbench .cmd-block code {
 
 /* QIN-772-PASS5-WORKFLOW-VAR-BRIDGE */
 html[data-theme="light"] body .workflow-workbench {
-  --text-main: var(--gw-text) !important;
-  --text-muted: var(--gw-text-muted) !important;
   --text-dim: var(--gw-text-muted) !important;
 }
 
