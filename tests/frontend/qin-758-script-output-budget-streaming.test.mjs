@@ -14,11 +14,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { installHost, wait } from './qin-602-asset-view-harness.mjs';
 
+import { readEpisodePipelineBundle } from './production-bundle-harness.mjs';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const MODULE_SRC = readFileSync(
-  path.join(ROOT, 'web/js/modules/episode-pipeline.js'),
-  'utf8',
-);
+const MODULE_SRC = readEpisodePipelineBundle(ROOT);
 const SETTINGS_HTML = path.join(ROOT, 'web/pages/settings.html');
 const SETTINGS_JS = path.join(ROOT, 'web/js/controllers/settings.js');
 

@@ -397,8 +397,10 @@ function createLocalStorage() {
   };
 }
 
+import { EPISODE_PIPELINE_SCRIPT_PATHS } from './production-bundle-harness.mjs';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const MODULE_PATH = path.join(ROOT, 'web', 'js', 'modules', 'episode-pipeline.js');
+const MODULE_PATHS = EPISODE_PIPELINE_SCRIPT_PATHS.map(rel => path.join(ROOT, rel));
 const PROJECT_ID = 'proj-qin-776';
 const PIPELINE_ID = 'pipeline-qin-776';
 const WORKSPACE_KEY = `gwb_episode_workspace_v2:${PIPELINE_ID}`;
@@ -628,10 +630,13 @@ async function createHarness(options = {}) {
   setGlobal('cancelAnimationFrame', () => {});
 
   const moduleDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qin776-module-'));
-  const moduleCopy = path.join(moduleDir, 'episode-pipeline.mjs');
-  fs.copyFileSync(MODULE_PATH, moduleCopy);
-  const expectedSha = crypto.createHash('sha256').update(fs.readFileSync(MODULE_PATH)).digest('hex');
-  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(moduleCopy)).digest('hex'), expectedSha);
+  const moduleCopies = MODULE_PATHS.map((srcPath, idx) => {
+    const dest = path.join(moduleDir, `${String(idx).padStart(2, '0')}-${path.basename(srcPath, '.js')}.mjs`);
+    fs.copyFileSync(srcPath, dest);
+    const expectedSha = crypto.createHash('sha256').update(fs.readFileSync(srcPath)).digest('hex');
+    assert.equal(crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex'), expectedSha);
+    return dest;
+  });
 
   const root = () => document.getElementById('episodePipeline');
   const toastEl = () => document.getElementById('episodeToast');
@@ -648,7 +653,10 @@ async function createHarness(options = {}) {
   const readWorkspace = () => JSON.parse(storage.getItem(WORKSPACE_KEY) || '{}');
 
   try {
-    await import(`${pathToFileURL(moduleCopy).href}?qin776=${Date.now()}_${Math.random()}`);
+    const bust = `${Date.now()}_${Math.random()}`;
+    for (const copyPath of moduleCopies) {
+      await import(`${pathToFileURL(copyPath).href}?qin776=${bust}`);
+    }
     await waitFor(() => !root().textContent.includes('正在读取项目、提示词和模型配置') && root().textContent.replace(/\s+/g, '').length > 30, '剧集流水线初始加载与渲染完成');
     await flush(20);
   } catch (error) {

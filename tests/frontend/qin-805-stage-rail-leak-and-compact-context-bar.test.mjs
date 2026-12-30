@@ -12,7 +12,9 @@ import { createContext, runInContext } from 'node:vm';
 const productionHtml = readFileSync(new URL('../../web/pages/production.html', import.meta.url), 'utf8');
 const shellSource = readFileSync(new URL('../../web/js/core/workbench-shell.js', import.meta.url), 'utf8');
 const agentsSource = readFileSync(new URL('../../web/js/controllers/agents-controller.js', import.meta.url), 'utf8');
-const productionSource = readFileSync(new URL('../../web/js/controllers/production-controller.js', import.meta.url), 'utf8');
+import { readProductionControllerBundle } from './production-bundle-harness.mjs';
+
+const productionSource = readProductionControllerBundle();
 
 function createDeferred() {
   let resolve;

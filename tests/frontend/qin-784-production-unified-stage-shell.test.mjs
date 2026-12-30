@@ -8,6 +8,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import {
+  readEpisodePipelineBundle,
+  readProductionControllerBundle,
+} from './production-bundle-harness.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const ORIGIN = 'http://127.0.0.1:2084';
@@ -347,7 +351,7 @@ function createProductionHost({ urlSearch = '?project_id=proj-1', fetchImpl }) {
   sandbox.globalThis = sandbox;
   sandbox.self = windowObj;
 
-  const source = readText('web/js/controllers/production-controller.js');
+  const source = readProductionControllerBundle();
   vm.runInContext(source, vm.createContext(sandbox));
 
   return {
@@ -404,7 +408,7 @@ test('QIN-784 静态契约：L0～S6 唯一舞台壳层完备，彻底清理假�
   // AC4: 全站用户入口不再指向 workshop.html
   const homeJs = readText('web/js/controllers/home-controller.js');
   const projectsJs = readText('web/js/controllers/projects-controller.js');
-  const episodePipelineJs = readText('web/js/modules/episode-pipeline.js');
+  const episodePipelineJs = readEpisodePipelineBundle();
   assert.doesNotMatch(homeJs, /\/static\/pages\/workshop\.html|workshop\.html\?/, 'home-controller.js 不得保留 workshop.html 导航链接');
   assert.doesNotMatch(projectsJs, /\/static\/pages\/workshop\.html|workshop\.html\?/, 'projects-controller.js 不得保留 workshop.html 导航链接');
   assert.doesNotMatch(episodePipelineJs, /workshop\.html/, 'episode-pipeline.js 不得保留 workshop.html 入口');
@@ -820,7 +824,7 @@ test('QIN-784 B3/M4/R2-B2 回归：真实父子窗口 postMessage 连通（P1 �
   };
   epSandbox.globalThis = epSandbox;
   epSandbox.self = epWindow;
-  vm.runInContext(readText('web/js/modules/episode-pipeline.js'), vm.createContext(epSandbox));
+  vm.runInContext(readEpisodePipelineBundle(), vm.createContext(epSandbox));
 
   const initialPipe = makePipeline();
   epWindow.GWEpisodePipeline.setPipelines([initialPipe], 'pipe-ep1');

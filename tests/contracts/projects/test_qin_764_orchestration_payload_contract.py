@@ -128,8 +128,26 @@ const ctx = vm.createContext({
   clearTimeout
 });
 
-vm.runInContext(read('web/js/modules/episode-pipeline.js'), ctx);
-vm.runInContext(read('web/js/controllers/production-controller.js'), ctx);
+for (const rel of [
+  'web/js/modules/episode-pipeline/episode-backbone.js',
+  'web/js/modules/production/production-state.js',
+  'web/js/modules/production/production-backbone-helpers.js',
+  'web/js/modules/production/production-stage-view.js',
+  'web/js/modules/production/production-episode-modal.js',
+  'web/js/modules/production/production-stage-editor.js',
+  'web/js/modules/production/production-conflict-modal.js',
+  'web/js/modules/production/production-orchestration.js',
+  'web/js/modules/production/production-timeline.js',
+  'web/js/modules/production/production-timeline-lut.js',
+  'web/js/modules/production/production-review-gate.js',
+  'web/js/modules/production/production-routing.js',
+  'web/js/modules/production/production-scene-catalog.js',
+  'web/js/modules/production/production-s5-s6-media.js',
+  'web/js/modules/production/production-s5-s6-tasks.js',
+  'web/js/controllers/production-controller.js',
+]) {
+  vm.runInContext(read(rel), ctx, { filename: rel });
+}
 
 (async () => {
   await new Promise(r => setTimeout(r, 30));
