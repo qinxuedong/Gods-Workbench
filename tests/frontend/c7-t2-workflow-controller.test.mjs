@@ -8,11 +8,25 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const root = new URL('../../', import.meta.url);
-const controller = readFileSync(new URL('web/js/controllers/workflow-controller.js', root), 'utf8');
+const runnerSrc = readFileSync(new URL('web/js/modules/workflow/workflow-runner.js', root), 'utf8');
+const importSrc = readFileSync(new URL('web/js/modules/workflow/workflow-import.js', root), 'utf8');
+const controller = [
+  'web/js/modules/workflow/workflow-state.js',
+  'web/js/modules/workflow/workflow-normalize.js',
+  'web/js/modules/workflow/workflow-catalog.js',
+  'web/js/modules/workflow/workflow-comfy-bridge.js',
+  'web/js/modules/workflow/workflow-editor.js',
+  'web/js/modules/workflow/workflow-media.js',
+  'web/js/modules/workflow/workflow-canvas.js',
+  'web/js/modules/workflow/workflow-runner.js',
+  'web/js/modules/workflow/workflow-import.js',
+  'web/js/modules/workflow/workflow-events.js',
+  'web/js/controllers/workflow-controller.js',
+].map(p => readFileSync(new URL(p, root), 'utf8')).join('\n');
 
 function setupPollingHarness(taskResponse) {
-  const start = controller.indexOf('function startTaskPolling(taskId, target) {');
-  const end = controller.indexOf('function setEnvDrawerOpen(isOpen) {', start);
+  const start = runnerSrc.indexOf('function startTaskPolling(taskId, target) {');
+  const end = runnerSrc.indexOf('Object.assign(_gwWorkflowRegistry', start);
   const body = { innerHTML: '', querySelector: () => null };
   const timers = new Map();
   const state = { pollTimer: null };
@@ -41,7 +55,7 @@ function setupPollingHarness(taskResponse) {
       return id;
     },
   };
-  runInNewContext(controller.slice(start, end), context);
+  runInNewContext(runnerSrc.slice(start, end), context);
   return { ...context, body, timers, flush: () => new Promise(resolve => setImmediate(resolve)) };
 }
 
@@ -101,8 +115,8 @@ test('C7-T2 轮询完成时展示来源回跳项目与画布链接', async () =>
 });
 
 test('C7-T2 restoreWorkflowTask 支持从 URL 直接恢复指定 job_id 任务', async () => {
-  const start = controller.indexOf('async function restoreWorkflowTask() {');
-  const end = controller.indexOf('function applySavedSettings(s) {', start);
+  const start = runnerSrc.indexOf('async function restoreWorkflowTask() {');
+  const end = runnerSrc.indexOf('function setExecutionTarget(', start);
 
   const modal = { classList: { add() {}, remove() {}, contains: () => false } };
   let polledTaskId = null;
@@ -139,7 +153,7 @@ test('C7-T2 restoreWorkflowTask 支持从 URL 直接恢复指定 job_id 任务',
     },
   };
 
-  runInNewContext(controller.slice(start, end), context);
+  runInNewContext(runnerSrc.slice(start, end), context);
   await context.restoreWorkflowTask();
 
   assert.equal(state.activeTaskId, 'job-requested-c7');
@@ -149,8 +163,8 @@ test('C7-T2 restoreWorkflowTask 支持从 URL 直接恢复指定 job_id 任务',
 });
 
 test('C7-T2 renderProjectContextBadge 渲染项目与画布导航入口', () => {
-  const start = controller.indexOf('function renderProjectContextBadge() {');
-  const end = controller.indexOf('function getSourceBadgeText(', start);
+  const start = importSrc.indexOf('function renderProjectContextBadge() {');
+  const end = importSrc.indexOf('function handleUnauthenticatedComfyImport(', start);
 
   const elements = new Map();
   const context = {
@@ -172,7 +186,7 @@ test('C7-T2 renderProjectContextBadge 渲染项目与画布导航入口', () => 
   const runway = { appendChild: el => elements.set('workflowProjectContextBadge', el) };
   elements.set('capsuleRunway', runway);
 
-  runInNewContext(controller.slice(start, end), context);
+  runInNewContext(importSrc.slice(start, end), context);
   context.renderProjectContextBadge();
 
   const badge = elements.get('workflowProjectContextBadge');

@@ -12,13 +12,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const WORKSPACE_JS_PATH = path.resolve('web/js/modules/canvas-workspace.js');
-const WORKFLOW_CONTROLLER_PATH = path.resolve('web/js/controllers/workflow-controller.js');
+const WORKFLOW_MODULE_PATHS = [
+  'web/js/modules/workflow/workflow-state.js',
+  'web/js/modules/workflow/workflow-normalize.js',
+  'web/js/modules/workflow/workflow-catalog.js',
+  'web/js/modules/workflow/workflow-comfy-bridge.js',
+  'web/js/modules/workflow/workflow-editor.js',
+  'web/js/modules/workflow/workflow-media.js',
+  'web/js/modules/workflow/workflow-canvas.js',
+  'web/js/modules/workflow/workflow-runner.js',
+  'web/js/modules/workflow/workflow-import.js',
+  'web/js/modules/workflow/workflow-events.js',
+  'web/js/controllers/workflow-controller.js',
+].map(p => path.resolve(p));
+const readWorkflowBundle = () => WORKFLOW_MODULE_PATHS.map(p => fs.readFileSync(p, 'utf-8')).join('\n');
 const WORKSPACE_CSS_PATH = path.resolve('web/css/pages/canvas-workspace.css');
 const WORKFLOW_CSS_PATH = path.resolve('web/css/pages/workflow-workbench.css');
 
 test('画布工作台与工作流 PORT_COLORS 调色板完全对齐', () => {
   const wsJs = fs.readFileSync(WORKSPACE_JS_PATH, 'utf-8');
-  const wfJs = fs.readFileSync(WORKFLOW_CONTROLLER_PATH, 'utf-8');
+  const wfJs = readWorkflowBundle();
 
   const expectedColors = {
     MODEL: "#dfc384",
@@ -39,7 +52,7 @@ test('画布工作台与工作流 PORT_COLORS 调色板完全对齐', () => {
 
 test('画布工作台与工作流 6 级同色同心锁相纺锤流光步长完全对齐', () => {
   const wsJs = fs.readFileSync(WORKSPACE_JS_PATH, 'utf-8');
-  const wfJs = fs.readFileSync(WORKFLOW_CONTROLLER_PATH, 'utf-8');
+  const wfJs = readWorkflowBundle();
 
   const expectedSteps = [
     { len: 44, width: 0.45 },

@@ -166,7 +166,6 @@
     "web/js/controllers/production-controller.js": 4,
     "web/js/controllers/projects-controller.js": 4,
     "web/js/controllers/settings.js": 6,
-    "web/js/controllers/workflow-controller.js": 11,
     "web/js/core/chat-confirm-modal.js": 1,
     "web/js/core/context-provider.js": 3,
     "web/js/core/gw-native-select.js": 1,

@@ -13,15 +13,34 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const root = new URL('../../', import.meta.url);
-const controllerSource = readFileSync(new URL('web/js/controllers/workflow-controller.js', root), 'utf8');
+const WORKFLOW_FILES = [
+  'web/js/modules/workflow/workflow-state.js',
+  'web/js/modules/workflow/workflow-normalize.js',
+  'web/js/modules/workflow/workflow-catalog.js',
+  'web/js/modules/workflow/workflow-comfy-bridge.js',
+  'web/js/modules/workflow/workflow-editor.js',
+  'web/js/modules/workflow/workflow-media.js',
+  'web/js/modules/workflow/workflow-canvas.js',
+  'web/js/modules/workflow/workflow-runner.js',
+  'web/js/modules/workflow/workflow-import.js',
+  'web/js/modules/workflow/workflow-events.js',
+  'web/js/controllers/workflow-controller.js',
+];
+const controllerSource = WORKFLOW_FILES.map(p => readFileSync(new URL(p, root), 'utf8')).join('\n');
+const importModuleSource = readFileSync(new URL('web/js/modules/workflow/workflow-import.js', root), 'utf8');
+const thinControllerSource = readFileSync(new URL('web/js/controllers/workflow-controller.js', root), 'utf8');
 const workflowHtml = readFileSync(new URL('web/pages/workflow.html', root), 'utf8');
 
 const SECTION_START = 'let workflowProjectSwitchInFlight = false;';
 
-function projectSection(source = controllerSource) {
+function projectSection(source = importModuleSource) {
   const start = source.indexOf(SECTION_START);
   assert.ok(start >= 0, '未能定位工作流顶栏项目窄切换段');
-  return source.slice(start);
+  const regMark = source.indexOf('Object.assign(_gwWorkflowRegistry', start);
+  const body = regMark >= 0 ? source.slice(start, regMark) : source.slice(start);
+  const facadeStart = thinControllerSource.indexOf('window.WorkbenchWorkshop = Object.freeze(');
+  assert.ok(facadeStart >= 0, '未能定位 WorkbenchWorkshop 冻结门面');
+  return `${body}\n${thinControllerSource.slice(facadeStart)}`;
 }
 
 // 不打桩 wfGet：抽取控制器真实 wfGet 定义随段一同入 VM，配合下方真实 DOM

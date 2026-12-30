@@ -708,7 +708,19 @@ test('B1 assets-controller setVaultStatus/mirrorFrameDegradation 优先走消息
 
 test('C1 真实运行行为：workflow-controller 书名号去重（杀 B1）与 workbench-shell workshop 路由标题兜底（杀 B2）', async () => {
   // 1) 杀 B1：整文件加载 workflow-controller.js，真实触发 WorkbenchWorkshop.nextProject() 处理已带《》的项目名
-  const wfSrc = read('web/js/controllers/workflow-controller.js');
+  const wfSrc = [
+    'web/js/modules/workflow/workflow-state.js',
+    'web/js/modules/workflow/workflow-normalize.js',
+    'web/js/modules/workflow/workflow-catalog.js',
+    'web/js/modules/workflow/workflow-comfy-bridge.js',
+    'web/js/modules/workflow/workflow-editor.js',
+    'web/js/modules/workflow/workflow-media.js',
+    'web/js/modules/workflow/workflow-canvas.js',
+    'web/js/modules/workflow/workflow-runner.js',
+    'web/js/modules/workflow/workflow-import.js',
+    'web/js/modules/workflow/workflow-events.js',
+    'web/js/controllers/workflow-controller.js',
+  ].map(read).join('\n');
   const wfTitleEl = {id: 'workshopProjectTitle', textContent: '《神谕之地》· 工作流', style: {}, dataset: {}, classList: {add() {}, remove() {}, toggle() {}, contains: () => false}};
   const wfLoc = new URL('https://workbench.local/static/pages/workflow.html?project_id=proj-a');
   const wfStore = new Map([['workspace_project_id', 'proj-a'], ['workspace_project_name', '神谕之地']]);

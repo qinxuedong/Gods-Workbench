@@ -24,8 +24,8 @@ function harness() {
   h.selectInitialWorkflow=async()=>{};
   h.handleParseLink=async()=>assert.fail('不应默认解析供应商');
   h.wfQueryAll=()=>[];h.wfGet=()=>null;h.clearEmptyWorkbenchView=()=>{};h.renderHeaderTelemetry=()=>{};h.renderProjectContextBadge=()=>{};
-  runInNewContext(controller.slice(controller.indexOf('function resetWorkflowIdentity()'),controller.indexOf("document.addEventListener('click', handleUnauthenticatedComfyImport")),h);
-  runInNewContext(controller.slice(controller.indexOf('async function initWorkbench()'),controller.indexOf('async function restoreWorkflowTask()')),h);
+  runInNewContext(controller.slice(controller.indexOf('function resetWorkflowIdentity()'),controller.indexOf('window.WorkbenchWorkflow =')),h);
+  runInNewContext(controller.slice(controller.indexOf('async function initWorkbench()'),controller.indexOf('function clearEmptyWorkbenchView()')),h);
   return Object.assign(h,{deck,gate:window.GWAuthGate,requests});
 }
 for(const order of ['workflow-before-auth','auth-before-workflow']) test(`已登录200初始化 ${order}`,async()=>{

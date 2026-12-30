@@ -299,10 +299,13 @@ def test_static_layer_has_no_legacy_integration_markers(repo_root: Path):
         Path("web/js/modules/asset-manager.js"),
         Path("web/js/modules/asset-manager/preview.js"),
     }
+    workflow_scope_dir = Path("web/js/modules/workflow")
     scope_marker_violations = []
     for path in static_dir.rglob("*"):
         relative = path.relative_to(repo_root)
-        if relative in workflow_scope_paths:
+        if relative in workflow_scope_paths or (
+            relative.parent == workflow_scope_dir and relative.suffix.lower() == ".js"
+        ):
             continue
         if path.is_file() and path.suffix.lower() in {".html", ".css", ".js"}:
             content = path.read_text(encoding="utf-8").lower()
