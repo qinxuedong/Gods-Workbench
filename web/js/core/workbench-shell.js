@@ -819,9 +819,9 @@
     }
   }
   function runPendingGlobalAgentToggle() {
-    const pending = window.GW?.internal?.__gwPendingGlobalAgentToggle ?? window.__gwPendingGlobalAgentToggle;
+    const pending = window.GW?.internal?.__gwPendingGlobalAgentToggle;
     if (!pending || !window.GlobalAgentDrawer?.toggle) return;
-    if (window.GW?.internal) window.GW.internal.__gwPendingGlobalAgentToggle = null; else window.__gwPendingGlobalAgentToggle = null;
+    window.GW.internal.__gwPendingGlobalAgentToggle = null;
     window.GlobalAgentDrawer.toggle(pending);
   }
   function toggleGlobalAgentDrawer(options = {}) {

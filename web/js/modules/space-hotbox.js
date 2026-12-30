@@ -913,7 +913,7 @@
   });
 
   global.GWSpaceHotbox = api;
-  const hotboxQueue = global.GW?.internal?.spaceHotboxQueue || global.__gwSpaceHotboxQueue; if (Array.isArray(hotboxQueue)) {
+  const hotboxQueue = global.GW?.internal?.spaceHotboxQueue; if (Array.isArray(hotboxQueue)) {
     const queued = hotboxQueue.splice(0);
     for (const [sceneKey, provider] of queued) {
       registerScene(sceneKey, provider);

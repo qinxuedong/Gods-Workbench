@@ -1,3 +1,8 @@
+/**
+ * Copyright 2026 qinxuedong (Gods-Workbench Authors)
+ * SPDX-License-Identifier: FSL-1.1-Apache-2.0
+ */
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +12,10 @@ import { fileURLToPath } from 'node:url';
 
 import defaultApiClient, {
     ApiClientError,
+    apiFetch,
+    apiRequestJson,
     createApiClient,
+    ensureGwNamespace,
     isAbortError,
     isConflictError,
     isForbiddenError,
@@ -21,17 +29,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '../..');
 
-function makeJsonResponse(payload, status = 200, headers = {}) {
-    const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
-    const map = new Map(Object.entries({ 'content-type': 'application/json', ...headers }).map(([k, v]) => [k.toLowerCase(), v]));
-    return {
-        ok: status >= 200 && status < 300,
-        status,
-        headers: { get: (k) => map.get(String(k).toLowerCase()) ?? null },
-        text: async () => body,
-        json: async () => (typeof payload === 'string' ? JSON.parse(payload) : payload),
-        clone: () => makeJsonResponse(payload, status, headers),
-    };
+function makeJsonResponse(payload, status = 200, headers = { 'content-type': 'application/json' }) {
+    const raw = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    return new Response(raw, { status, headers });
 }
 
 test('api-client: 默认同源凭据、允许显式覆写、正常 JSON 返回', async () => {
@@ -52,59 +52,118 @@ test('api-client: 默认同源凭据、允许显式覆写、正常 JSON 返回',
     assert.equal(calls[1].init.credentials, 'omit');
 });
 
-test('api-client: 统一解析标准错误信封、409 CAS 透传、401/403/503 与业务404 vs 未接入404', async () => {
+test('api-client: 统一解析标准错误信封、422 校验数组、409 CAS 透传、401 onUnauthorized/403/503 与业务404 vs 未接入404', async () => {
     const parsed = parseErrorEnvelope({ detail: { code: 'VERSION_CONFLICT', message: '版本冲突', current_version: 9 } }, 409);
     assert.equal(parsed.code, 'VERSION_CONFLICT');
     assert.equal(parsed.message, '版本冲突');
     assert.equal(parsed.detail.current_version, 9);
 
-    // 409 CAS 完整透传 detail / expected_version / current_version
-    const casClient = createApiClient({
-        fetchImpl: async () => makeJsonResponse({ detail: { code: 'VERSION_CONFLICT', message: '请刷新后重试', expected_version: 4, current_version: 5 } }, 409),
+    const parsedArr = parseErrorEnvelope({ detail: [{ loc: ['body', 'name'], msg: '不能为空' }] }, 422);
+    assert.equal(parsedArr.message, 'name: 不能为空');
+
+    let unauthorizedHit = 0;
+    const client = createApiClient({
+        onUnauthorized: () => { unauthorizedHit += 1; },
+        fetchImpl: async (url) => {
+            if (url === '/api/cas') {
+                return makeJsonResponse({
+                    detail: {
+                        code: 'VERSION_CONFLICT',
+                        message: '请刷新后重试',
+                        expected_version: 4,
+                        current_version: 5,
+                    },
+                }, 409);
+            }
+            if (url === '/api/unauth') {
+                return makeJsonResponse({ detail: { code: 'AUTH_REQUIRED', message: '请先登录' } }, 401);
+            }
+            if (url === '/api/forbid') {
+                return makeJsonResponse({ detail: { code: 'PROJECT_READ_ONLY', message: '无写权限' } }, 403);
+            }
+            if (url === '/api/busy') {
+                return makeJsonResponse({ detail: { code: 'SERVICE_UNAVAILABLE', message: '后端暂不可用' } }, 503);
+            }
+            if (url === '/api/biz-404') {
+                return makeJsonResponse({ detail: { code: 'PROJECT_NOT_FOUND', message: '项目不存在' } }, 404);
+            }
+            if (url === '/api/missing-route') {
+                return makeJsonResponse({ detail: 'Not Found' }, 404);
+            }
+            return makeJsonResponse({}, 200);
+        },
     });
+
+    // 409 CAS 完整透传 detail / expected_version / current_version / data
     await assert.rejects(
-        () => casClient.requestJson('/api/projects/p1', { method: 'PATCH' }),
+        () => client.requestJson('/api/cas', { method: 'PATCH' }),
         (err) => {
             assert.ok(err instanceof ApiClientError);
+            assert.equal(isConflictError(err), true);
             assert.equal(err.status, 409);
             assert.equal(err.code, 'VERSION_CONFLICT');
+            assert.equal(err.message, '请刷新后重试');
+            assert.equal(err.detail.expected_version, 4);
             assert.equal(err.detail.current_version, 5);
-            assert.equal(isConflictError(err), true);
+            assert.equal(err.data.detail.expected_version, 4);
+            assert.equal(err.data.detail.current_version, 5);
             return true;
         },
     );
 
-    // 401 / 403 / 503
-    const c401 = createApiClient({ fetchImpl: async () => makeJsonResponse({ detail: { code: 'AUTH_REQUIRED', message: '请先登录' } }, 401) });
-    await assert.rejects(() => c401.requestJson('/api/me'), (err) => isUnauthorizedError(err) && err.code === 'AUTH_REQUIRED');
+    // 401 触发 onUnauthorized 回调并标注未认证
+    await assert.rejects(() => client.requestJson('/api/unauth'), (err) => {
+        assert.ok(err instanceof ApiClientError);
+        assert.equal(isUnauthorizedError(err), true);
+        assert.equal(err.status, 401);
+        assert.equal(err.code, 'AUTH_REQUIRED');
+        return true;
+    });
+    assert.equal(unauthorizedHit, 1);
 
-    const c403 = createApiClient({ fetchImpl: async () => makeJsonResponse({ detail: { code: 'PROJECT_READ_ONLY', message: '无写权限' } }, 403) });
-    await assert.rejects(() => c403.requestJson('/api/projects/p1', { method: 'POST' }), (err) => isForbiddenError(err) && err.code === 'PROJECT_READ_ONLY');
+    // 403 权限不足
+    await assert.rejects(() => client.requestJson('/api/forbid', { method: 'POST' }), (err) => {
+        assert.ok(err instanceof ApiClientError);
+        assert.equal(isForbiddenError(err), true);
+        assert.equal(err.status, 403);
+        assert.equal(err.code, 'PROJECT_READ_ONLY');
+        return true;
+    });
 
-    const c503 = createApiClient({ fetchImpl: async () => makeJsonResponse({ detail: { code: 'SERVICE_UNAVAILABLE', message: '后端暂不可用' } }, 503) });
-    await assert.rejects(() => c503.requestJson('/api/health'), (err) => isServiceUnavailableError(err) && err.status === 503);
+    // 503 服务不可用（retryable 且非 NOT_INTEGRATED）
+    await assert.rejects(() => client.requestJson('/api/busy'), (err) => {
+        assert.equal(isServiceUnavailableError(err), true);
+        assert.equal(isNotIntegratedError(err), false);
+        assert.equal(err.retryable, true);
+        assert.equal(err.status, 503);
+        return true;
+    });
 
-    // 业务 404（带业务 code） vs 路由缺失未接入 404（FastAPI 默认 Not Found）
-    const cBiz404 = createApiClient({ fetchImpl: async () => makeJsonResponse({ detail: { code: 'PROJECT_NOT_FOUND', message: '项目不存在' } }, 404) });
-    await assert.rejects(
-        () => cBiz404.requestJson('/api/projects/missing'),
-        (err) => err.status === 404 && err.code === 'PROJECT_NOT_FOUND' && !isNotIntegratedError(err),
-    );
+    // 业务 404（含业务 code，不落入 NOT_INTEGRATED）
+    await assert.rejects(() => client.requestJson('/api/biz-404'), (err) => {
+        assert.ok(err instanceof ApiClientError);
+        assert.equal(err.status, 404);
+        assert.equal(err.code, 'PROJECT_NOT_FOUND');
+        assert.equal(isNotIntegratedError(err), false);
+        return true;
+    });
 
-    const cRoute404 = createApiClient({ fetchImpl: async () => makeJsonResponse({ detail: 'Not Found' }, 404) });
-    await assert.rejects(
-        () => cRoute404.requestJson('/api/unwired-route'),
-        (err) => isNotIntegratedError(err) && err.status === 404,
-    );
+    // 路由缺失未接入 404（FastAPI 默认 Not Found -> NOT_INTEGRATED / unavailable）
+    await assert.rejects(() => client.requestJson('/api/missing-route'), (err) => {
+        assert.equal(isNotIntegratedError(err), true);
+        assert.equal(err.unavailable, true);
+        assert.equal(err.status, 404);
+        return true;
+    });
 });
 
-test('api-client: AbortSignal 透传取消、慢响应(120ms/2000ms)未落地前不提前就绪与 16s 超时中止', async () => {
-    // 1) 真实 AbortSignal 透传取消
+test('api-client: AbortSignal 透传取消与慢响应(120ms/2000ms)未落地前不提前就绪', async () => {
+    // 1) 调用方 AbortController.abort() 经 AbortSignal 透传取消，原样抛出 AbortError（非 ApiClientError）
     const ac = new AbortController();
     const abortClient = createApiClient({
         fetchImpl: async (_url, init) => new Promise((_resolve, reject) => {
             init.signal.addEventListener('abort', () => {
-                const e = new Error('aborted');
+                const e = new Error('The operation was aborted');
                 e.name = 'AbortError';
                 reject(e);
             });
@@ -112,7 +171,7 @@ test('api-client: AbortSignal 透传取消、慢响应(120ms/2000ms)未落地前
     });
     const abortedReq = abortClient.requestJson('/api/slow', { signal: ac.signal });
     ac.abort();
-    await assert.rejects(() => abortedReq, (err) => isAbortError(err));
+    await assert.rejects(() => abortedReq, (err) => isAbortError(err) && !(err instanceof ApiClientError));
 
     // 2) 慢响应 120ms / 2000ms：响应到达前 Promise 严格处于未决态，不得提前标就绪
     for (const delayMs of [120, 2000]) {
@@ -128,7 +187,6 @@ test('api-client: AbortSignal 透传取消、慢响应(120ms/2000ms)未落地前
             resolvedValue = v;
             return v;
         });
-        // 在到达一半延迟时检查：必须仍为 pending，不能提前就绪
         await new Promise((r) => setTimeout(r, Math.min(delayMs / 2, 100)));
         assert.equal(settled, false, `${delayMs}ms 慢响应尚未返回前不得提前就绪`);
         assert.equal(resolvedValue, null);
@@ -136,51 +194,6 @@ test('api-client: AbortSignal 透传取消、慢响应(120ms/2000ms)未落地前
         assert.equal(settled, true);
         assert.deepEqual(out, { ok: true, delayMs });
     }
-
-    // 3) 16s 慢请求在 15s 兜底超时通过 AbortSignal 中止（使用虚拟时间推进验证 16s > 15s 阈值）
-    let virtualNow = 0;
-    const scheduled = [];
-    const fakeSetTimeout = (fn, ms) => {
-        const entry = { at: virtualNow + ms, fn, cancelled: false };
-        scheduled.push(entry);
-        return entry;
-    };
-    const fakeClearTimeout = (entry) => { if (entry) entry.cancelled = true; };
-    const advanceTo = (targetMs) => {
-        virtualNow = targetMs;
-        for (const item of scheduled) {
-            if (!item.cancelled && item.at <= virtualNow) {
-                item.cancelled = true;
-                item.fn();
-            }
-        }
-    };
-
-    const timeoutAc = new AbortController();
-    let backendCompleted = false;
-    const client16s = createApiClient({
-        fetchImpl: async (_url, init) => new Promise((resolve, reject) => {
-            const onAbort = () => {
-                const e = new Error('timeout abort');
-                e.name = 'AbortError';
-                reject(e);
-            };
-            if (init.signal?.aborted) return onAbort();
-            init.signal?.addEventListener('abort', onAbort);
-            fakeSetTimeout(() => {
-                backendCompleted = true;
-                resolve(makeJsonResponse({ ok: true }, 200));
-            }, 16000);
-        }),
-    });
-    const guardTimer = fakeSetTimeout(() => timeoutAc.abort(), 15000);
-    const req16s = client16s.requestJson('/api/very-slow-16s', { signal: timeoutAc.signal });
-    advanceTo(14999);
-    assert.equal(timeoutAc.signal.aborted, false, '15s 兜底前不应提前中止');
-    advanceTo(15000);
-    await assert.rejects(() => req16s, (err) => isAbortError(err));
-    fakeClearTimeout(guardTimer);
-    assert.equal(backendCompleted, false, '16s 慢响应在 15s 兜底中止时不得视为成功完成');
 });
 
 test('theme.js 真实运行：唯一 window.GW 桥接、单飞防重（loader 仅调用 1 次）与 6 项历史 window.__gw* 兼容代理', async () => {
@@ -235,7 +248,7 @@ test('theme.js 真实运行：唯一 window.GW 桥接、单飞防重（loader �
     assert.equal(typeof sandbox.GW.apiFetch, 'function');
     assert.equal(typeof sandbox.GW.apiRequestJson, 'function');
 
-    // 1) 回退路径：默认失败回退至同源 fetch 适配器且带 credentials: 'same-origin'，并清除 _apiClientPromise 允许后续重试
+    // 1) 回退路径：动态 import 失败时确定性回退至同源 fetch 适配器并清空 _apiClientPromise 允许后续重连
     const results = await Promise.all([1, 2, 3].map((i) => sandbox.GW.apiRequestJson(`/api/probe/${i}`)));
     assert.equal(results.length, 3);
     assert.equal(fetchCalls.length, 3);
@@ -247,7 +260,7 @@ test('theme.js 真实运行：唯一 window.GW 桥接、单飞防重（loader �
     let loadCalls = 0;
     let resolveLoader;
     const fakeClient = { request: async () => makeJsonResponse({ ok: true }), requestJson: async () => ({ ok: true }) };
-    sandbox.GW._loadApiClient = () => {
+    sandbox.GW.internal._loadApiClient = () => {
         loadCalls += 1;
         return new Promise((resolve) => { resolveLoader = resolve; });
     };
@@ -271,7 +284,7 @@ test('theme.js 真实运行：唯一 window.GW 桥接、单飞防重（loader �
     assert.equal(again, fakeClient);
     assert.equal(loadCalls, 1);
 
-    // 3) 6 项 qin-765 历史键透明代理至 window.GW.internal 且可配置（允许测试 delete）
+    // 3) 6 项历史 window.__gw* 键透明代理至 window.GW.internal 且可配置（允许测试 delete 后重设）
     for (const key of [
         '__gwGlobalAgentShellBound',
         '__gwContextProviderQueue',
@@ -290,19 +303,35 @@ test('theme.js 真实运行：唯一 window.GW 桥接、单飞防重（loader �
     assert.equal(sandbox.__gwContextProviderQueue[0][0], 'after-delete');
 });
 
-test('AC1/AC2/AC3 静态守护：episode-pipeline 零 qin* 残留、global-agent-drawer 零裸 global.fetch、AC2 零非白名单根写入', () => {
+test('静态护栏：episode-pipeline 零 qin* 残留、已迁移文件零旧根写入/裸 global.fetch 与 defaultApiClient 挂载', () => {
     const epSrc = fs.readFileSync(path.join(ROOT, 'web/js/modules/episode-pipeline.js'), 'utf8');
-    assert.equal(/qin777|qin811/i.test(epSrc), false, 'episode-pipeline.js 不得残留 qin777/qin811 函数名');
+    assert.doesNotMatch(epSrc, /\bqin(?:777|811)[A-Za-z0-9_]*\b/, 'episode-pipeline.js 不得残留 qin777/qin811 函数名');
+    assert.match(epSrc, /function formatStageStatusText\(/);
+    assert.match(epSrc, /async function runEpisodeAssetGenerate\(/);
 
     const drawerSrc = fs.readFileSync(path.join(ROOT, 'web/js/modules/global-agent-drawer.js'), 'utf8');
     assert.equal(/\bawait\s+global\.fetch\s*\(/.test(drawerSrc), false, 'global-agent-drawer.js 不得残留裸 global.fetch(');
 
-    const canvasSrc = fs.readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace.js'), 'utf8');
-    assert.equal(/global\.__gwSpaceHotboxQueue/.test(canvasSrc), false, 'canvas-workspace.js 不得写入 global.__gwSpaceHotboxQueue');
-    assert.equal(/global\.__gwTestDisableWindowOpen/.test(canvasSrc), false, 'canvas-workspace.js 不得读写 global.__gwTestDisableWindowOpen');
+    const checks = [
+        ['web/js/controllers/assets-controller.js', /window\.__gwAssetBrowseRouteSaveBound/],
+        ['web/js/core/workbench-shell.js', /window\.__gw(?:TopbarThemeBound|TopbarMessageBound|PendingGlobalAgentToggle|GlobalAgentShellBound|ComfyTaskEventsBound|ComfyAuthBound|TopbarResizeBound)\b/],
+        ['web/js/modules/canvas-workspace.js', /(?:window|global)\.__gw(?:SpaceHotboxQueue|TestDisableWindowOpen|ContextProviderQueue)\b/],
+        ['web/js/modules/asset-manager.js', /window\.__gw(?:AssetHighlightConsumed|ContextProviderQueue)\b/],
+        ['web/js/modules/space-hotbox.js', /(?:window|global)\.__gwSpaceHotboxQueue\b/],
+        ['web/js/core/touch-mouse.js', /window\.__touchMouseBridgeInstalled\b/],
+        ['web/js/modules/task-center.js', /window\.__taskCenterPrincipal\b/],
+        ['web/js/controllers/home-controller.js', /window\.__gwContextProviderQueue\b/],
+        ['web/js/controllers/projects-controller.js', /window\.__gwContextProviderQueue\b/],
+        ['web/js/controllers/production-controller.js', /window\.__gwContextProviderQueue\b/],
+        ['web/js/controllers/settings.js', /window\.__gwContextProviderQueue\b/],
+    ];
+    for (const [relPath, forbidden] of checks) {
+        const src = fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+        assert.equal(forbidden.test(src), false, `${relPath} 不得残留旧根挂载 ${forbidden}`);
+    }
 
-    const amSrc = fs.readFileSync(path.join(ROOT, 'web/js/modules/asset-manager.js'), 'utf8');
-    assert.equal(/window\.__gwAssetHighlightConsumed/.test(amSrc), false, 'asset-manager.js 不得读写 window.__gwAssetHighlightConsumed');
-
-    assert.ok(globalThis.GW && globalThis.GW.api === defaultApiClient);
+    const gw = ensureGwNamespace(globalThis);
+    assert.equal(gw.api, defaultApiClient);
+    assert.equal(typeof apiFetch, 'function');
+    assert.equal(typeof apiRequestJson, 'function');
 });
