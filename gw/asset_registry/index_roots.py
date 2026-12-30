@@ -268,8 +268,14 @@ def _match_bound_offline_alias(source_id, item, registered, bound, roots, canoni
             if bound_root_id != registered["root_id"] or not isinstance(bound.get("canonical_relpath"), str):
                 continue
             try:
-                expected_prefix = storage.canonical_relpath(registered["prefix"]) if registered["prefix"] else ""
-                confirmed_prefix = storage.canonical_relpath(bound["canonical_relpath"]) if bound["canonical_relpath"] else ""
+                raw_expected = registered["prefix"]
+                expected_prefix = (
+                    storage.canonical_relpath(raw_expected) if raw_expected else ""
+                )
+                raw_confirmed = bound["canonical_relpath"]
+                confirmed_prefix = (
+                    storage.canonical_relpath(raw_confirmed) if raw_confirmed else ""
+                )
             except CleanroomException:
                 continue
             root = canonical.get(bound_root_id)

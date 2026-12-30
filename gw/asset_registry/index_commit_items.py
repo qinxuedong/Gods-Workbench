@@ -17,7 +17,9 @@
 from __future__ import annotations
 
 import stat
+from pathlib import Path
 
+from gw.asset_registry import generation_metadata
 from gw.asset_registry.index_media_reuse import (
     _CACHE_BREAKING_FIELDS,
     _decode_shot_vector_frame,
@@ -36,6 +38,7 @@ from gw.asset_registry.index_state_store import (
     CONTENT_FINGERPRINT_FIELD,
     HASH_MODE_FULL,
     HASH_MODE_SAMPLED,
+    VIDEO_SUFFIXES,
     _error,
 )
 from gw.core import storage
@@ -573,3 +576,13 @@ class _IndexCommitItemsMixin:
                 expected_pairs <= indexed_vector_pairs.get(asset_id, set())
             ) or repo.is_vectorizable_image_asset(asset):
                 vector_candidates[asset_id] = dict(asset)
+
+
+def _asset_projection_kind(asset) -> str:
+    qualifier = str(asset.get("canonical_relpath") or asset.get("name") or "")
+    suffix = Path(qualifier).suffix.lower()
+    if suffix in VIDEO_SUFFIXES:
+        return "video"
+    if suffix in generation_metadata.IMAGE_SUFFIXES:
+        return "image"
+    return "unsupported"

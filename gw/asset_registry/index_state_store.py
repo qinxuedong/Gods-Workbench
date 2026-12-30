@@ -20,6 +20,7 @@ import copy
 import hashlib
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -561,3 +562,37 @@ def _build_submit_job_record(
         "mapping_id": execution_context.get("mapping_id"),
         "client_instance_id": execution_context["client_instance_id"],
     }
+
+
+def _valid_auto_content_labels(asset, repo, video_descriptions) -> list[dict]:
+    """过滤并归一化资产上可复用的自动内容标签列表。"""
+    raw = asset.get("content_labels")
+    if not isinstance(raw, list):
+        return []
+    labels = []
+    seen = set()
+    for entry in raw:
+        if not isinstance(entry, dict) or entry.get("status") != repo.CONTENT_LABEL_STATUS_AUTO:
+            continue
+        label = entry.get("label")
+        if not isinstance(label, str):
+            continue
+        clean = label.strip()
+        if not clean or len(clean) > video_descriptions.MAX_TAG_LENGTH:
+            continue
+        confidence = entry.get("confidence")
+        if (
+            isinstance(confidence, bool)
+            or not isinstance(confidence, (int, float))
+            or not math.isfinite(float(confidence))
+            or not 0.0 <= float(confidence) <= 1.0
+        ):
+            continue
+        key = clean.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        labels.append({"label": clean, "confidence": float(confidence)})
+        if len(labels) >= video_descriptions.MAX_TAGS:
+            break
+    return labels

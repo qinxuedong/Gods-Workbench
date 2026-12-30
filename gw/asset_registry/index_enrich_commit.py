@@ -86,7 +86,7 @@ class _IndexEnrichCommitMixin:
         chunk_bytes=1024 * 1024,
         heartbeat=None,
     ):
-        """完整 sha256；分块大小可由富化通道按位置参数放宽，防篡改三件套不变。"""
+        """完整 sha256；沿用防篡改三件套，网络路径仅豁免 resolve()/absolute() 形态差。"""
         self._checkpoint(job_id, attempt)
         handle = self._open_verified_file(
             path, expected, path_msg="摘要源路径已改变", file_msg="摘要源文件已改变"
@@ -113,7 +113,7 @@ class _IndexEnrichCommitMixin:
         return digest.hexdigest()
 
     def _sampled_hash(self, job_id, attempt, path, expected, heartbeat=None):
-        """超限文件采样哈希：首尾 4MiB + 长度，防篡改三件套与 _hash 一致。"""
+        """超限文件采样哈希：域分离前缀防与完整 sha256 碰撞，含首尾 4MiB+长度（已知边界：仅改中间段不感知）。"""
         self._checkpoint(job_id, attempt)
         handle = self._open_verified_file(
             path, expected, path_msg="摘要源路径已改变", file_msg="摘要源文件已改变"
@@ -141,7 +141,7 @@ class _IndexEnrichCommitMixin:
         return digest.hexdigest()
 
     def _content_fingerprint(self, job_id, attempt, path, expected):
-        """轻量内容采样指纹：大小 + 头/中/尾小块（只读、防篡改）。"""
+        """轻量内容采样指纹：域分离前缀+大小+头/中/尾小块，避免与完整 sha256 共摘要空间误配。"""
         size = int(expected.st_size)
         self._hot_checkpoint(job_id, attempt)
         handle = self._open_verified_file(
@@ -579,3 +579,14 @@ class _IndexEnrichCommitMixin:
                     vector_active=vector_active, data_root=data_root, repo=repo,
                 )
         raise RuntimeError("unreachable")
+
+
+def _index_content_labels(asset, labels, fingerprint_index, sha256_index) -> None:
+    if not labels:
+        return
+    fingerprint = str(asset.get(CONTENT_FINGERPRINT_FIELD) or "").strip()
+    if fingerprint:
+        fingerprint_index.setdefault(fingerprint, labels)
+    sha256 = str(asset.get("sha256") or "").strip()
+    if sha256 and str(asset.get("hash_mode") or "") == HASH_MODE_FULL:
+        sha256_index.setdefault(sha256, labels)

@@ -20,8 +20,6 @@ import copy
 import importlib
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
 from pathlib import Path
 from queue import Empty, Queue
 
@@ -45,8 +43,10 @@ from gw.asset_registry.enrich_state import (
     _log_enrich_persist_failure,
 )
 from gw.asset_registry.index_concurrency import (
+    _close_enrich_channels,
     _enrich_hash_concurrency,
     _enrich_video_concurrency,
+    _open_enrich_channels,
 )
 from gw.asset_registry.index_media_reuse import (
     _audio_index_data,
@@ -143,9 +143,14 @@ class _IndexEnrichRunnerMixin:
                     return
                 try:
                     if kind == "video":
-                        observe_scene_timeout = importlib.import_module("gw.media.scene_detector").observe_scene_timeout
-                        size_bytes = int(getattr(task.get("stat"), "st_size", 0) or 0) if (task := tasks[index]) else 0
-                        with _EnrichVideoLease(heartbeat, size_bytes=size_bytes) as lease, observe_scene_timeout(lease.extend_to):
+                        scene_mod = importlib.import_module("gw.media.scene_detector")
+                        task = tasks[index]
+                        stat_obj = task.get("stat") if task else None
+                        size_bytes = int(getattr(stat_obj, "st_size", 0) or 0)
+                        with (
+                            _EnrichVideoLease(heartbeat, size_bytes=size_bytes) as lease,
+                            scene_mod.observe_scene_timeout(lease.extend_to),
+                        ):
                             value = self._enrich_video_value(task)
                     elif kind == "media_meta":
                         value = self._enrich_media_meta_value(tasks[index])
@@ -436,7 +441,12 @@ class _IndexEnrichRunnerMixin:
             except Empty:
                 with self.condition:
                     current_job = self.store.read()["jobs"].get(job_id)
-                    if self.closed or current_job is None or current_job["attempt"] != attempt or current_job["status"] in TERMINAL:
+                    if (
+                        self.closed
+                        or current_job is None
+                        or current_job["attempt"] != attempt
+                        or current_job["status"] in TERMINAL
+                    ):
                         stop.set()
                         abort_reason = self._enrich_abort_reason(job_id, attempt)
                         break
@@ -489,27 +499,21 @@ class _IndexEnrichRunnerMixin:
     ):
         job_id, attempt = job["job_id"], job["attempt"]
         _enrich_sync_pending(summary)
-        if received < total:
-            external_reason = self._enrich_abort_reason(job_id, attempt)
-            reason = external_reason or abort_reason
-            summary["interrupted"] = True
-            summary["interrupt_reason"] = reason or "stalled"
-            age = heartbeat.age() if external_reason is not None else (
-                abort_heartbeat_age if abort_heartbeat_age is not None else heartbeat.age()
+        external_reason = self._enrich_abort_reason(job_id, attempt)
+        if received < total or external_reason is not None:
+            reason = (external_reason or abort_reason or "stalled") if received < total else external_reason
+            age = (
+                heartbeat.age()
+                if (external_reason is not None or abort_heartbeat_age is None)
+                else abort_heartbeat_age
             )
-            _enrich_stamp_interrupt(
-                summary, reason=_enrich_interrupt_reason_label(reason or "stalled"),
-                attempt=attempt, heartbeat_age_seconds=age,
-            )
-            self._persist_enrich_interrupt(job, summary)
-            return self._pending_enrich_result(snapshot_result, summary, files=files, job=job)
-        reason = self._enrich_abort_reason(job_id, attempt)
-        if reason is not None:
             summary["interrupted"] = True
             summary["interrupt_reason"] = reason
             _enrich_stamp_interrupt(
-                summary, reason=_enrich_interrupt_reason_label(reason),
-                attempt=attempt, heartbeat_age_seconds=heartbeat.age(),
+                summary,
+                reason=_enrich_interrupt_reason_label(reason),
+                attempt=attempt,
+                heartbeat_age_seconds=age,
             )
             self._persist_enrich_interrupt(job, summary)
             return self._pending_enrich_result(snapshot_result, summary, files=files, job=job)
@@ -545,49 +549,40 @@ class _IndexEnrichRunnerMixin:
                 self._flush_enrich_batch(job, files, tasks, ready, results, summary)
             return self._finalize_enrich_result(job, files, snapshot_result, summary)
         heartbeat = _EnrichHeartbeat()
-        video_pool = ThreadPoolExecutor(max_workers=video_workers, thread_name_prefix="gw-enrich-video")
-        hash_pool = ThreadPoolExecutor(max_workers=hash_workers, thread_name_prefix="gw-enrich-hash")
-        media_meta_pool = (
-            ThreadPoolExecutor(max_workers=hash_workers, thread_name_prefix="gw-enrich-media-meta")
-            if not media_meta_pending.empty()
-            else None
+        channels = _open_enrich_channels(
+            video_workers, hash_workers, video_pending, hash_pending, media_meta_pending
         )
         futures = [
-            video_pool.submit(self._enrich_worker, "video", video_pending, completed, stop, job_id, attempt, tasks, heartbeat)
-            for _ in range(video_workers)
-        ] + [
-            hash_pool.submit(self._enrich_worker, "hash", hash_pending, completed, stop, job_id, attempt, tasks, heartbeat)
-            for _ in range(hash_workers)
-        ]
-        if media_meta_pool is not None:
-            futures.extend(
-                media_meta_pool.submit(self._enrich_worker, "media_meta", media_meta_pending, completed, stop, job_id, attempt, tasks, heartbeat)
-                for _ in range(hash_workers)
+            pool.submit(
+                self._enrich_worker,
+                kind,
+                pending_q,
+                completed,
+                stop,
+                job_id,
+                attempt,
+                tasks,
+                heartbeat,
             )
+            for kind, pool, pending_q, workers in channels
+            for _ in range(workers)
+        ]
         try:
             received, abort_reason, abort_heartbeat_age = self._enrich_consume_results(
                 job, files, tasks, completed, stop, needed, ready, results, summary, carry,
                 heartbeat, received=received, total=total,
             )
         except Exception:
-            _enrich_stamp_interrupt(summary, reason="exception", attempt=attempt, heartbeat_age_seconds=heartbeat.age())
+            _enrich_stamp_interrupt(
+                summary,
+                reason="exception",
+                attempt=attempt,
+                heartbeat_age_seconds=heartbeat.age(),
+            )
             self._save_enrich_progress(job, summary)
             raise
         finally:
-            stop.set()
-            for _ in range(video_workers):
-                video_pending.put(None)
-            for _ in range(hash_workers):
-                hash_pending.put(None)
-            for _ in range(hash_workers if media_meta_pool is not None else 0):
-                media_meta_pending.put(None)
-            video_pool.shutdown(wait=True)
-            hash_pool.shutdown(wait=True)
-            if media_meta_pool is not None:
-                media_meta_pool.shutdown(wait=True)
-            for future in futures:
-                with suppress(Exception):
-                    future.exception()
+            _close_enrich_channels(channels, futures, stop)
         return self._enrich_finalize_outcome(
             job, files, snapshot_result, summary, heartbeat,
             received=received, total=total, abort_reason=abort_reason,

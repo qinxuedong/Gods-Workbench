@@ -16,11 +16,11 @@
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
-from gw.asset_registry import generation_metadata
+from gw.asset_registry.index_commit_items import _asset_projection_kind
 from gw.asset_registry.index_concurrency import _current_index_concurrency
+from gw.asset_registry.index_enrich_commit import _index_content_labels
 from gw.asset_registry.index_media_reuse import _decode_shot_vector_frame
 from gw.asset_registry.index_state_store import (
     CONTENT_FINGERPRINT_FIELD,
@@ -31,65 +31,10 @@ from gw.asset_registry.index_state_store import (
     _content_label_clock,
     _content_label_sleep,
     _Stopped,
+    _valid_auto_content_labels,
 )
 from gw.core import storage
 from gw.core.errors import CleanroomException
-
-
-def _valid_auto_content_labels(asset, repo, video_descriptions) -> list[dict]:
-    raw = asset.get("content_labels")
-    if not isinstance(raw, list):
-        return []
-    labels = []
-    seen = set()
-    for entry in raw:
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("status") != repo.CONTENT_LABEL_STATUS_AUTO:
-            continue
-        label = entry.get("label")
-        if not isinstance(label, str):
-            continue
-        clean = label.strip()
-        if not clean or len(clean) > video_descriptions.MAX_TAG_LENGTH:
-            continue
-        confidence = entry.get("confidence")
-        if (
-            isinstance(confidence, bool)
-            or not isinstance(confidence, (int, float))
-            or not math.isfinite(float(confidence))
-            or not 0.0 <= float(confidence) <= 1.0
-        ):
-            continue
-        key = clean.casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        labels.append({"label": clean, "confidence": float(confidence)})
-        if len(labels) >= video_descriptions.MAX_TAGS:
-            break
-    return labels
-
-
-def _asset_projection_kind(asset) -> str:
-    qualifier = str(asset.get("canonical_relpath") or asset.get("name") or "")
-    suffix = Path(qualifier).suffix.lower()
-    if suffix in VIDEO_SUFFIXES:
-        return "video"
-    if suffix in generation_metadata.IMAGE_SUFFIXES:
-        return "image"
-    return "unsupported"
-
-
-def _index_content_labels(asset, labels, fingerprint_index, sha256_index) -> None:
-    if not labels:
-        return
-    fingerprint = str(asset.get(CONTENT_FINGERPRINT_FIELD) or "").strip()
-    if fingerprint:
-        fingerprint_index.setdefault(fingerprint, labels)
-    sha256 = str(asset.get("sha256") or "").strip()
-    if sha256 and str(asset.get("hash_mode") or "") == HASH_MODE_FULL:
-        sha256_index.setdefault(sha256, labels)
 
 
 def _build_content_label_reuse_indexes(snapshot, repo, video_descriptions):
@@ -114,19 +59,24 @@ def _build_content_label_reuse_indexes(snapshot, repo, video_descriptions):
 class _IndexAiTasksMixin:
     """AI 衍生批处理任务（视觉向量、ASR、视频摘要、内容标签）。"""
 
-    def _save_embedding_progress(self, job_id, attempt, *, processed, total_assets, shots, frames, images, failed):
+    def _commit_ai_job_progress(self, job_id, attempt, **fields):
         self._checkpoint(job_id, attempt)
         with self.condition:
-            job = self.store.read()["jobs"][job_id]
-            job.update(
-                phase="embedding",
-                scanned=processed,
-                progress={"phase": "embedding", "scanned": processed, "total": total_assets},
-                result={"assets": processed, "shots": shots, "frames": frames, "images": images, "failed": failed},
-            )
-            job["version"] += 1
-            self._save(job)
+            current = self.store.read()["jobs"][job_id]
+            current.update(fields)
+            current["version"] += 1
+            self._save(current)
             self.condition.notify_all()
+
+    def _save_embedding_progress(self, job_id, attempt, processed, total_assets, result):
+        self._commit_ai_job_progress(
+            job_id,
+            attempt,
+            phase="embedding",
+            scanned=processed,
+            progress={"phase": "embedding", "scanned": processed, "total": total_assets},
+            result=result,
+        )
 
     @staticmethod
     def _collect_shot_vector_assets(snapshot, root_ids, repo):
@@ -162,7 +112,11 @@ class _IndexAiTasksMixin:
         allowed_roots = {str(root_id) for root_id in roots}
         root_ids = (requested_roots & allowed_roots) if requested_roots else allowed_roots
         snapshot = repo.readonly_registry_snapshot()
-        tags_map = snapshot.get("tags") if isinstance(snapshot, dict) and isinstance(snapshot.get("tags"), dict) else None
+        tags_map = (
+            snapshot.get("tags")
+            if isinstance(snapshot, dict) and isinstance(snapshot.get("tags"), dict)
+            else None
+        )
         video_assets, image_assets = self._collect_shot_vector_assets(snapshot, root_ids, repo)
         total_assets = len(video_assets) + len(image_assets)
         db_path = storage.data_root() / repo.ASSET_SEARCH_INDEX_FILENAME
@@ -198,10 +152,11 @@ class _IndexAiTasksMixin:
                     except Exception:
                         failed += 1
                     processed += 1
-                    self._save_embedding_progress(
-                        job_id, attempt, processed=processed, total_assets=total_assets,
-                        shots=shots, frames=frames, images=images, failed=failed,
-                    )
+                    stats = {
+                        "assets": processed, "shots": shots,
+                        "frames": frames, "images": images, "failed": failed,
+                    }
+                    self._save_embedding_progress(job_id, attempt, processed, total_assets, stats)
                 for start in range(0, len(image_assets), 32):
                     self._checkpoint(job_id, attempt)
                     chunk = image_assets[start : start + 32]
@@ -216,10 +171,11 @@ class _IndexAiTasksMixin:
                     except Exception:
                         failed += len(chunk)
                     processed += len(chunk)
-                    self._save_embedding_progress(
-                        job_id, attempt, processed=processed, total_assets=total_assets,
-                        shots=shots, frames=frames, images=images, failed=failed,
-                    )
+                    stats = {
+                        "assets": processed, "shots": shots,
+                        "frames": frames, "images": images, "failed": failed,
+                    }
+                    self._save_embedding_progress(job_id, attempt, processed, total_assets, stats)
             finally:
                 if encoder is not None and callable(getattr(encoder, "close", None)):
                     encoder.close()
@@ -347,7 +303,12 @@ class _IndexAiTasksMixin:
                     last_asset_error=error,
                     last_asset_id=aid,
                 ))
-            self.store.mutate(lambda raw: raw["jobs"][job_id].update(scanned=raw["jobs"][job_id].get("scanned", 0) + 1, phase="transcribing"))
+            self.store.mutate(
+                lambda raw: raw["jobs"][job_id].update(
+                    scanned=raw["jobs"][job_id].get("scanned", 0) + 1,
+                    phase="transcribing",
+                )
+            )
         return result
 
     def _run_video_descriptions(self, job_id, attempt, roots):
@@ -395,18 +356,14 @@ class _IndexAiTasksMixin:
             if len(result["errors"]) < 100:
                 result["errors"].extend(item_result.get("errors") or [])
                 result["errors"] = result["errors"][:100]
-            self._checkpoint(job_id, attempt)
-            with self.condition:
-                current = self.store.read()["jobs"][job_id]
-                current.update(
-                    phase="generating_descriptions",
-                    scanned=result["assets"],
-                    error_count=result["failed"],
-                    result={**result, "total": len(assets)},
-                )
-                current["version"] += 1
-                self._save(current)
-                self.condition.notify_all()
+            self._commit_ai_job_progress(
+                job_id,
+                attempt,
+                phase="generating_descriptions",
+                scanned=result["assets"],
+                error_count=result["failed"],
+                result={**result, "total": len(assets)},
+            )
         result["total"] = len(assets)
         return result
 
@@ -453,7 +410,8 @@ class _IndexAiTasksMixin:
         if kind == "video":
             projected = video_descriptions.project_video_asset_labels(asset)
             if projected.get("error_code") or not projected.get("labels"):
-                return "skipped", projected.get("error_code") or "VIDEO_DESCRIPTIONS_UNAVAILABLE", None, None, last_call_at
+                reason = projected.get("error_code") or "VIDEO_DESCRIPTIONS_UNAVAILABLE"
+                return "skipped", reason, None, None, last_call_at
             final_labels = projected["labels"]
             repo.merge_auto_content_labels(
                 asset_id, expected_version=asset.get("version"),
@@ -518,6 +476,44 @@ class _IndexAiTasksMixin:
         candidates.sort(key=lambda item: item[0])
         return candidates
 
+    @staticmethod
+    def _apply_content_label_outcome(
+        asset_id, asset, status_kind, error_code, reuse_mode, final_labels,
+        *, completed, completed_set, failed_ids, reused, skipped_ids, generated_ids,
+        fingerprint_index, sha256_index,
+    ):
+        if status_kind == "failed":
+            failed_ids[asset_id] = error_code or CONTENT_LABEL_FAILED_CODE
+            return
+        failed_ids.pop(asset_id, None)
+        if asset_id not in completed_set:
+            completed_set.add(asset_id)
+            completed.append(asset_id)
+        if status_kind == "reused":
+            reused[asset_id] = reuse_mode or "existing"
+            _index_content_labels(asset, final_labels or [], fingerprint_index, sha256_index)
+        elif status_kind == "generated":
+            if asset_id not in generated_ids:
+                generated_ids.append(asset_id)
+            _index_content_labels(asset, final_labels or [], fingerprint_index, sha256_index)
+        else:
+            skipped_ids[asset_id] = error_code or "CONTENT_LABEL_SKIPPED"
+
+    @staticmethod
+    def _unpack_content_label_checkpoint(job):
+        raw_cp = job.get("_content_label_checkpoint")
+        cp = dict(raw_cp) if isinstance(raw_cp, dict) else {}
+        completed = [str(v) for v in (cp.get("completed_ids") or [])]
+        failed_ids = dict(cp.get("failed_ids") or {}) if isinstance(cp.get("failed_ids"), dict) else {}
+        reused = dict(cp.get("reused") or {}) if isinstance(cp.get("reused"), dict) else {}
+        skipped_ids = dict(cp.get("skipped_ids") or {}) if isinstance(cp.get("skipped_ids"), dict) else {}
+        generated_ids = [str(v) for v in (cp.get("generated_ids") or [])]
+        try:
+            cursor = max(0, int(cp.get("cursor") or 0))
+        except (TypeError, ValueError):
+            cursor = 0
+        return cp, completed, set(completed), failed_ids, reused, skipped_ids, generated_ids, cursor
+
     def _run_content_labels(self, job_id, attempt, roots):
         """串行内容级标签批处理（图片受控 VLM 打标 + 视频投影 + 指纹复用）。"""
         from gw.asset_registry import repository as repo
@@ -530,17 +526,9 @@ class _IndexAiTasksMixin:
         snapshot = repo.readonly_registry_snapshot()
         candidates = self._collect_content_label_candidates(snapshot, root_ids, selected_ids, repo)
         total = len(candidates)
-        cp = dict(job.get("_content_label_checkpoint")) if isinstance(job.get("_content_label_checkpoint"), dict) else {}
-        completed = [str(v) for v in (cp.get("completed_ids") or [])]
-        completed_set = set(completed)
-        failed_ids = dict(cp.get("failed_ids") or {}) if isinstance(cp.get("failed_ids"), dict) else {}
-        reused = dict(cp.get("reused") or {}) if isinstance(cp.get("reused"), dict) else {}
-        skipped_ids = dict(cp.get("skipped_ids") or {}) if isinstance(cp.get("skipped_ids"), dict) else {}
-        generated_ids = [str(v) for v in (cp.get("generated_ids") or [])]
-        try:
-            cursor = max(0, int(cp.get("cursor") or 0))
-        except (TypeError, ValueError):
-            cursor = 0
+        (
+            cp, completed, completed_set, failed_ids, reused, skipped_ids, generated_ids, cursor
+        ) = self._unpack_content_label_checkpoint(job)
         fingerprint_index, sha256_index = _build_content_label_reuse_indexes(snapshot, repo, video_descriptions)
         last_call_at = None
         for position in range(cursor, total):
@@ -550,13 +538,24 @@ class _IndexAiTasksMixin:
                 continue
             status_kind, error_code, reuse_mode, final_labels = "skipped", None, None, None
             try:
-                status_kind, error_code, reuse_mode, final_labels, last_call_at = self._process_single_content_label(
-                    job_id, attempt, asset_id, asset, kind,
-                    provider_id=str(request.get("provider_id") or ""), model=str(request.get("model") or ""),
-                    prompt=str(request.get("prompt") or ""), is_auto=(str(request.get("trigger") or "manual") == "auto"),
-                    min_interval_seconds=int(request.get("min_interval_ms") or 0) / 1000.0,
-                    last_call_at=last_call_at, fingerprint_index=fingerprint_index,
-                    sha256_index=sha256_index, repo=repo, video_descriptions=video_descriptions,
+                status_kind, error_code, reuse_mode, final_labels, last_call_at = (
+                    self._process_single_content_label(
+                        job_id,
+                        attempt,
+                        asset_id,
+                        asset,
+                        kind,
+                        provider_id=str(request.get("provider_id") or ""),
+                        model=str(request.get("model") or ""),
+                        prompt=str(request.get("prompt") or ""),
+                        is_auto=(str(request.get("trigger") or "manual") == "auto"),
+                        min_interval_seconds=int(request.get("min_interval_ms") or 0) / 1000.0,
+                        last_call_at=last_call_at,
+                        fingerprint_index=fingerprint_index,
+                        sha256_index=sha256_index,
+                        repo=repo,
+                        video_descriptions=video_descriptions,
+                    )
                 )
             except _Stopped:
                 raise
@@ -566,30 +565,28 @@ class _IndexAiTasksMixin:
                 status_kind, error_code = "failed", "ASSET_SOURCE_UNAVAILABLE"
             except Exception:
                 status_kind, error_code = "failed", CONTENT_LABEL_FAILED_CODE
-            if status_kind == "failed":
-                failed_ids[asset_id] = error_code or CONTENT_LABEL_FAILED_CODE
-            else:
-                failed_ids.pop(asset_id, None)
-                if asset_id not in completed_set:
-                    completed_set.add(asset_id)
-                    completed.append(asset_id)
-                if status_kind == "reused":
-                    reused[asset_id] = reuse_mode or "existing"
-                    _index_content_labels(asset, final_labels or [], fingerprint_index, sha256_index)
-                elif status_kind == "generated":
-                    if asset_id not in generated_ids:
-                        generated_ids.append(asset_id)
-                    _index_content_labels(asset, final_labels or [], fingerprint_index, sha256_index)
-                else:
-                    skipped_ids[asset_id] = error_code or "CONTENT_LABEL_SKIPPED"
-            cp.update(completed_ids=completed, failed_ids=failed_ids, reused=reused, skipped_ids=skipped_ids, generated_ids=generated_ids, cursor=position + 1)
+            self._apply_content_label_outcome(
+                asset_id, asset, status_kind, error_code, reuse_mode, final_labels,
+                completed=completed, completed_set=completed_set, failed_ids=failed_ids,
+                reused=reused, skipped_ids=skipped_ids, generated_ids=generated_ids,
+                fingerprint_index=fingerprint_index, sha256_index=sha256_index,
+            )
+            cp.update(
+                completed_ids=completed,
+                failed_ids=failed_ids,
+                reused=reused,
+                skipped_ids=skipped_ids,
+                generated_ids=generated_ids,
+                cursor=position + 1,
+            )
             progress = self._content_label_result(total, cp)
-            self._checkpoint(job_id, attempt)
-            with self.condition:
-                current = self.store.read()["jobs"][job_id]
-                current["_content_label_checkpoint"] = cp
-                current.update(phase="tagging", scanned=progress["assets"], error_count=progress["failed"], result=progress)
-                current["version"] += 1
-                self._save(current)
-                self.condition.notify_all()
+            self._commit_ai_job_progress(
+                job_id,
+                attempt,
+                _content_label_checkpoint=cp,
+                phase="tagging",
+                scanned=progress["assets"],
+                error_count=progress["failed"],
+                result=progress,
+            )
         return self._content_label_result(total, cp)

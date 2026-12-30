@@ -381,12 +381,19 @@ def _extract_reusable_video_payload(asset: dict, metadata: dict) -> tuple[str | 
         duration = asset.get("duration")
         if isinstance(duration, bool) or not isinstance(duration, (int, float)):
             duration = plain_video_meta.get("duration_sec")
-        if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(float(duration)):
+        if (
+            isinstance(duration, bool)
+            or not isinstance(duration, (int, float))
+            or not math.isfinite(float(duration))
+        ):
             duration = None
         detail = video_detail_fields({"video_metadata": plain_video_meta})
-        sig = hashlib.sha256(
-            json.dumps({"timing": timing, "duration": duration, "detail": detail}, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+        sig_payload = json.dumps(
+            {"timing": timing, "duration": duration, "detail": detail},
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        sig = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()
         payload = json.dumps(
             {"video_segments": plain_segments, "video_metadata": plain_video_meta, "duration": duration},
             ensure_ascii=False, separators=(",", ":"),
@@ -414,13 +421,25 @@ def _extract_reusable_media_meta_payload(asset: dict, metadata: dict) -> tuple[s
                 d_val = asset.get("duration")
                 if isinstance(d_val, bool) or not isinstance(d_val, (int, float)):
                     d_val = plain_media_meta.get("duration_sec")
-                if not isinstance(d_val, bool) and isinstance(d_val, (int, float)) and math.isfinite(float(d_val)) and float(d_val) > 0:
+                if (
+                    not isinstance(d_val, bool)
+                    and isinstance(d_val, (int, float))
+                    and math.isfinite(float(d_val))
+                    and float(d_val) > 0
+                ):
                     media_duration = round(float(d_val), 3)
-            media_payload = {"kind": media_kind, "metadata": plain_media_meta, "duration": media_duration}
-            sig = hashlib.sha256(json.dumps(media_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+            media_payload = {
+                "kind": media_kind,
+                "metadata": plain_media_meta,
+                "duration": media_duration,
+            }
+            encoded_sig = json.dumps(
+                media_payload, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+            sig = hashlib.sha256(encoded_sig).hexdigest()
             return sig, json.dumps(media_payload, ensure_ascii=False, separators=(",", ":"))
         except (KeyError, TypeError, ValueError):
-            return None, None
+            continue
     return None, None
 
 
@@ -431,7 +450,11 @@ def _reuse_entry_from_asset(asset: dict) -> dict | None:
     if not fingerprint or isinstance(size_bytes, bool) or not isinstance(size_bytes, int):
         return None
     raw_sha = str(asset.get("sha256") or "").strip().lower()
-    full_sha256 = raw_sha if asset.get("hash_mode") == HASH_MODE_FULL and re.fullmatch(r"[0-9a-f]{64}", raw_sha) else None
+    is_full_sha = (
+        asset.get("hash_mode") == HASH_MODE_FULL
+        and bool(re.fullmatch(r"[0-9a-f]{64}", raw_sha))
+    )
+    full_sha256 = raw_sha if is_full_sha else None
     video_signature = video_payload_json = media_meta_signature = media_meta_payload_json = None
     metadata = asset.get("metadata")
     if isinstance(metadata, dict):
@@ -482,9 +505,19 @@ def _resolve_reuse_match(candidates: list[dict], *, size_bytes: int, identity: t
     if len(full_hashes) > 1:
         return {"full_sha256": None, "video": None, "ambiguous": True, "video_ambiguous": False}
     chosen_hash = next(iter(full_hashes)) if full_hashes else None
-    video, video_ambiguous = _resolve_consistent_payload(eligible, "video_signature", "video_payload_json")
-    media_meta, media_meta_ambiguous = _resolve_consistent_payload(eligible, "media_meta_signature", "media_meta_payload_json")
-    if not chosen_hash and video is None and not video_ambiguous and media_meta is None and not media_meta_ambiguous:
+    video, video_ambiguous = _resolve_consistent_payload(
+        eligible, "video_signature", "video_payload_json"
+    )
+    media_meta, media_meta_ambiguous = _resolve_consistent_payload(
+        eligible, "media_meta_signature", "media_meta_payload_json"
+    )
+    if (
+        not chosen_hash
+        and video is None
+        and not video_ambiguous
+        and media_meta is None
+        and not media_meta_ambiguous
+    ):
         return None
     return {
         "full_sha256": chosen_hash,

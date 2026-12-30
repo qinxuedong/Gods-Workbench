@@ -24,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from gw.asset_registry.index_state_store import _error
@@ -549,3 +550,50 @@ def _enrich_video_concurrency() -> int:
     except (TypeError, ValueError):
         value = int(ENRICH_VIDEO_CONCURRENCY)
     return max(1, min(ENRICH_VIDEO_CONCURRENCY_MAX, value))
+
+
+def _open_enrich_channels(
+    video_workers: int,
+    hash_workers: int,
+    video_pending,
+    hash_pending,
+    media_meta_pending,
+) -> list[tuple[str, ThreadPoolExecutor, Any, int]]:
+    """按并发配额构建富化通道线程池列表（视频/哈希与按需媒体元信息）。"""
+    channels = [
+        (
+            "video",
+            ThreadPoolExecutor(max_workers=video_workers, thread_name_prefix="gw-enrich-video"),
+            video_pending,
+            video_workers,
+        ),
+        (
+            "hash",
+            ThreadPoolExecutor(max_workers=hash_workers, thread_name_prefix="gw-enrich-hash"),
+            hash_pending,
+            hash_workers,
+        ),
+    ]
+    if not media_meta_pending.empty():
+        channels.append((
+            "media_meta",
+            ThreadPoolExecutor(
+                max_workers=hash_workers, thread_name_prefix="gw-enrich-media-meta"
+            ),
+            media_meta_pending,
+            hash_workers,
+        ))
+    return channels
+
+
+def _close_enrich_channels(channels, futures, stop) -> None:
+    """发停机信号、投递哨兵并等待所有富化通道线程池退出。"""
+    stop.set()
+    for _kind, _pool, pending_q, workers in channels:
+        for _ in range(workers):
+            pending_q.put(None)
+    for _kind, pool, _pending_q, _workers in channels:
+        pool.shutdown(wait=True)
+    for future in futures:
+        with contextlib.suppress(Exception):
+            future.exception()
