@@ -24,6 +24,7 @@ Phase 7 已取证前端存在大量调用后端**未实现**端点（真实 HTTP
 - **不得**为了让测试通过而放宽断言或删除条目而不做上述记录。
 """
 
+import ast
 import re
 from pathlib import Path
 
@@ -33,6 +34,8 @@ API_DIRS = [
     REPO_ROOT / "gw" / "api",
     # 工作流领域路由属于统一 gw 包，但按洁净室规则放在领域包内，避免新增平行 api 路由载体。
     REPO_ROOT / "gw" / "god_workflow",
+    # 素材注册表子路由按领域拆分至独立路由包，由 gw/api/routes_asset_registry.py 聚合挂载。
+    REPO_ROOT / "gw" / "asset_registry" / "router",
 ]
 TRANSFER_ROUTES_FILE = REPO_ROOT / "gw" / "transfer" / "routes.py"
 VIDEO_TASKS_DIR = REPO_ROOT / "gw" / "video_tasks"
@@ -1127,6 +1130,42 @@ def _frontend_api_paths() -> set:
     return found
 
 
+def _collect_include_router_prefixes(
+    file_texts: dict[Path, str], file_prefixes: dict[Path, dict[str, str]]
+) -> dict[tuple[Path, str], str]:
+    """解析聚合路由文件中的 ``parent.include_router(child_mod.router)`` 前缀继承关系。"""
+    inherited: dict[tuple[Path, str], str] = {}
+    for path, text in file_texts.items():
+        prefixes = file_prefixes.get(path, {})
+        if not prefixes:
+            continue
+        tree = ast.parse(text)
+        import_map: dict[str, Path] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                base_dir = REPO_ROOT.joinpath(*node.module.split("."))
+                for alias in node.names:
+                    candidate = (base_dir / f"{alias.name}.py").resolve()
+                    if candidate.is_file():
+                        import_map[alias.asname or alias.name] = candidate
+        for node in ast.walk(tree):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "include_router"
+                and isinstance(node.func.value, ast.Name)
+                and node.args
+                and isinstance(node.args[0], ast.Attribute)
+                and isinstance(node.args[0].value, ast.Name)
+            ):
+                continue
+            parent_prefix = prefixes.get(node.func.value.id, "")
+            child_path = import_map.get(node.args[0].value.id)
+            if parent_prefix and child_path is not None:
+                inherited[(child_path, node.args[0].attr)] = parent_prefix
+    return inherited
+
+
 def _backend_routes() -> dict:
     """解析后端路由，返回 {归一化路径: [(METHOD, 文件名, 行号), ...]}。"""
     assert all(path.is_dir() for path in API_DIRS), f"缺少后端 API 目录: {API_DIRS}"
@@ -1138,8 +1177,12 @@ def _backend_routes() -> dict:
     ]
     route_files.append(TRANSFER_ROUTES_FILE)
     route_files += sorted(VIDEO_TASKS_DIR.glob("*.py"))
+    file_texts: dict[Path, str] = {}
+    file_prefixes: dict[Path, dict[str, str]] = {}
     for path in route_files:
         text = path.read_text(encoding="utf-8")
+        resolved = path.resolve()
+        file_texts[resolved] = text
         prefixes = dict(
             re.findall(r'(\w+)\s*=\s*APIRouter\(\s*\n?\s*prefix\s*=\s*"([^"]*)"', text)
         )
@@ -1149,11 +1192,18 @@ def _backend_routes() -> dict:
             # to this static guard without duplicating handler declarations.
             prefixes["router"] = "/api/god_workflow"
             prefixes["router_legacy"] = "/api/god_workflow"
+        file_prefixes[resolved] = prefixes
+    inherited_prefixes = _collect_include_router_prefixes(file_texts, file_prefixes)
+    for path in route_files:
+        resolved = path.resolve()
+        text = file_texts[resolved]
+        prefixes = file_prefixes[resolved]
         for m in re.finditer(
             r'@(\w+)\.(get|post|patch|put|delete)\(\s*\n?\s*"([^"]*)"', text
         ):
             var, method, sub = m.group(1), m.group(2).upper(), m.group(3)
-            full = (prefixes.get(var, "") + sub) or "/"
+            prefix = inherited_prefixes.get((resolved, var), "") + prefixes.get(var, "")
+            full = (prefix + sub) or "/"
             routes.setdefault(_normalize(full), []).append(
                 (method, path.name, text[: m.start()].count("\n") + 1)
             )
