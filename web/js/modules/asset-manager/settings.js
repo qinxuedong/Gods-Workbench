@@ -17,7 +17,7 @@
 // QIN-591：资产库延后域模块（settings）。首屏不加载；经 GW_DEFERRED 注册函数面，
 // 由主文件网关（gwCall/gwLoad）按需加载或在空闲时段预热。函数体除跨文件赋值点改写外保持原样。
 
-import {
+import apiClient from '../../core/api-client.js'; import {
     ALLOWED_ROOT_FIELD_KEY,
     ASSET_RACK_COLLAPSED_KEY,
     ASSET_RACK_EXPANDED_KEY,
@@ -2706,7 +2706,7 @@ async function loadAssetRackDiskFolders(rootId, relPath=''){
         try {
             const base = rootPath.replace(/\\/g, '/').replace(/\/+$/g, '');
             const target = relPath ? `${base}/${relPath}` : base;
-            const response = await fetch(`/api/storage-settings/browse?path=${encodeURIComponent(target)}`, {credentials:'same-origin'});
+            const response = await apiClient.fetch(`/api/storage-settings/browse?path=${encodeURIComponent(target)}`, {credentials:'same-origin'});
             const data = await response.json().catch(() => ({}));
             if(!response.ok){
                 // QIN-542 AC4：非 admin 浏览磁盘目录被拒（403）时显式登记，不再静默
@@ -4151,7 +4151,7 @@ async function loadDataLocationData({force = false} = {}){
         });
         const requestInit = {credentials:'same-origin', cache:'no-store', ...(controller ? {signal: controller.signal} : {})};
         const snapshot = await Promise.race([
-            apiJsonResponse(fetch('/api/data-location', requestInit)),
+            apiJsonResponse(apiClient.fetch('/api/data-location', requestInit)),
             timeoutPromise,
         ]);
         if(seq !== dataLocationState.seq) return;
@@ -4216,7 +4216,7 @@ async function checkDataLocationTarget(){
             body:JSON.stringify({target, categories:selectedDataLocationCategories()}),
         };
         if(controller) fetchOptions.signal = controller.signal;
-        const checked = await apiJsonResponse(fetch('/api/data-location/check', fetchOptions));
+        const checked = await apiJsonResponse(apiClient.fetch('/api/data-location/check', fetchOptions));
         if(generation !== dataLocationState.checkGeneration) return;
         dataLocationState.check = checked;
     }catch(error){
@@ -4246,7 +4246,7 @@ async function startDataLocationMigration(){
     dataLocationState.error = '';
     refreshDataLocationDom();
     try{
-        await apiJsonResponse(fetch('/api/data-location/migrations', {
+        await apiJsonResponse(apiClient.fetch('/api/data-location/migrations', {
             method:'POST', credentials:'same-origin',
             headers:{'Content-Type':'application/json'},
             body:JSON.stringify({
@@ -4270,7 +4270,7 @@ async function cancelDataLocationMigration(){
     if(!migration || dataLocationState.busy) return;
     dataLocationState.busy = true;
     try{
-        await apiJsonResponse(fetch(`/api/data-location/migrations/${encodeURIComponent(migration.migration_id)}/cancel`, {
+        await apiJsonResponse(apiClient.fetch(`/api/data-location/migrations/${encodeURIComponent(migration.migration_id)}/cancel`, {
             method:'POST', credentials:'same-origin',
         }));
     }catch(error){
@@ -4286,7 +4286,7 @@ async function rollbackDataLocation(){
     if(!window.confirm('回退会把数据位置指针切回上一位置，仍需重启后生效；旧（新）位置数据保留。确认回退？')) return;
     dataLocationState.busy = true;
     try{
-        await apiJsonResponse(fetch('/api/data-location/rollback', {
+        await apiJsonResponse(apiClient.fetch('/api/data-location/rollback', {
             method:'POST', credentials:'same-origin',
         }));
     }catch(error){

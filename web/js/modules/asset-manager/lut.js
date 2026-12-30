@@ -17,7 +17,7 @@
 // QIN-591：资产库延后域模块（lut）。首屏不加载；经 GW_DEFERRED 注册函数面，
 // 由主文件网关（gwCall/gwLoad）按需加载或在空闲时段预热。函数体除跨文件赋值点改写外保持原样。
 
-import {
+import apiClient from '../../core/api-client.js'; import {
     DETAIL_LUT_SAMPLE_HEIGHT,
     DETAIL_LUT_SAMPLE_WIDTH,
     DETAIL_MEDIA_LUT_VIDEO_WIDTH,
@@ -186,7 +186,7 @@ async function loadLutDefaultPreviewFrame(width, height, customUrl=''){
 async function fetchLutPreviewText(url){
     let response;
     try {
-        response = await fetch(url, {credentials:'same-origin'});
+        response = await apiClient.fetch(url, {credentials:'same-origin'});
     } catch(_) {
         throw new LutPreviewError('LUT_SOURCE_UNAVAILABLE', 'LUT 文件读取失败，请检查素材来源是否可访问');
     }
@@ -380,7 +380,7 @@ async function uploadSingleLutFile(file, conflictResolution, clientRequestId, si
     form.append('kind', 'lut');
     form.append('conflict_resolution', conflictResolution || 'ask');
     if(clientRequestId) form.append('client_request_id', clientRequestId);
-    const response = await fetch('/api/asset-registry/assets/import', {
+    const response = await apiClient.fetch('/api/asset-registry/assets/import', {
         method: 'POST',
         body: form,
         credentials: 'same-origin',
@@ -568,7 +568,7 @@ function detailMediaLutItems(){
     const task = (async () => {
         let items = [];
         try {
-            const response = await fetch('/api/asset-registry/assets?kind=lut&limit=200&view=card', {credentials:'same-origin'});
+            const response = await apiClient.fetch('/api/asset-registry/assets?kind=lut&limit=200&view=card', {credentials:'same-origin'});
             if(response.ok){
                 const data = await response.json();
                 items = (Array.isArray(data?.items) ? data.items : []).filter(lutPreviewIsAsset);

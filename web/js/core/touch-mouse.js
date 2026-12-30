@@ -23,8 +23,9 @@
    - 位于可滚动容器内（项目列表、工具栏横向滚动、各面板）的触摸不转换，保留原生滚动和点按；
    - 监听用冒泡阶段：局部已有的 touch 处理（如输出对比滑杆）stopPropagation 后自然跳过桥接。 */
 (function(){
-    if(window.__touchMouseBridgeInstalled) return;
-    window.__touchMouseBridgeInstalled = true;
+    const gwInternal = (window.GW = window.GW || {}).internal || (window.GW.internal = {});
+    if(gwInternal.touchMouseBridgeInstalled) return;
+    gwInternal.touchMouseBridgeInstalled = true;
 
     const TAP_MOVE = 8;      // px，位移超过视为拖动，不再补发 click
     const TAP_TIME = 600;    // ms，按住超过视为长按拖动而非点击

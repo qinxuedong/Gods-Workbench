@@ -355,7 +355,7 @@ function degradationMessage(data, fallbackMessage){
     return detail || (data && (data.error || data.message)) || fallbackMessage || '请求失败';
 }
 async function requestJson(url, options, fallbackMessage, {allowStatuses = []} = {}){
-    const response = await fetch(url, options);
+    const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(url, options);
     const data = await response.json().catch(() => ({}));
     if(!response.ok && !allowStatuses.includes(response.status)){
         const kind = degradationKind(response.status, data);
@@ -4576,7 +4576,7 @@ function stopLibtvLoginOnPageLeave(){
             job_id: libtvState.activeWebJobId,
         });
         try{
-            fetch('/api/cli/libtv/login/cancel', {
+            (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/cli/libtv/login/cancel', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: payload,
@@ -5718,7 +5718,7 @@ function stopKlingLoginOnPageLeave(){
             job_id: klingState.activeLoginJobId,
         });
         try{
-            fetch('/api/cli/kling/login/cancel', {
+            (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/cli/kling/login/cancel', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: payload,

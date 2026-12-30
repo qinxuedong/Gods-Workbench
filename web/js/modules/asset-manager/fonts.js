@@ -21,7 +21,7 @@
 // + 中字体筛选栏 + 右虚拟滚动样张舞台（FontFace 仅按当前渲染窗口调度）。
 // QIN-708：Browse 改走 /api/fonts/catalog 视口页稀疏加载，Installed 按需拉 /api/fonts/library。
 
-import {
+import apiClient from '../../core/api-client.js'; import {
     activeTab,
     apiJsonResponse,
     assetViewRenderSeq,
@@ -534,7 +534,7 @@ async function fetchFontsCatalogPage(pageIndex) {
     const signature = fontsCatalog.signature;
     fontsCatalog.loading.add(pageIndex);
     try {
-        const response = await fetch(fontsCatalogQuery(pageIndex * fontsCatalog.limit), {
+        const response = await apiClient.fetch(fontsCatalogQuery(pageIndex * fontsCatalog.limit), {
             method: 'GET',
             credentials: 'same-origin',
             headers: {Accept: 'application/json'},
@@ -607,7 +607,7 @@ async function fetchFontsLibrary() {
     fontsLibrary.error = '';
     paintFontsWorkspace();
     try {
-        const response = await fetch(FONTS_LIBRARY_URL, {
+        const response = await apiClient.fetch(FONTS_LIBRARY_URL, {
             method: 'GET',
             credentials: 'same-origin',
             headers: {Accept: 'application/json'},
@@ -688,7 +688,7 @@ function fontsEvictFaces() {
 }
 
 async function fontsRemoteFaceUrl(face, generation, familyId, signal) {
-    const response = await fetch(FONTS_PREVIEW_URL, {
+    const response = await apiClient.fetch(FONTS_PREVIEW_URL, {
         method: 'POST',
         credentials: 'same-origin',
         headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
@@ -1167,7 +1167,7 @@ async function ensureFontsLibrary(force = false) {
     fontsError = '';
     paintFontsWorkspace();
     try {
-        const response = await fetch(fontsCatalogQuery(0), {
+        const response = await apiClient.fetch(fontsCatalogQuery(0), {
             method: 'GET',
             credentials: 'same-origin',
             headers: {Accept: 'application/json'},
@@ -1489,7 +1489,7 @@ function syncFontsSettings() {
 
 async function loadFontsSettings() {
     try {
-        const response = await fetch(FONTS_SETTINGS_URL, {
+        const response = await apiClient.fetch(FONTS_SETTINGS_URL, {
             method: 'GET',
             credentials: 'same-origin',
             headers: {Accept: 'application/json'},
@@ -1506,7 +1506,7 @@ async function loadFontsSettings() {
 
 async function saveFontsSettings(patch) {
     try {
-        const response = await fetch(FONTS_SETTINGS_URL, {
+        const response = await apiClient.fetch(FONTS_SETTINGS_URL, {
             method: 'PUT',
             credentials: 'same-origin',
             headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
@@ -1663,7 +1663,7 @@ async function installFontsFamily(familyId, faceKeys = [], system = null) {
             face_keys: Array.isArray(faceKeys) ? faceKeys : [],
             system: system === null ? Boolean(fontsSettings.system_install_default) : Boolean(system),
         };
-        const response = await fetch(FONTS_INSTALL_URL, {
+        const response = await apiClient.fetch(FONTS_INSTALL_URL, {
             method: 'POST',
             credentials: 'same-origin',
             headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
@@ -1686,7 +1686,7 @@ async function uninstallFontsEntry(entryId) {
     if (fontsActionLocks.has(key)) return false;
     fontsActionLocks.add(key);
     try {
-        const response = await fetch(`${FONTS_INSTALLED_URL}/${encodeURIComponent(entryId)}`, {
+        const response = await apiClient.fetch(`${FONTS_INSTALLED_URL}/${encodeURIComponent(entryId)}`, {
             method: 'DELETE',
             credentials: 'same-origin',
             headers: {Accept: 'application/json'},
@@ -1726,7 +1726,7 @@ async function toggleFontsFamilySystem(familyId) {
     fontsActionLocks.add(key);
     try {
         for (const entryId of entryIds) {
-            const response = await fetch(`${FONTS_INSTALLED_URL}/${encodeURIComponent(entryId)}`, {
+            const response = await apiClient.fetch(`${FONTS_INSTALLED_URL}/${encodeURIComponent(entryId)}`, {
                 method: 'PATCH',
                 credentials: 'same-origin',
                 headers: {Accept: 'application/json', 'Content-Type': 'application/json'},

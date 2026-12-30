@@ -142,6 +142,7 @@ function comfyHarness(states, confirm = true) {
   const toggle = {classList: {toggle(name, on) { on ? classes.add(name) : classes.delete(name); }},
     setAttribute(name, value) { this[name] = value; }, dataset: {}, addEventListener(name, fn) { this.handlers ??= {}; this.handlers[name] = fn; }, click() { if (!this.disabled) return this.handlers?.click?.(); }, disabled: false};
   const context = {document: {querySelectorAll: () => [toggle]}, window: {GWAuthGate: {isAuthenticated: () => true}, HardwareDeck: {authState:{principal:{role:'admin'}}}, confirm: () => confirm, GWTopbarStatus: { announce() {}, snapshot: () => ({ phase: 'idle' }) }},
+    gwHttp: { fetch: (url, options) => context.fetch(url, options) },
     fetch: async (url, options) => { requests.push(options); return {ok: true, json: async () => states.shift()}; },
     setInterval() { return 1; }};
   context.window.addEventListener = () => {};

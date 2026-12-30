@@ -61,7 +61,7 @@
     return error;
   };
   const api = async (url, options={}) => {
-    const response = await fetch(url, options);
+    const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(url, options);
     const raw = await response.text();
     let data = {};
     try { data = raw ? JSON.parse(raw) : {}; } catch (_) { data = {}; }

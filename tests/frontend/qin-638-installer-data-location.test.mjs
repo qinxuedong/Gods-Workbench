@@ -37,6 +37,7 @@ function loadSettingsHarness() {
       getElementById: (id) => (id === "storageSettingsOverlay" ? mockHost : null),
       querySelectorAll: () => [],
     },
+    apiClient: { fetch: (url, opts) => fetchImpl(url, opts) },
     fetch: (url, opts) => fetchImpl(url, opts),
     apiJsonResponse: async (p) => {
       const res = await p;

@@ -235,7 +235,7 @@ window.WorkbenchAgents = (function () {
   function validateProjectContext(candidateId, gen = state.lifecycleGen) {
     const reqOpts = { credentials: 'same-origin' };
     if (state.requestAbortController?.signal) reqOpts.signal = state.requestAbortController.signal;
-    return fetch('/api/asset-registry/projects?archived=false&deleted=false', reqOpts)
+    return (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects?archived=false&deleted=false', reqOpts)
       .then(res => (res && res.ok ? res.json() : null))
       .then(payload => {
         if (!isGenerationAlive(gen)) return null;
@@ -469,7 +469,7 @@ window.WorkbenchAgents = (function () {
 
   async function loadAgentTextConfiguration(gen = state.lifecycleGen) {
     try {
-      const response = await fetch('/api/agent/config', {
+      const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/agent/config', {
         method: 'GET',
         credentials: 'same-origin',
         headers: {'Accept': 'application/json'},
@@ -505,7 +505,7 @@ window.WorkbenchAgents = (function () {
 
   async function loadChatConfiguration(gen = state.lifecycleGen) {
     try {
-      const response = await fetch('/api/chat/config', {
+      const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/chat/config', {
         method: 'GET',
         credentials: 'same-origin',
         headers: {'Accept': 'application/json'},
@@ -639,7 +639,7 @@ window.WorkbenchAgents = (function () {
     });
     publish('INPUT', `已接收：${val}`, {message_chars: val.length, provider_id: provider.provider_id, model}, 'running');
     try {
-      const response = await fetch('/api/chat/agent', {
+      const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/chat/agent', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         credentials: 'same-origin',

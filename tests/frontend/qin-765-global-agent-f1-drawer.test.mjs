@@ -58,6 +58,7 @@ const PRODUCT_GLOBALS = [
   'HardwareDeck',
   'lucide',
   'Workspace',
+  'GW',
   '__gwGlobalAgentShellBound',
   '__gwContextProviderQueue',
   '__gwPendingGlobalAgentToggle',

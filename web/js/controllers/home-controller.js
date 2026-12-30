@@ -141,7 +141,7 @@ window.WorkbenchHome = (function () {
     if (!container) return;
 
     try {
-      const res = await fetch('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' });
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' });
       if (!res.ok) {
         // 显式降级：接口未接入 / 服务不可用 / 请求失败一律如实标记并清空列表，
         // 绝不填入任何伪造的示例工程数据。
@@ -555,7 +555,7 @@ window.WorkbenchHome = (function () {
     };
 
     try {
-      const res = await fetch('/api/asset-registry/projects', {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -755,7 +755,7 @@ window.WorkbenchHome = (function () {
 
     let uploadNotice = null;
     try {
-      const res = await fetch('/api/ai/upload', {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/ai/upload', {
         method: 'POST',
         credentials: 'same-origin',
         body: formData
@@ -946,7 +946,7 @@ window.WorkbenchHome = (function () {
 
     // 发起后端 API 请求 (向后兼容 /api/chat 且携带尺寸、模型与附件)
     try {
-      const res = await fetch('/api/chat', {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -1206,7 +1206,7 @@ window.WorkbenchHome = (function () {
     } catch (_) { activateSettingsSection('general'); }
 
     // 团队偏好载入与同步
-    fetch('/api/asset-registry/preferences/team', { credentials: 'same-origin' })
+    (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/preferences/team', { credentials: 'same-origin' })
       .then(async res => {
         if (res.ok) return res.json();
         const failure = await classifyFetchFailure(res);
@@ -1234,7 +1234,7 @@ window.WorkbenchHome = (function () {
         btnSaveTeamPrefs.disabled = true;
         btnSaveTeamPrefs.textContent = '保存中…';
         try {
-          const res = await fetch('/api/asset-registry/preferences/team', {
+          const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/preferences/team', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
@@ -1258,9 +1258,9 @@ window.WorkbenchHome = (function () {
 
     // 读取系统状态与系统信息
     Promise.all([
-      fetch('/api/app-info').then(async r => r.ok ? r.json() : { __degraded: await classifyFetchFailure(r) })
+      (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/app-info').then(async r => r.ok ? r.json() : { __degraded: await classifyFetchFailure(r) })
         .catch(() => ({ __degraded: { kind: 'service_unavailable', message: degradationMessage('service_unavailable', 0) } })),
-      fetch('/api/asset-registry/status').then(async r => r.ok ? r.json() : { __degraded: await classifyFetchFailure(r) })
+      (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/status').then(async r => r.ok ? r.json() : { __degraded: await classifyFetchFailure(r) })
         .catch(() => ({ __degraded: { kind: 'service_unavailable', message: degradationMessage('service_unavailable', 0) } }))
     ]).then(([app, status]) => {
       // 显式降级：依赖未接入或不可用时，用中性文案替代「已就绪 / 通信正常」。
@@ -1422,7 +1422,7 @@ window.WorkbenchHome = (function () {
       }
 
       try {
-        const res = await fetch('/static/prompt-registry/manifest.json', { cache: 'no-store' });
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/static/prompt-registry/manifest.json', { cache: 'no-store' });
         if (!res.ok) throw new Error('读取本地快照清单失败');
         promptSourceManifest = await res.json();
         const sources = Array.isArray(promptSourceManifest.sources) ? promptSourceManifest.sources : [];
@@ -1508,7 +1508,7 @@ window.WorkbenchHome = (function () {
 
     try {
       // 1. 读取资产注册表状态（显式降级：未接入 / 不可用时不得显示绿色就绪灯）。
-      const statusRes = await fetch('/api/asset-registry/status', { credentials: 'same-origin' });
+      const statusRes = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/status', { credentials: 'same-origin' });
       if (statusRes.ok) {
         const statusData = await statusRes.json();
         if (statusBadge) {
@@ -1537,7 +1537,7 @@ window.WorkbenchHome = (function () {
 
       // 2. 读取最近真实资产列表
       // 2. 读取最近真实资产列表（显式降级：未接入时不得用伪资产冒充真实数据）。
-      const assetsRes = await fetch('/api/asset-registry/assets?limit=6', { credentials: 'same-origin' });
+      const assetsRes = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/assets?limit=6', { credentials: 'same-origin' });
       let assets = [];
       if (assetsRes.ok) {
         const assetsData = await assetsRes.json();
@@ -1687,7 +1687,7 @@ window.WorkbenchHome = (function () {
     // 显式降级：只有后端真的接受任务才谈「已就绪」；未接入 / 失败一律如实告知。
     let resultText = '已就绪';
     try {
-      const res = await fetch('/api/asset-registry/index/sync', {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/index/sync', {
         method: 'POST',
         credentials: 'same-origin'
       });
@@ -1764,7 +1764,7 @@ window.WorkbenchHome = (function () {
     if (!node) return;
     let busDegradation = 'service_unavailable';
     try {
-      const res = await fetch('/api/chat/config', {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/chat/config', {
         method: 'GET',
         headers: { 'Accept': 'application/json' },
         credentials: 'same-origin'
@@ -1851,7 +1851,7 @@ window.WorkbenchHome = (function () {
       filters: { viewMode: state.viewMode },
     }), {}];
     if (window.GWContextProvider?.register) window.GWContextProvider.register(...entry);
-    else (window.__gwContextProviderQueue = window.__gwContextProviderQueue || []).push(entry);
+    else (((window.GW = window.GW || {}).internal = window.GW.internal || {}).__gwContextProviderQueue = window.GW.internal.__gwContextProviderQueue || []).push(entry);
   })();
 
   return {

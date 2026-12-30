@@ -67,6 +67,7 @@ function createShellHarness(states = []) {
         for (const fn of listeners.get(type) || []) fn(event);
       }
     },
+    gwHttp: { fetch: (url, options) => context.fetch(url, options) },
     fetch: async (url, options) => {
       requests.push({ url, options });
       const next = states.shift() || { ok: true, status: 'offline', highlight: false };

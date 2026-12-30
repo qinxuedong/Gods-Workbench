@@ -46,7 +46,7 @@ window.WorkbenchStoryboard = (function () {
     if (requestOptions.body && !requestOptions.headers['Content-Type']) {
       requestOptions.headers['Content-Type'] = 'application/json';
     }
-    const response = await fetch(url, requestOptions);
+    const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(url, requestOptions);
     let payload = null;
     try { payload = await response.json(); } catch (_) { payload = null; }
     if (!response || !response.ok) {

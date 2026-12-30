@@ -198,6 +198,7 @@ function createDataLocationHarness({ fetchImpl, useFakeTimers = false } = {}) {
   const factory = new Function(
     "document",
     "fetch",
+    "apiClient",
     "apiJsonResponse",
     "escapeHtml",
     "escapeAttr",
@@ -216,6 +217,7 @@ function createDataLocationHarness({ fetchImpl, useFakeTimers = false } = {}) {
   const runtime = factory(
     fakeDocument,
     fetchImpl,
+    { fetch: fetchImpl },
     async (req) => await req,
     (v) => String(v ?? ""),
     (v) => String(v ?? ""),

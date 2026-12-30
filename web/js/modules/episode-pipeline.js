@@ -77,8 +77,8 @@
     { id: 'asset-13', name: '备用能量液罐', type: 'other', prompt: '高压铝制荧光液压罐，装填淡蓝色战术镇静补充剂。', status: 'pending', preview: '' }
   ];
 
-  function statusText(status) { return qin777StatusText(status); }
-  function statusClass(status) { return qin777StatusClass(status); }
+  function statusText(status) { return formatStageStatusText(status); }
+  function statusClass(status) { return resolveStageStatusClass(status); }
   function resolveReadyTopbarBus() {
     const candidates = [window];
     if (window.parent && window.parent !== window) candidates.push(window.parent);
@@ -341,7 +341,7 @@
     const models = modelOptions(modelKind);
     const selectedModel = selectedProviderModel(pipeline, 'script', modelKind);
 
-    const {isRunning, s2Stage, s2Version, syncState, isDone, statusLedColor, syncBannerHtml} = qin777ScriptHeaderMeta(pipeline, stage, data);
+    const {isRunning, s2Stage, s2Version, syncState, isDone, statusLedColor, syncBannerHtml} = buildScriptHeaderMeta(pipeline, stage, data);
 
 
 
@@ -904,7 +904,7 @@
   function assetsMarkup(pipeline, stage, data) {
     const selectedGroup = state.assetGroups[pipeline.pipeline_id] || 'all';
     const visibleAssets = selectedGroup === 'all' ? data.assets : data.assets.filter(item => item.type === selectedGroup);
-    const _am = qin777AssetsMeta(pipeline, stage, data); const {activeExtraction, extracting, hasTextModel, textModelDisplay, promptLink, s2MetaText, extractionBanner} = _am;
+    const _am = buildAssetsStageMeta(pipeline, stage, data); const {activeExtraction, extracting, hasTextModel, textModelDisplay, promptLink, s2MetaText, extractionBanner} = _am;
     // 无真实 providers 配置时**不得**回退到具体厂商/模型名（会让人误以为已选中某模型）。
     const textModel = _am.textModel;
 
@@ -975,7 +975,7 @@
           <div class="lg:col-span-5 bg-[#07080c] p-2.5 rounded-lg border border-[#191c26] shadow-[inset_0_2px_5px_rgba(0,0,0,0.85)] flex flex-col gap-1.5">
             <div class="flex items-center justify-between">
               <span class="font-mono gw-type-body-sm text-[#857d6d]">文本模型 (EXTRACTION ENGINE)</span>
-              ${qin777AssetsTextModelStatus(hasTextModel)}
+              ${renderAssetsTextModelStatus(hasTextModel)}
 
 
 
@@ -986,7 +986,7 @@
                 ${iconSvg('terminal', 'w-4 h-4 text-[#7a8194] shrink-0')}
                 <span class="font-mono gw-type-body-sm font-semibold text-[#f0eae1] truncate">${esc(textModelDisplay)}</span>
               </div>
-              ${qin777AssetsTextModelBadge(hasTextModel)}
+              ${renderAssetsTextModelBadge(hasTextModel)}
             </div>
           </div>
 
@@ -1135,7 +1135,7 @@
       </select>
       <div class="h-4 w-px bg-[#20232f]"></div>
       <div class="flex items-center gap-1.5 pl-0.5">
-        ${qin777StoryboardModelBadge(options, selected)}
+        ${renderStoryboardModelBadge(options, selected)}
 
       </div>
     </div>`;
@@ -2499,7 +2499,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       next.scriptOutput = text;
       remember(pipeline, next, 'script-generated', {text: text.slice(0, 500), scriptMode: mode.key, promptItemId: mode.prompt});
       archiveScriptAsset(pipeline, text);
-      const scriptSaved = await qin777PersistGeneratedScript(pipeline, text, useBackboneS2, 'generate', signal);
+      const scriptSaved = await persistGeneratedScript(pipeline, text, useBackboneS2, 'generate', signal);
       if (scriptSaved?.pipeline) pipeline = scriptSaved.pipeline;
     } catch (error) {
       if (started) { const canceled = signal?.aborted || error?.name === 'AbortError'; try { await completeStage('script', pipeline.pipeline_id, {status: 'failed', message: canceled ? '已取消本次剧本生成' : '剧本生成失败，请重试'}); }
@@ -2512,12 +2512,12 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       render();
     }
   }
-  async function saveScriptVersion(pipeline) { return qin777SaveScriptVersion(pipeline); }
+  async function saveScriptVersion(pipeline) { return saveScriptVersionEntry(pipeline); }
   async function sendReview(pipeline, kind = 'script', signal) { const data = updateInputData(pipeline); const text = kind === 'script' ? (data.scriptOutput || stageResultText(stageFor(pipeline, 'script')) || data.scriptDraft) : JSON.stringify(data.storyboard.shots); if (!text.trim()) throw new Error('没有可审核的内容'); const itemId = kind === 'script' ? 'episode_script_review' : 'episode_prompt_segment_review'; const reviewer = kind === 'script' ? '审核管 agent' : '分镜审核官 agent'; const pendingKey = kind === 'script' ? 'scriptReview' : 'storyboardReview'; const mode = kind === 'script' ? scriptReviewMode(data) : null; const generationContext = mode ? scriptGenerationContext(data, mode) : null; setPending(pipeline, pendingKey, 'review'); render(); try { const instruction = kind === 'script' ? scriptReviewInstruction(mode, text) : `你是 Gods' Workbench 的严格分镜审片官。请严格按已注入的分镜审核系统提示词模板与下述格式契约审核以下步骤2分镜，只返回一个合法 JSON 对象，不要 Markdown、不要解释、不要额外字段。顶层字段必须严格为 score、status、summary、issues、suggestions、priority、dimensions；score 为 0-100 整数，80 及以上 status 必须为 passed，否则必须为 failed；issues 至少 2 条，suggestions 至少 2 条，priority 必须按执行顺序返回 2-5 条；dimensions 必须按 NarrativeClarity、ShotContinuity、VisualExecutability、RhythmControl、AssetConsistency 顺序各返回 key、score、comment。每条意见必须具体到镜头和可改字段，并能直接用于按审核意见重拆分。\n\n${text}`; const raw = kind === 'script' ? await callTextModel(pipeline, 'script', itemId, instruction, generationContext, signal, scriptReviewSystemPrompt(pipeline, mode)) : await callTextAgent(pipeline, 'video', itemId, instruction, 'text', signal); const review = kind === 'script' ? {...normalizeScriptReview(raw), scriptMode: mode.key, generationContext} : normalizeStoryboardReview(raw); if (kind === 'script') remember(pipeline, data, 'script-review', review); else { data.storyboard.review = review; remember(pipeline, data, 'storyboard-review', review); } setPending(pipeline, pendingKey, ''); render(); toast(`${reviewer} 已返回评分与意见`); } catch (error) { setPending(pipeline, pendingKey, ''); render(); throw error; } }
-  async function reviseScript(pipeline, signal) { const data = updateInputData(pipeline); const review = data.history.find(item => item.type === 'script-review'); const text = backendScriptText(pipeline) || data.scriptOutput || stageResultText(stageFor(pipeline, 'script')); if (!review || !text) throw new Error('没有可修改的剧本或审核意见'); const mode = scriptReviewMode(data, review); const generationContext = review.generationContext || scriptGenerationContext(data, mode); const promptItemId = mode.prompt; const pendingPipeline = pipeline; const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2')); let started = false; setPending(pipeline, 'scriptReview', 'revision'); render(); try { if (!useBackboneS2) { pipeline = (await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }})).pipeline; } setPending(pipeline, 'scriptReview', 'revision'); render(); const raw = await callTextModel(pipeline, 'script', promptItemId, scriptRevisionInstruction(mode, text, review, generationContext), generationContext, signal, scriptRevisionSystemPrompt(pipeline, mode)); data.scriptMode = mode.key; data.scriptOutput = raw; remember(pipeline, data, 'script-revised', {text: raw.slice(0, 500), basedOn: review.at, scriptMode: mode.key, promptItemId}); archiveScriptAsset(pipeline, raw); setPending(pipeline, 'scriptReview', ''); await qin777PersistGeneratedScript(pipeline, raw, useBackboneS2, 'revise', signal); render(); } catch (error) { if (started) { const canceled = signal?.aborted || error?.name === 'AbortError'; try { await completeStage('script', pipeline.pipeline_id, {status: 'failed', message: canceled ? '已取消本次剧本修改' : '按审核意见修改失败，请重试'}); } catch (_) {} } setPending(pendingPipeline, 'scriptReview', ''); setPending(pipeline, 'scriptReview', ''); render(); throw error; } }
+  async function reviseScript(pipeline, signal) { const data = updateInputData(pipeline); const review = data.history.find(item => item.type === 'script-review'); const text = backendScriptText(pipeline) || data.scriptOutput || stageResultText(stageFor(pipeline, 'script')); if (!review || !text) throw new Error('没有可修改的剧本或审核意见'); const mode = scriptReviewMode(data, review); const generationContext = review.generationContext || scriptGenerationContext(data, mode); const promptItemId = mode.prompt; const pendingPipeline = pipeline; const useBackboneS2 = stageHasContentModel(findBackboneStage(pipeline, 'S2')); let started = false; setPending(pipeline, 'scriptReview', 'revision'); render(); try { if (!useBackboneS2) { pipeline = (await startStageIfNeeded('script', pipeline, {onAccepted: () => { started = true; }})).pipeline; } setPending(pipeline, 'scriptReview', 'revision'); render(); const raw = await callTextModel(pipeline, 'script', promptItemId, scriptRevisionInstruction(mode, text, review, generationContext), generationContext, signal, scriptRevisionSystemPrompt(pipeline, mode)); data.scriptMode = mode.key; data.scriptOutput = raw; remember(pipeline, data, 'script-revised', {text: raw.slice(0, 500), basedOn: review.at, scriptMode: mode.key, promptItemId}); archiveScriptAsset(pipeline, raw); setPending(pipeline, 'scriptReview', ''); await persistGeneratedScript(pipeline, raw, useBackboneS2, 'revise', signal); render(); } catch (error) { if (started) { const canceled = signal?.aborted || error?.name === 'AbortError'; try { await completeStage('script', pipeline.pipeline_id, {status: 'failed', message: canceled ? '已取消本次剧本修改' : '按审核意见修改失败，请重试'}); } catch (_) {} } setPending(pendingPipeline, 'scriptReview', ''); setPending(pipeline, 'scriptReview', ''); render(); throw error; } }
   // QIN-777: serial asset extraction hoisted below
   // QIN-811: jimeng asset image generation & polling hoisted below
-  async function assetGenerate(pipeline, assetId, options = {}) { return qin811AssetGenerate(pipeline, assetId, options); }
+  async function assetGenerate(pipeline, assetId, options = {}) { return runEpisodeAssetGenerate(pipeline, assetId, options); }
   async function generateOutline(pipeline, signal) { const data = updateInputData(pipeline); const source = storyboardSource(pipeline, data); const targetDuration = String(q('[data-script-duration]')?.value || '').trim() || '按剧本实际时长判断'; if (!source.trim()) throw new Error('请先完成剧本生成'); if (!assetDocumentReady(pipeline, data)) throw new Error('请先生成资产设定文档'); const pendingImages = pendingAssetImages(pipeline, data); let stageStarted = false; try { pipeline = (await startStageIfNeeded('video', pipeline, {asset_document_ready: true, onAccepted: () => { stageStarted = true; }})).pipeline; if (pendingImages) toast(`提示：还有 ${pendingImages} 项资产图片未生成或未完成，不影响分镜大纲生成`); const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_planning', `请严格按照已注入的系统提示词模板中的 JSON 契约执行，只返回一个合法裸 JSON 对象，不要使用 Markdown 代码块、不要解释。顶层字段必须严格且只能是 coreConflict、protagonistMotivation、informationGain、fiveActs、sceneQuality、shots，不得增删字段；fiveActs 必须正好包含 5 条非空中文推进，coreConflict、protagonistMotivation、informationGain、sceneQuality 必须为非空中文文本；shots 数量必须为 1-24 个并匹配目标时长，避免切得过碎。每个 shot 必须严格且只能是 index、title、scriptContent、shotType、keyBeats 五个字段：index 必须是整数数字且从 0 开始连续递增（第 1 个镜头 index 为 0，第 2 个为 1，依此类推，严禁从 1 开始编号，严禁使用字符串数字）；title 与 scriptContent 必须为非空中文文本；shotType 只能是 A、B、C、D 之一；keyBeats 至少包含 2 条非空中文短节拍字符串。资产连续性和武侠题材的身位、出招、兵器、空间方位必须写入可拍内容与关键节拍。\n\n目标时长：${targetDuration}\n\n剧本：\n${source}\n\n资产设定文档：\n${JSON.stringify(data.assets)}`, 'text', signal); const outline = normalizeStoryboardOutline(raw); const next = localData(pipeline); next.storyboard.outline = JSON.stringify(outline, null, 2); writeWorkspace(pipeline, next); render(); toast('分镜规划导演 agent 已生成符合模板的大纲'); } catch (error) { if (stageStarted) { const msg = signal?.aborted || error?.name === 'AbortError' ? '已取消本次分镜大纲生成' : '分镜大纲生成失败'; try { await completeStage('video', pipeline.pipeline_id, {status: 'failed', message: msg}); } catch (_) {} } throw error; } }
   async function splitShots(pipeline, signal) { const data = updateInputData(pipeline); if (!outlineIsReady(data.storyboard.outline)) throw new Error('请先补齐并确认大纲字段'); const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_split', `请严格按照已注入的系统提示词模板中的分镜拆分契约，只返回一个合法 JSON 对象（顶层为包含 shots 数组的对象），不要 Markdown、不要解释。每个镜头对象包含 index（从 0 开始的连续整数）、title、durationSec（数字秒）、shotType（A/B/C/D）、cameraPosition、shotSize、movement、transitionIntent、keyBeats（中文短节拍数组）、scriptContent（非空中文具体动作与台词）。请根据以下步骤1大纲拆分具体镜头，保持主线因果与镜头顺序连贯，不要丢失 scriptContent 与 keyBeats。\n\n步骤1大纲：\n${data.storyboard.outline}`, 'text', signal); data.storyboard.shots = parseShots(raw, data.storyboard.outline); if (!data.storyboard.shots.length) throw new Error('分镜拆分返回为空，无法进入下一步'); writeWorkspace(pipeline, data); render(); toast(`分镜师 agent 已拆分 ${data.storyboard.shots.length} 个镜头`); }
   async function reviseStoryboard(pipeline, signal) { const data = updateInputData(pipeline); const review = data.storyboard.review; if (!review || !data.storyboard.shots.length) throw new Error('没有可修改的分镜或审核意见'); const feedback = storyboardReviewFeedback(review); if (feedback.issues.length < 2 || feedback.suggestions.length < 2 || feedback.priority.length < 2) throw new Error('审核意见不完整，无法提交重拆分'); const outline = parseJson(data.storyboard.outline) || data.storyboard.outline; const revisionInput = {outline, currentShots: data.storyboard.shots, reviewFeedback: feedback}; setPending(pipeline, 'storyboardReview', 'revision'); render(); try { const raw = await callTextAgent(pipeline, 'video', 'episode_prompt_segment_split', `你是负责执行审核修改的分镜师 agent。必须先读取 reviewFeedback，再严格按 priority 顺序执行，并逐条落实全部 issues 和 suggestions；每条意见至少要改动一个对应镜头字段，修改必须体现在 durationSec、cameraPosition、shotSize、movement、transitionIntent、keyBeats、scriptContent 之一。严禁原样复述 currentShots，严禁只解释不改稿。保持镜头数量、index 顺序、角色资产、场景资产和主线因果连续。输出完整步骤2 JSON，顶层为包含 shots 数组的对象，shots 字段遵循已注入的分镜拆分系统提示词模板契约，且只返回裸 JSON。生成前自检：镜头总数不变、每条 priority 已执行、每条 issue/suggestion 都有对应字段变化。\n\n输入载荷：\n${JSON.stringify(revisionInput, null, 2)}`, 'text', signal); const nextShots = parseShots(raw, data.storyboard.outline); if (!nextShots.length) throw new Error('按审核意见重拆返回为空，无法更新分镜'); if (nextShots.length !== data.storyboard.shots.length) throw new Error('分镜拆分 agent 未保持镜头数量不变，请重新执行'); if (!storyboardRevisionChanged(data.storyboard.shots, nextShots)) throw new Error('分镜拆分 agent 未执行审核意见：返回结果未改变任何镜头字段'); data.storyboard.shots = nextShots; remember(pipeline, data, 'storyboard-revised', {text: JSON.stringify(nextShots).slice(0, 500), basedOn: review.at, promptItemId: 'episode_prompt_segment_split', reviewFeedback: feedback}); setPending(pipeline, 'storyboardReview', ''); writeWorkspace(pipeline, data); render(); toast('已按审核意见逐条修改并重新拆分分镜'); } catch (error) { setPending(pipeline, 'storyboardReview', ''); render(); throw error; } }
@@ -3630,11 +3630,11 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     if (['pending', 'running', 'completed', 'failed', 'cancelled', 'cancel_requested', 'interrupted', 'waiting_review', 'paused'].includes(value)) return value;
     return 'pending';
   }
-  function qin777StatusText(status) {
+  function formatStageStatusText(status) {
     const norm = stageStatusNormalized(status);
     return ({pending: '待开始', running: '执行中', cancel_requested: '停止中', completed: '已完成', failed: '失败', cancelled: '已停止', interrupted: '已中断', waiting_review: '待审阅', paused: '已暂停'}[norm] || '待开始');
   }
-  function qin777StatusClass(status) {
+  function resolveStageStatusClass(status) {
     const norm = stageStatusNormalized(status);
     const mapped = {completed: 'succeeded', pending: 'queued', cancelled: 'canceled'}[norm];
     return String(mapped || norm || 'queued').replace(/[^a-z_]/g, '');
@@ -3941,7 +3941,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     }
     return stageResultText(stage);
   }
-  function qin777ScriptHeaderMeta(pipeline, stage, data) {
+  function buildScriptHeaderMeta(pipeline, stage, data) {
     const isRunning = ['running', 'cancel_requested', 'recovering'].includes(stageStatusNormalized(stage.status));
     const s2Stage = backendScriptStage(pipeline);
     const s2Version = Number(s2Stage?.version) || 1;
@@ -3971,7 +3971,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
 
     return {isRunning, s2Stage, s2Version, syncState, isDone, statusLedColor, syncBannerHtml};
   }
-  function qin777AssetsMeta(pipeline, stage, data) {
+  function buildAssetsStageMeta(pipeline, stage, data) {
     const activeExtraction = state.assetExtraction && state.assetExtraction.pipelineId === pipeline.pipeline_id ? state.assetExtraction : null;
     const extracting = Boolean(activeExtraction) || ['running', 'cancel_requested', 'recovering'].includes(stageStatusNormalized(stage.status));
     const textModel = selectedProviderModel(pipeline, 'assets', 'text');
@@ -4006,7 +4006,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
         </div>` : ''}`;
     return {activeExtraction, extracting, textModel, hasTextModel, textModelDisplay, promptLink, s2MetaText, extractionBanner};
   }
-  function qin777AssetsTextModelStatus(hasTextModel) { return (
+  function renderAssetsTextModelStatus(hasTextModel) { return (
     hasTextModel
     ? `<span class="flex items-center gap-1 font-mono gw-type-body-sm text-emerald-400" data-text-model-status="configured">
     <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_5px_#34d399]"></span>已配置
@@ -4015,12 +4015,12 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shadow-[0_0_5px_#f59e0b]"></span>未配置模型
     </span>`
   ); }
-  function qin777AssetsTextModelBadge(hasTextModel) { return (
+  function renderAssetsTextModelBadge(hasTextModel) { return (
     hasTextModel
     ? `<span class="font-mono gw-type-body-sm px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 font-bold shrink-0">已配置</span>`
     : `<span class="font-mono gw-type-body-sm px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 font-bold shrink-0" data-gw-degradation="not_integrated" title="尚未配置可用文本模型">未配置模型</span>`
   ); }
-  function qin777StoryboardModelBadge(options, selected) { const hasModel = Boolean(options.length && selected.provider_id && selected.model); return (
+  function renderStoryboardModelBadge(options, selected) { const hasModel = Boolean(options.length && selected.provider_id && selected.model); return (
     hasModel
     ? `<span class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
     <span class="font-mono gw-type-body-sm text-emerald-300 font-bold" data-storyboard-model-status="configured">已配置</span>`
@@ -4029,7 +4029,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
   ); }
   const LEGACY_STAGE_LOCKED_MSG = '该旧流水线阶段状态已锁定，内容已保存在当前草稿或需迁移至 S1～S6 主舞台继续';
   const ASSET_CANCEL_PRESERVED_MSG = '已取消本次请求，已保存的版本不受影响';
-  async function qin777PersistGeneratedScript(pipeline, text, useBackboneS2, mode, signal) {
+  async function persistGeneratedScript(pipeline, text, useBackboneS2, mode, signal) {
     const summary = mode === 'revise' ? '剧本已按审核意见修改并保存' : '剧本模型生成已完成';
     const result = useBackboneS2
       ? await saveStageContent(pipeline, 'S2', {text}, {summary, signal})
@@ -4375,7 +4375,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
     }
     switchStep('assets');
   }
-  async function qin777SaveScriptVersion(pipeline) {
+  async function saveScriptVersionEntry(pipeline) {
     const data = updateInputData(pipeline);
     const text = String(q('[data-script-output]')?.value || data.scriptOutput || '').trim();
     if (!text) throw new Error('请先填写剧本正文');
@@ -4846,7 +4846,7 @@ state.projects = (projects.projects || DEMO_PROJECTS_FALLBACK)
       entry.timer = window.setTimeout(() => { void step(); }, JIMENG_IMAGE_POLL_INTERVAL_MS);
     });
   }
-  async function qin811AssetGenerate(pipeline, assetId, options = {}) {
+  async function runEpisodeAssetGenerate(pipeline, assetId, options = {}) {
     const data = localData(pipeline);
     const item = data.assets.find(value => value.id === assetId);
     if (!item) throw new Error('未找到对应资产卡片');
