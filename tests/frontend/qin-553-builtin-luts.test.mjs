@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const manager = readAssetManagerAggregate();
+const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const api = readFileSync(new URL('../../web/js/modules/asset-manager/api.js', import.meta.url), 'utf8');
 
 test('QIN-553 / QIN-621：内置 LUT 登记走服务端幂等接口，已取消隐藏态集合', () => {

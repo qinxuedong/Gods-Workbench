@@ -16,11 +16,10 @@
 // 无法整体 import，因此按既有 mvp1-t0 模式读取源码做结构断言。
 
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const source = readAssetManagerAggregate();
+const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/governance.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 test('AC1: 治理建议入口位于顶栏并打开可访问抽屉，左栏不再保留入口', () => {
     assert.doesNotMatch(source, /\{id:'governance', name:'治理建议'/);

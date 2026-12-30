@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -8,7 +7,7 @@ const repoRoot = process.cwd();
 const read = (relativePath) =>
   readFileSync(path.join(repoRoot, relativePath), "utf8");
 
-const assetManager = readAssetManagerAggregate();
+const assetManager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const assetManagerSettings = read("web/js/modules/asset-manager/settings.js");
 const assetManagerCss = read("web/css/pages/asset-manager.css");
 

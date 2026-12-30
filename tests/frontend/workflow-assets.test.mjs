@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAssetViewHost } from './qin-602-asset-view-harness.mjs';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {createContext, runInContext} from 'node:vm';
@@ -29,7 +28,7 @@ test('批量导出限制在取得完整包前拒绝空集合、过多文档和�
 });
 
 function deletionHarness(getDocument, deleteDocument) {
-    const source = readAssetManagerAggregate();
+    const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/media-canvas.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
     const start = source.indexOf('async function deleteWorkflowItem(');
     const body = source.slice(start, source.indexOf('\nasync function deleteSelectedWorkflows(', start));
     const frames = [];
@@ -92,7 +91,7 @@ function sourceBetween(source, startMarker, endMarker) {
 }
 
 function registryTypeHarness() {
-    const source = readAssetManagerAggregate();
+    const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/media-canvas.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
     const assetKindSource = sourceBetween(source, 'function assetKind(item){', '\nfunction assetClassificationEntriesForLibrary');
     // QIN-591：拆分后相邻函数可能落入不同文件，收口改用同文件内紧随的下一函数（保序聚合）。
     const viewerTypeSource = sourceBetween(source, 'function detailViewerType(source, item={}){', '\nfunction detailViewerSourceLabel');
@@ -149,7 +148,7 @@ test('工作流深链不会进入画布媒体列表或生成媒体元素', async
 });
 
 function marqueeHarness(zone) {
-    const source = readAssetManagerAggregate();
+    const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/media-canvas.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
     const beginSource = sourceBetween(source, 'function beginMarqueeSelection(event){', '\nfunction updateMarqueeSelection');
     let created = 0, prevented = 0;
     const area = {appendChild(){}};
@@ -195,7 +194,7 @@ test('详情面板与预览播放器中的指针按下不启动框选', () => {
 });
 
 function endMarqueeHarness(hasSelection) {
-    const source = readAssetManagerAggregate();
+    const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/media-canvas.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
     const clearSource = sourceBetween(source, 'function clearRegistrySelectionDom(){', '\nfunction renderRegistryToolbar');
     // QIN-591：createAssetLibrary 迁入 organize.js，收口改为主文件内紧随的下一函数。
     const endSource = sourceBetween(source, 'function endMarqueeSelection(){', '\nasync function saveAssetTreeEdit');

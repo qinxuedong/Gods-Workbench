@@ -1,12 +1,11 @@
 // [QIN-586] 资产库侧栏统一为资源库树并显示递归素材计数自动化测试
 import assert from 'node:assert/strict';
-import { readAssetManagerAggregate } from './asset-manager-aggregate.mjs';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const html = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
-const manager = readAssetManagerAggregate();
+const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const tokens = readFileSync(new URL('../../web/css/base/hardware-tokens.css', import.meta.url), 'utf8');
 const designSystem = readFileSync(new URL('../../web/css/base/hardware-design-system.css', import.meta.url), 'utf8');
 
