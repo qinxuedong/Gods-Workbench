@@ -330,6 +330,49 @@
         if(shouldBroadcast) broadcastTheme(next);
     }
 
+    const gw = (window.GW && typeof window.GW === 'object') ? window.GW : (window.GW = {});
+    gw.bridges = (gw.bridges && typeof gw.bridges === 'object') ? gw.bridges : {};
+    gw.internal = (gw.internal && typeof gw.internal === 'object') ? gw.internal : {};
+    if (typeof gw.registerBridge !== 'function') gw.registerBridge = (n, v, c = true) => { if (n) { gw.bridges[n] = v; if (c) window[n] = v; } return v; };
+    for (const k of ['__gwGlobalAgentShellBound', '__gwContextProviderQueue', '__gwPendingGlobalAgentToggle', '__gwComfyTaskEventsBound', '__gwComfyAuthBound', '__gwTopbarResizeBound']) {
+        if (Object.prototype.hasOwnProperty.call(window, k) && !Object.getOwnPropertyDescriptor(window, k)?.get) gw.internal[k] = window[k];
+        if (!Object.getOwnPropertyDescriptor(window, k)?.get) {
+            try { Object.defineProperty(window, k, { configurable: true, enumerable: false, get: () => gw.internal[k], set: v => { gw.internal[k] = v; } }); } catch (_) {}
+        }
+    }
+    let _apiClientPromise = null;
+    const _fallbackFetch = (url, init) => {
+        const next = init && typeof init === 'object' ? Object.assign({}, init) : {};
+        if (next.credentials === undefined) next.credentials = 'same-origin';
+        return globalThis.fetch.call(globalThis, url, next);
+    };
+    const _fallbackRequestJson = async (url, init) => {
+        const res = await _fallbackFetch(url, init);
+        const raw = await res.text().catch(() => '');
+        let data = null; try { data = raw ? JSON.parse(raw) : null; } catch (_) {}
+        const deg = window.GWDegradation?.classifyResponse?.(res, data);
+        if (deg?.kind === 'not_integrated' || deg?.kind === 'service_unavailable') {
+            const e = new Error(deg.message || `请求失败 (${res.status})`); e.status = res.status; e.code = deg.kind === 'not_integrated' ? 'NOT_INTEGRATED' : 'SERVICE_UNAVAILABLE'; e.unavailable = deg.kind === 'not_integrated'; e.retryable = deg.kind === 'service_unavailable'; throw e;
+        }
+        if (!res.ok) {
+            const d = data?.detail; const msg = (d && typeof d === 'object' ? (d.message || d.msg) : d) || data?.message || raw.trim() || `请求失败 (${res.status})`;
+            const e = new Error(msg); e.name = 'ApiClientError'; e.status = res.status; e.code = (d && typeof d === 'object' && typeof d.code === 'string') ? d.code : (typeof data?.code === 'string' ? data.code : ''); e.detail = d ?? null; e.data = data; e.response = res; e.isConflict = res.status === 409; e.isUnauthorized = res.status === 401; e.isForbidden = res.status === 403; throw e;
+        }
+        return data ?? {};
+    };
+    gw.ensureApiClient = () => {
+        if (gw.api && typeof gw.api.request === 'function') return Promise.resolve(gw.api);
+        if (_apiClientPromise) return _apiClientPromise;
+        try {
+            _apiClientPromise = Promise.resolve().then(() => import('/static/js/core/api-client.js')).then(m => {
+                const c = m?.default || m; if (c && typeof c.request === 'function') gw.api = c; return gw.api || { request: _fallbackFetch, requestJson: _fallbackRequestJson };
+            }).catch(() => { _apiClientPromise = null; return { request: _fallbackFetch, requestJson: _fallbackRequestJson }; });
+            return _apiClientPromise;
+        } catch (_) { _apiClientPromise = null; return Promise.resolve({ request: _fallbackFetch, requestJson: _fallbackRequestJson }); }
+    };
+    gw.apiFetch = (url, init) => (gw.api?.request ? gw.api.request(url, init) : gw.ensureApiClient().then(c => c.request(url, init)));
+    gw.apiRequestJson = (url, init) => (gw.api?.requestJson ? gw.api.requestJson(url, init) : gw.ensureApiClient().then(c => c.requestJson(url, init)));
+
     window.StudioTheme = {
         key: KEY,
         get: currentTheme,

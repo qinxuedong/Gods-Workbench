@@ -15,7 +15,7 @@
  */
 
 (function () {
-  'use strict';
+  'use strict'; const gwHttp = { fetch: (u, o) => (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch(u, o) : fetch(u, o)) };
   const ROUTES = {
     'index.html': 'index.html', 'projects.html': 'projects.html', 'workshop.html': 'production.html',
     'production.html': 'production.html', 'storyboard.html': 'storyboard.html?view=canvas',
@@ -70,7 +70,7 @@
 
   async function loadGlobalTrashDirectoryTitle() {
     try {
-      const response = await fetch('/api/storage-settings', {credentials: 'same-origin'});
+      const response = await gwHttp.fetch('/api/storage-settings', {credentials: 'same-origin'});
       if (!response.ok) return;
       const settings = await response.json();
       const root = String(settings.dirs?.trash || '').trim();
@@ -107,7 +107,7 @@
     if (!globalTrashLoadPromise) {
       globalTrashLoadPromise = (async () => {
         try {
-          const response = await fetch('/static/pages/projects.html', {credentials: 'same-origin'});
+          const response = await gwHttp.fetch('/static/pages/projects.html', {credentials: 'same-origin'});
           if (!response.ok) throw new Error(`回收站组件读取失败（HTTP ${response.status}）`);
           const html = await response.text();
           const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -151,7 +151,7 @@
   }
 
   async function storageJson(path, options = {}) {
-    const response = await fetch(path, {credentials: 'same-origin', ...options});
+    const response = await gwHttp.fetch(path, {credentials: 'same-origin', ...options});
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       const detail = payload.detail && typeof payload.detail === 'object' ? payload.detail : {};
@@ -565,8 +565,8 @@
   }
   function bindTopbarThemeToggle() {
     syncTopbarThemeButton();
-    if (window.__gwTopbarThemeBound) return;
-    window.__gwTopbarThemeBound = true;
+    const _gwInt = (window.GW = window.GW || {}).internal || (window.GW.internal = {}); if (_gwInt.topbarThemeBound) return;
+    _gwInt.topbarThemeBound = true;
     document.addEventListener('click', event => {
       const button = event.target?.closest?.('#topbarThemeToggleBtn, [data-gw-theme-toggle]');
       if (!button) return;
@@ -654,7 +654,7 @@
   async function readComfyState() {
     if (!authReady()) { const error = new Error('请先登录后读取 CF 状态'); error.status = 401; throw error; }
     const authRevision = window.GWAuthGate?.revision;
-    const response = await fetch('/api/god_workflow/comfy-control', {credentials:'same-origin'});
+    const response = await gwHttp.fetch('/api/god_workflow/comfy-control', {credentials:'same-origin'});
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) window.GWAuthGate?.invalidate(401, authRevision, '/api/god_workflow/comfy-control');
     if (!response.ok) { const error = new Error(data.detail?.message || `CF 状态读取失败（HTTP ${response.status}）`); error.status = response.status; throw error; }
@@ -708,7 +708,7 @@
         confirmation_token = current.confirmation_token;
       }
       const authRevision = window.GWAuthGate?.revision;
-      const response = await fetch('/api/god_workflow/comfy-control', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, confirmation_token})});
+      const response = await gwHttp.fetch('/api/god_workflow/comfy-control', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, confirmation_token})});
       const data = await response.json().catch(() => ({}));
       if (response.status === 401) window.GWAuthGate?.invalidate(401, authRevision, '/api/god_workflow/comfy-control');
       if (data.status) renderComfyState(data);
@@ -1591,8 +1591,8 @@
     }
   }
   function bindTopbarMessageBridge() {
-    if (typeof window === 'undefined' || window.__gwTopbarMessageBound || typeof window.addEventListener !== 'function') return;
-    window.__gwTopbarMessageBound = true;
+    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return; const _gwMsgInt = (window.GW = window.GW || {}).internal || (window.GW.internal = {}); if (_gwMsgInt.topbarMessageBound) return;
+    _gwMsgInt.topbarMessageBound = true;
     window.addEventListener('message', event => {
       if (!event || event.origin !== window.location.origin) return;
       const payload = event.data;
@@ -1863,7 +1863,7 @@
     const currentWorkspace = shellWorkspace();
     if (!currentWorkspace) { location.href = url.href; return; }
     try {
-      const response = await fetch(url.href, { credentials: 'same-origin', headers: { 'X-GW-Partial': '1' } });
+      const response = await gwHttp.fetch(url.href, { credentials: 'same-origin', headers: { 'X-GW-Partial': '1' } });
       if (!response.ok) throw new Error('route ' + response.status);
       const html = await response.text();
       if (generation !== routeNavigationGeneration) return;

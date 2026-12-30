@@ -317,7 +317,7 @@
       this.catalogError = null;
       this.catalogPromise = (async () => {
         try {
-          const res = await fetch('/api/canvases/node-catalog', { credentials: 'same-origin' });
+          const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/canvases/node-catalog', { credentials: 'same-origin' });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !Array.isArray(data.nodes)) {
             const msg = data?.detail?.message || `加载节点目录失败 (HTTP ${res.status})`;
@@ -347,7 +347,7 @@
         const url = new URL('/api/asset-registry/assets', window.location.origin);
         url.searchParams.set('project_id', projectId);
         url.searchParams.set('limit', '100');
-        const res = await fetch(url.toString(), { credentials: 'same-origin' });
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(url.toString(), { credentials: 'same-origin' });
         if (!res.ok) return this.projectAssets;
         const data = await res.json().catch(() => ({}));
         const list = Array.isArray(data.assets)
@@ -399,7 +399,7 @@
         }
         const endpoint = new URL(`/api/canvases/${encodeURIComponent(canvasId)}`, window.location.origin);
         endpoint.searchParams.set('project_id', projectId);
-        const res = await fetch(endpoint.toString(), {
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(endpoint.toString(), {
           credentials: 'same-origin',
           ...(controller ? { signal: controller.signal } : {}),
         });
@@ -2028,7 +2028,7 @@
       try {
         const endpoint = new URL(`/api/canvases/${encodeURIComponent(targetCanvasId)}`, window.location.origin);
         if (projectId) endpoint.searchParams.set('project_id', projectId);
-        const res = await fetch(endpoint.toString(), {
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(endpoint.toString(), {
           method: 'PATCH',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
@@ -2123,7 +2123,7 @@
           inputs: {},
         };
 
-        const res = await fetch(endpoint.toString(), {
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(endpoint.toString(), {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
@@ -2189,7 +2189,7 @@
         if (!current || current.token !== token || this.currentCanvasId !== canvasId) return;
         const seq = ++current.pollSeq;
         try {
-          const res = await fetch(pollHint || `/api/jobs/${encodeURIComponent(jobId)}`, {
+          const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(pollHint || `/api/jobs/${encodeURIComponent(jobId)}`, {
             credentials: 'same-origin',
           });
           const data = await res.json().catch(() => ({}));
@@ -2285,7 +2285,7 @@
       const jobId = runtime?.job_id;
       if (!jobId) return null;
       try {
-        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/resume`, {
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/jobs/${encodeURIComponent(jobId)}/resume`, {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },

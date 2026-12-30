@@ -28,7 +28,7 @@ window.WorkbenchCollab = (() => {
     if (!candidate) return;
     let projects = null;
     try {
-      const res = await fetch('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' });
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' });
       if (!res || !res.ok) return;
       const payload = await res.json();
       const list = Array.isArray(payload?.projects) ? payload.projects : [];
@@ -139,7 +139,7 @@ window.WorkbenchCollab = (() => {
     page.busy = true;
     render(key);
     try {
-      const response = await fetch(requestUrl(key, page), {credentials:'same-origin', cache:'no-store', signal:AbortSignal.timeout(15000)});
+      const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(requestUrl(key, page), {credentials:'same-origin', cache:'no-store', signal:AbortSignal.timeout(15000)});
       if (!response.ok) {
         // 统一判定：路由不存在（404/501，且不含标准错误包）→ 未接入；503 → 暂不可用；其余才是一般错误。
         const gwd = window.GWDegradation;
@@ -352,7 +352,7 @@ window.WorkbenchCollab = (() => {
     }
     const timeout = window.setTimeout(() => request.abort(), 15000);
     try {
-      return await fetch(url, {
+      return await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(url, {
         credentials: 'same-origin', cache: 'no-store', ...init, signal: request.signal,
       });
     } finally {

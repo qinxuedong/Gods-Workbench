@@ -489,7 +489,7 @@ async function apiFetch(url, options = {}) {
     const body = JSON.parse(options.body);
     requestOptions.body = JSON.stringify({ payload: { ...normalizeMatureWorkflow(body.workflow || body), nodes: (body.workflow?.nodes || body.nodes || []).map(toBackendNode) }, expected_version: body.expected_version ?? currentRevision(), source: body.source || 'canvas' });
   }
-  if (onRequestStart) onRequestStart(); const resp = await fetch(targetUrl, requestOptions);
+  if (onRequestStart) onRequestStart(); const resp = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(targetUrl, requestOptions);
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     const detail = data?.detail; const msg = detail?.message || detail || data?.message || `请求失败 (${resp.status})`; const error = new Error(msg); error.status = resp.status;
@@ -1792,7 +1792,7 @@ function settleWorkflowProjectContext() {
     return;
   }
   if (!candidate) return;
-  fetch('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' })
+  (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' })
     .then(res => (res && res.ok ? res.json() : null))
     .then(payload => {
       const list = Array.isArray(payload?.projects) ? payload.projects : [];
@@ -4675,7 +4675,7 @@ async function importComfyAssetWorkflow(pending, lifecycle) {
 
   let response;
   try {
-    response = await fetch(`/api/asset-registry/assets/${encodeURIComponent(pending.asset_id)}/media`, {
+    response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/asset-registry/assets/${encodeURIComponent(pending.asset_id)}/media`, {
       credentials: "same-origin",
       signal: lifecycle.signal,
     });
@@ -4848,7 +4848,7 @@ if (document.readyState === "loading") window.addEventListener("DOMContentLoaded
 let workflowProjectSwitchInFlight = false;
 
 function workflowProjectDirectory() {
-  return fetch("/api/asset-registry/projects?archived=false", { credentials: "same-origin" }).then(async (response) => {
+  return (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)("/api/asset-registry/projects?archived=false", { credentials: "same-origin" }).then(async (response) => {
     if (!response || !response.ok) throw new Error("PROJECT_DIRECTORY_UNAVAILABLE");
     const payload = await response.json();
     const list = Array.isArray(payload?.projects) ? payload.projects : [];

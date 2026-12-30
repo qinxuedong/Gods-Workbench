@@ -218,8 +218,11 @@
   }
 
   function drainQueue() {
-    const queue = Array.isArray(global.__gwContextProviderQueue) ? global.__gwContextProviderQueue : [];
+    const gwQueue = Array.isArray(global.GW?.internal?.__gwContextProviderQueue) ? global.GW.internal.__gwContextProviderQueue : [];
+    const legacyQueue = Array.isArray(global.__gwContextProviderQueue) && global.__gwContextProviderQueue !== gwQueue ? global.__gwContextProviderQueue : [];
+    const queue = gwQueue.concat(legacyQueue);
     if (!queue.length) return;
+    if (global.GW?.internal) global.GW.internal.__gwContextProviderQueue = [];
     global.__gwContextProviderQueue = [];
     queue.forEach(entry => {
       if (!Array.isArray(entry)) return;

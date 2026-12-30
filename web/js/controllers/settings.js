@@ -121,7 +121,7 @@
     if(!list) return;
     setPromptSourceState('正在读取');
     try {
-      const response=await fetch('/static/prompt-registry/manifest.json',{cache:'no-store'});
+      const response=await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/static/prompt-registry/manifest.json',{cache:'no-store'});
       if(!response.ok) throw new Error('本地快照清单读取失败');
       promptSourceManifest=await response.json();
       if(!Array.isArray(promptSourceManifest.sources)) throw new Error('本地快照清单格式无效');
@@ -202,7 +202,7 @@
     settings_invalid: '配置文件损坏或含非法值（fail-closed）',
   };
   async function agentCallLimitRequest(url, options = {}) {
-    const response = await fetch(url, {
+    const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(url, {
       credentials: 'same-origin',
       cache: 'no-store',
       ...options,

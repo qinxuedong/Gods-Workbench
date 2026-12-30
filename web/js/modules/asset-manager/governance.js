@@ -17,7 +17,7 @@
 // QIN-591：资产库延后域模块（governance）。首屏不加载；经 GW_DEFERRED 注册函数面，
 // 由主文件网关（gwCall/gwLoad）按需加载或在空闲时段预热。函数体除跨文件赋值点改写外保持原样。
 
-import {
+import apiClient from '../../core/api-client.js'; import {
     GOVERNANCE_INFORMATIONAL_KINDS,
     GOVERNANCE_SUGGESTION_GROUPS,
     GOVERNANCE_SUGGESTION_KIND_LABELS,
@@ -97,7 +97,7 @@ async function loadGovernanceSuggestions(force=false, options={}){
     updateGovernanceTrigger();
     if(governanceDrawerOpen) renderGovernanceDrawer();
     try {
-        const nextData = await apiJsonResponse(fetch('/api/asset-registry/governance/suggestions', {
+        const nextData = await apiJsonResponse(apiClient.fetch('/api/asset-registry/governance/suggestions', {
             headers:{'Accept':'application/json'},
             signal: controller?.signal,
         }));
@@ -529,7 +529,7 @@ async function confirmGovernanceSuggestion(suggestionId){
         return;
     }
     try {
-        await apiJsonResponse(fetch('/api/asset-registry/governance/suggestions/confirm', {
+        await apiJsonResponse(apiClient.fetch('/api/asset-registry/governance/suggestions/confirm', {
             method:'POST',
             headers:{'Content-Type':'application/json', 'Accept':'application/json'},
             body:JSON.stringify({suggestion_id:id, expected_version:revision}),

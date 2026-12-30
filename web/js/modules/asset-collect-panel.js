@@ -25,7 +25,7 @@
  * 本模块顶层不触碰 DOM，node 测试可直接 import 纯逻辑层。
  */
 
-import { formatFileSize } from './asset-manager/formatters.js';
+import apiClient from '../core/api-client.js'; import { formatFileSize } from './asset-manager/formatters.js';
 
 /** 失败文案：契约 error_code → 面板展示文案（AC3：DRM/blob 明确失败且不重试）。 */
 export const COLLECT_ERROR_COPY = {
@@ -161,7 +161,7 @@ export function createMockCollectAdapter(options = {}) {
  * HTTP adapter（#338 后端落地后由面板 options.adapter 切换，本期不接线）。
  * 路径字面量保持内联完整模板串，供 tests/contracts/projects/test_phase8_frontend_backend_api_gap.py 扫描。
  */
-export function createHttpCollectAdapter(fetchImpl = (...args) => fetch(...args)) {
+export function createHttpCollectAdapter(fetchImpl = (...args) => apiClient.fetch(...args)) {
     async function readJson(res) {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {

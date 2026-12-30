@@ -224,7 +224,7 @@ window.WorkbenchProjects = (function () {
       const fetchInit = abortController
         ? { credentials: 'same-origin', signal: abortController.signal }
         : { credentials: 'same-origin' };
-      const res = await fetch(targetUrl, fetchInit);
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(targetUrl, fetchInit);
       if (generation !== state.loadGeneration) return;
       if (!res.ok) {
         // 显式降级：接口未接入 / 服务不可用 / 请求失败一律如实标记并清空，
@@ -307,9 +307,9 @@ window.WorkbenchProjects = (function () {
     const generation = ++state.countsGeneration;
     try {
       const [resAct, resArc, resTra] = await Promise.all([
-        fetch('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' }),
-        fetch('/api/asset-registry/projects?archived=true', { credentials: 'same-origin' }),
-        fetch('/api/asset-registry/projects?deleted=true', { credentials: 'same-origin' })
+        (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' }),
+        (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects?archived=true', { credentials: 'same-origin' }),
+        (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects?deleted=true', { credentials: 'same-origin' })
       ]);
       if (generation !== state.countsGeneration) return;
       const okAll = [resAct, resArc, resTra].every(r => r && r.ok);
@@ -515,7 +515,7 @@ window.WorkbenchProjects = (function () {
   async function loadProjectsRootPreview() {
     const gen = ++state.projectsRootPreviewGen;
     try {
-      const res = await fetch('/api/settings/projects-root', { credentials: 'same-origin' });
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/settings/projects-root', { credentials: 'same-origin' });
       if (gen !== state.projectsRootPreviewGen) return null;
       if (!res.ok) return null;
       const snap = await res.json();
@@ -582,7 +582,7 @@ window.WorkbenchProjects = (function () {
 
   async function refreshAfterProjectCreate(createdProject) {
     try {
-      const res = await fetch('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' });
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects?archived=false', { credentials: 'same-origin' });
       if (!res.ok) {
         showToast('项目已创建成功，但列表刷新失败，可稍后手动刷新', 'warning');
         return;
@@ -605,7 +605,7 @@ window.WorkbenchProjects = (function () {
     if (state.createSubmitting) return;
     const input = document.getElementById('newProjectWorkspaceDirInput');
     try {
-      const res = await fetch('/api/settings/directories/pick-native', {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/settings/directories/pick-native', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -1503,7 +1503,7 @@ window.WorkbenchProjects = (function () {
     // 显式降级：只有后端确认成功才提示成功；失败一律如实报错，
     // 绝不本地改写状态后谎称「已成功归档」。
     try {
-      const res = await fetch(`/api/asset-registry/projects/${encodeURIComponent(projectId)}`, {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/asset-registry/projects/${encodeURIComponent(projectId)}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -1534,7 +1534,7 @@ window.WorkbenchProjects = (function () {
   async function unarchiveProject(projectId, version, options = {}) {
     // 显式降级：失败不本地改写状态，也不谎称成功。
     try {
-      const res = await fetch(`/api/asset-registry/governance/projects/${encodeURIComponent(projectId)}/restore`, {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/asset-registry/governance/projects/${encodeURIComponent(projectId)}/restore`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -1575,7 +1575,7 @@ window.WorkbenchProjects = (function () {
     try {
       // 若尚未归档，先安全归档并同步版本号与 archived_at
       if (!targetProject || !targetProject.archived_at) {
-        const archRes = await fetch(`/api/asset-registry/projects/${encodeURIComponent(projectId)}`, {
+        const archRes = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/asset-registry/projects/${encodeURIComponent(projectId)}`, {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
@@ -1607,7 +1607,7 @@ window.WorkbenchProjects = (function () {
       }
 
       // 移入统一回收站（显式传递两档 media_cleanup 策略）
-      const trashRes = await fetch(`/api/asset-registry/projects/${encodeURIComponent(projectId)}/trash`, {
+      const trashRes = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/asset-registry/projects/${encodeURIComponent(projectId)}/trash`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -1665,7 +1665,7 @@ window.WorkbenchProjects = (function () {
   async function restoreTrashedProject(projectId, version, options = {}) {
     // 显式降级：失败不本地改写状态，也不谎称成功。
     try {
-      const res = await fetch(`/api/asset-registry/projects/${encodeURIComponent(projectId)}/trash/restore`, {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/asset-registry/projects/${encodeURIComponent(projectId)}/trash/restore`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -1818,7 +1818,7 @@ window.WorkbenchProjects = (function () {
     const submissionGen = (state.createSubmissionGen = (state.createSubmissionGen || 0) + 1);
 
     try {
-      const res = await fetch('/api/asset-registry/projects', {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -1862,7 +1862,7 @@ window.WorkbenchProjects = (function () {
       let verifiedGates = null;
       if (Array.isArray(payload.gates)) {
         try {
-          const gatesRes = await fetch(`/api/asset-registry/projects/${encodeURIComponent(created.id)}/gates`, {
+          const gatesRes = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/asset-registry/projects/${encodeURIComponent(created.id)}/gates`, {
             method: 'GET', credentials: 'same-origin'
           });
           if (submissionGen !== state.createSubmissionGen) return;
@@ -1988,7 +1988,7 @@ window.WorkbenchProjects = (function () {
     };
 
     try {
-      const res = await fetch(`/api/asset-registry/projects/${encodeURIComponent(projectId)}`, {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/asset-registry/projects/${encodeURIComponent(projectId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -2035,7 +2035,7 @@ window.WorkbenchProjects = (function () {
 
   async function refreshGlobalTrash() {
     try {
-      const response = await fetch('/api/asset-registry/governance/overview', { credentials: 'same-origin' });
+      const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/governance/overview', { credentials: 'same-origin' });
       if (!response.ok) {
         // 显式降级：治理总览未接入 / 不可用时清空并如实标记，不保留旧数据假装成功。
         const failure = await classifyFetchFailure(response);
@@ -2053,7 +2053,7 @@ window.WorkbenchProjects = (function () {
         return;
       }
       const data = await response.json();
-      const recycleResponse = await fetch('/api/asset-registry/recycle-bin', { credentials: 'same-origin' });
+      const recycleResponse = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/recycle-bin', { credentials: 'same-origin' });
       if (!recycleResponse.ok) throw new Error('素材回收站读取失败');
       const recycleData = await recycleResponse.json();
       globalTrashState.registryRevision = recycleData.revision;
@@ -2243,7 +2243,7 @@ window.WorkbenchProjects = (function () {
       const url = asset?.registry_recycle
         ? `/api/asset-registry/recycle-bin/${encodeURIComponent(id)}/restore`
         : `/api/asset-registry/governance/asset-trash/${encodeURIComponent(id)}/restore`;
-      const res = await fetch(url, {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(url, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -2266,7 +2266,7 @@ window.WorkbenchProjects = (function () {
 
   async function restoreProjectContentFromTrash(entryId) {
     try {
-      const response = await fetch(`/api/asset-registry/project-recycle/${encodeURIComponent(entryId)}/restore`, { method: 'POST', credentials: 'same-origin' });
+      const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/asset-registry/project-recycle/${encodeURIComponent(entryId)}/restore`, { method: 'POST', credentials: 'same-origin' });
       if (!response.ok) throw new Error('项目内容恢复失败');
       showToast('项目内容已恢复', 'success');
       await refreshGlobalTrash();
@@ -2279,7 +2279,7 @@ window.WorkbenchProjects = (function () {
   async function restoreCanvasFromTrash(id) {
     // 显式降级：失败不本地伪造成功。
     try {
-      const res = await fetch(`/api/canvases/${encodeURIComponent(id)}/restore`, {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/canvases/${encodeURIComponent(id)}/restore`, {
         method: 'POST',
         credentials: 'same-origin'
       });
@@ -2458,7 +2458,7 @@ window.WorkbenchProjects = (function () {
     _setModalStatus('archivePackageStatus', includeExternal ? '正在收集外部引用并打包归档...' : '正在打包项目工作区...', 'info');
 
     try {
-      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/archive`, {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/projects/${encodeURIComponent(projectId)}/archive`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ include_external_references: includeExternal }),
@@ -2541,7 +2541,7 @@ window.WorkbenchProjects = (function () {
 
     let importedProject = null;
     try {
-      const res = await fetch('/api/projects/import-workspace', {
+      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/projects/import-workspace', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source_dir: sourceDir, on_conflict: onConflict }),

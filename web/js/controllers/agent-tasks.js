@@ -334,7 +334,7 @@
   }
 
   async function request(path, options = {}, responseType = 'auto') {
-    const response = await fetch(path, {
+    const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(path, {
       credentials: 'same-origin',
       cache: 'no-store',
       ...options,

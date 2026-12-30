@@ -17,7 +17,7 @@
 // QIN-591：资产库延后域模块（preview）。首屏不加载；经 GW_DEFERRED 注册函数面，
 // 由主文件网关（gwCall/gwLoad）按需加载或在空闲时段预热。函数体除跨文件赋值点改写外保持原样。
 
-import {
+import apiClient from '../../core/api-client.js'; import {
     ASSET_BROWSER_PREVIEW_EXTENSIONS,
     ASSET_DETAIL_FONT_PANEL_KEY,
     ASSET_DETAIL_INSPECTOR_COLLAPSED_KEY,
@@ -2675,7 +2675,7 @@ function showDetailPreview(source, id, options={}){
     loadDetailViewerFileInfo();
     if(['registry','canvas-asset'].includes(source) || detailMediaCanvasPersistId(item,source)) hydrateDetailRegistryAsset(item.id);
     document.body.classList.add('asset-lightbox-open');
-    if((detailViewerType(source, item) === 'video' || options.startTime != null) && typeof window !== 'undefined' && !window.MediaPreviewPlayer){
+    if((detailViewerType(source, item) === 'video' || options.startTime != null) && typeof window !== 'undefined' && !(window.GW?.bridges?.MediaPreviewPlayer || window.MediaPreviewPlayer)){
         ensureMediaPreviewPlayer();
     }
     if(options.startTime != null && Number.isFinite(Number(options.startTime))){
@@ -4242,7 +4242,7 @@ async function hydrateVideoDescriptions(overlay, item){
     if(button?.dataset.videoDescriptionConfigured === 'pending'){
         button.disabled = true;
         try{
-            const response = await fetch('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}});
+            const response = await apiClient.fetch('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}});
             const settings = await apiJsonResponse(response);
             if(button.isConnected){
                 button.dataset.videoDescriptionConfigured = settings?.configured === true ? 'true' : 'false';
@@ -4293,7 +4293,7 @@ async function startVideoDescriptionJob(button){
     if(button.dataset.videoDescriptionConfigured === 'pending'){
         button.disabled = true;
         try{
-            const response = await fetch('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}});
+            const response = await apiClient.fetch('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}});
             const settings = await apiJsonResponse(response);
             button.dataset.videoDescriptionConfigured = settings?.configured === true ? 'true' : 'false';
         }catch(_error){ button.dataset.videoDescriptionConfigured = 'unknown'; }
@@ -4316,7 +4316,7 @@ async function startVideoDescriptionJob(button){
     setStatus('正在提交单视频镜头描述任务');
     try{
         const key = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-        const response = await fetch('/api/asset-registry/video-descriptions/jobs', {
+        const response = await apiClient.fetch('/api/asset-registry/video-descriptions/jobs', {
             method:'POST', credentials:'same-origin',
             headers:{'Content-Type':'application/json', Accept:'application/json', 'Idempotency-Key':`video-description:${assetId}:${key}`},
             body:JSON.stringify({asset_id:assetId}),
@@ -6581,7 +6581,7 @@ async function refreshDetailAsrControls(){
     const buttons = [...document.querySelectorAll('[data-detail-video-action="transcribe"]')];
     if(!buttons.length) return;
     try {
-        detailAsrStatusPromise ||= fetch('/api/asset-registry/asr/status',{credentials:'same-origin',headers:{Accept:'application/json'}})
+        detailAsrStatusPromise ||= apiClient.fetch('/api/asset-registry/asr/status',{credentials:'same-origin',headers:{Accept:'application/json'}})
             .then(async response => { const body = await response.json().catch(()=>({})); if(!response.ok) throw new Error(body?.detail?.message || '无法读取 ASR 状态'); return body; })
             .catch(error => { detailAsrStatusPromise = null; throw error; });
         const state = await detailAsrStatusPromise;
@@ -6598,7 +6598,7 @@ async function submitDetailAsrJob(videoId=''){
     const item = detailViewerVideoItem(videoId);
     const assetId = await ensureDetailVideoAssetId(item);
     setStatus('正在提交视频台词转写任务…');
-    const response = await fetch('/api/asset-registry/asr/jobs',{
+    const response = await apiClient.fetch('/api/asset-registry/asr/jobs',{
         method:'POST',credentials:'same-origin',
         headers:{'Content-Type':'application/json','Idempotency-Key':`asr:${assetId}:${globalThis.crypto?.randomUUID?.() || Date.now()}`},
         body:JSON.stringify({asset_id:assetId}),

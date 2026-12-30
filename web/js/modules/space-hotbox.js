@@ -807,7 +807,7 @@
     if (typeof global.fetch !== 'function') return getSettings();
     settingsFetchPromise = (async () => {
       try {
-        const res = await global.fetch(SETTINGS_ENDPOINT, {
+        const res = await (global.GW?.apiFetch || global.fetch)(SETTINGS_ENDPOINT, {
           method: 'GET',
           credentials: 'same-origin',
           headers: { Accept: 'application/json' },
@@ -913,8 +913,8 @@
   });
 
   global.GWSpaceHotbox = api;
-  if (Array.isArray(global.__gwSpaceHotboxQueue)) {
-    const queued = global.__gwSpaceHotboxQueue.splice(0);
+  const hotboxQueue = global.GW?.internal?.spaceHotboxQueue || global.__gwSpaceHotboxQueue; if (Array.isArray(hotboxQueue)) {
+    const queued = hotboxQueue.splice(0);
     for (const [sceneKey, provider] of queued) {
       registerScene(sceneKey, provider);
     }

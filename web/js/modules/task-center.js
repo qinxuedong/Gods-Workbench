@@ -172,7 +172,7 @@
     text: 'var(--asset-type-text, #e3a51a)',
     other: 'var(--asset-type-other, #7654b8)',
   });
-  const canEdit = () => ['editor', 'admin', 'governor'].includes(String(window.__taskCenterPrincipal?.role || ''));
+  const canEdit = () => ['editor', 'admin', 'governor'].includes(String(state.principal?.role || state.role || ''));
   const LONG_TASK_KEYS = { import: 'taskCenter.longTaskImport', thumbnail: 'taskCenter.longTaskThumbnail', transcode: 'taskCenter.longTaskTranscode', dedup: 'taskCenter.longTaskDedup' };
   const LONG_TASK_JOB_TYPES = Object.freeze(['asset.index', 'asset.dedup.confirm', 'asset.ingest.legacy', 'asset.import', 'asset.thumbnail', 'asset.proxy', 'asset.transcode', 'video.transcode']);
   const LONG_TASK_PATTERNS = [['dedup', /dedup|full.?sha/i], ['thumbnail', /thumbnail|storyboard/i], ['transcode', /transcode|convert|proxy|ffmpeg/i], ['import', /import|ingest|index|scan|register/i]];
@@ -1421,7 +1421,7 @@
     renderLongTaskProgress(); renderTasks();
     syncUrl(); const dialog = q('#taskDetail'); if (!dialog.open) { dialog.showModal(); q('[data-close-task-detail]', dialog)?.focus(); }
     state.detailLoading = true; renderDetail();
-    if (state.summaryOnly || ['reviewer'].includes(String(state.role || window.__taskCenterPrincipal?.role || ''))) {
+    if (state.summaryOnly || ['reviewer'].includes(String(state.role || state.principal?.role || ''))) {
       state.detailLoading = false;
       renderDetail();
       return;
@@ -1535,7 +1535,7 @@
   }
   function openRelated(kind, id) { const value = cleanId(id); if (kind === 'asset') return openAsset(value); if (kind === 'project') return navigate('project-board', {project_id: value}); if (kind === 'canvas') return navigate('canvas', {canvas_id: value, project_id: state.projectId, entity_id: state.entityId}); if (kind === 'entity') { const projectId = cleanId(state.detail?.production_context?.project_id || state.projectId); if (projectId) return navigate('project-board', {project_id: projectId, entity_id: value}); } }
 
-  async function loadPrincipal() { try { const data = await api('/api/asset-auth/status'); window.__taskCenterPrincipal = data.principal || null; state.role = cleanId(data.principal?.role); } catch (_) { window.__taskCenterPrincipal = null; state.role = ''; } }
+  async function loadPrincipal() { try { const data = await api('/api/asset-auth/status'); state.principal = data.principal || null; state.role = cleanId(data.principal?.role); } catch (_) { state.principal = null; state.role = ''; } }
 
   function populateTaskSourceOptions(extraSources = []) {
     const select = q('#observationSource'); if (!select) return;

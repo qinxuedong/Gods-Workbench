@@ -153,7 +153,7 @@
     }
     const authRevision = window.GWAuthGate?.revision;
     try {
-      const response = await fetch(ENDPOINT + '?range=all&limit=20', {
+      const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(ENDPOINT + '?range=all&limit=20', {
         credentials: 'same-origin',
         cache: 'no-store',
         signal: AbortSignal.timeout(15000)

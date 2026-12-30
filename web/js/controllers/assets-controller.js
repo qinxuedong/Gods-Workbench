@@ -71,7 +71,7 @@ window.GWUnassignedInbox = (() => {
   let busy = false;
 
   async function request(url, options = {}) {
-    const res = await fetch(url, {credentials: 'same-origin', ...options});
+    const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(url, {credentials: 'same-origin', ...options});
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const detail = data?.detail || {};
@@ -642,7 +642,7 @@ window.WorkbenchAssets = (() => {
           closeShellOrganizeMenu();
           showShellOrganizeToast('正在提交台词转写任务');
           try {
-            const response = await fetch('/api/asset-registry/asr/jobs', {
+            const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/asr/jobs', {
               method:'POST', credentials:'same-origin',
               headers:{'Content-Type':'application/json', 'Idempotency-Key':`asr:${target.rootId}:${Date.now()}`},
               body:JSON.stringify({root_id:String(target.rootId || '')}),
@@ -654,7 +654,7 @@ window.WorkbenchAssets = (() => {
             const deadline = Date.now() + 120000;
             while (Date.now() < deadline) {
               await new Promise(resolve => setTimeout(resolve, 500));
-              const poll = await fetch(`/api/asset-registry/workspace-jobs/${encodeURIComponent(jobId)}`, {credentials:'same-origin', headers:{Accept:'application/json'}});
+              const poll = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(`/api/asset-registry/workspace-jobs/${encodeURIComponent(jobId)}`, {credentials:'same-origin', headers:{Accept:'application/json'}});
               const state = await poll.json().catch(() => ({}));
               if (!poll.ok) throw new Error(state?.detail?.message || '读取转写任务状态失败');
               const job = state?.job || state;
@@ -750,7 +750,7 @@ window.WorkbenchAssets = (() => {
           showShellOrganizeToast('正在提交镜头描述与打标任务');
           try {
             const requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-            const response = await fetch('/api/asset-registry/video-descriptions/jobs', {
+            const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/video-descriptions/jobs', {
               method:'POST', credentials:'same-origin',
               headers:{'Content-Type':'application/json', Accept:'application/json', 'Idempotency-Key':`video-descriptions:${target.rootId}:${requestId}`},
               body:JSON.stringify({root_id:target.rootId}),
@@ -800,7 +800,7 @@ window.WorkbenchAssets = (() => {
       menu.appendChild(btn);
     });
     if (asrButton && typeof fetch === 'function') {
-      fetch('/api/asset-registry/asr/status', {credentials:'same-origin', headers:{Accept:'application/json'}})
+      (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/asr/status', {credentials:'same-origin', headers:{Accept:'application/json'}})
         .then(async response => {
           const body = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(body?.detail?.message || '读取 ASR 状态失败');
@@ -829,7 +829,7 @@ window.WorkbenchAssets = (() => {
       });
     }
     if ((videoDescriptionButton || contentLabelButton) && canRunShotVectorJob && typeof fetch === 'function') {
-      fetch('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}})
+      (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/video-descriptions/settings', {credentials:'same-origin', headers:{Accept:'application/json'}})
         .then(response => response.json().then(body => ({response, body})))
         .then(({response, body}) => {
           const configured = response.ok && body?.configured === true;
@@ -1736,13 +1736,13 @@ window.WorkbenchAssets = (() => {
       else browseSession?.saveForRoute?.();
     } catch (_) {}
   }
-  if (!window.__gwAssetBrowseRouteSaveBound
+  const _gwInt = (window.GW = window.GW || {}).internal || (window.GW.internal = {}); if (!_gwInt.assetBrowseRouteSaveBound
       && typeof document.addEventListener === 'function'
       && typeof window.addEventListener === 'function') {
     document.addEventListener('click', saveBrowseStateBeforeRoute, true);
     window.addEventListener('popstate', saveBrowseStateBeforeRoute, true);
     window.addEventListener('pagehide', saveBrowseStateBeforeRoute);
-    window.__gwAssetBrowseRouteSaveBound = true;
+    _gwInt.assetBrowseRouteSaveBound = true;
   }
 
   // 【QIN-579】外壳全局整理交互：点击外部关闭右键菜单、Esc 退出浮层、Ctrl+Z 撤销

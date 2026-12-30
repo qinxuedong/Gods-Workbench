@@ -89,7 +89,7 @@
       const body = dialog.querySelector('[data-project-calendar-body]');
       if (body) body.innerHTML = '<div class="gw-calendar-loading">正在读取真实项目排期…</div>';
       try {
-        const response = await fetch('/api/asset-registry/projects?archived=false', {credentials: 'same-origin', cache: 'no-store'});
+        const response = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects?archived=false', {credentials: 'same-origin', cache: 'no-store'});
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const payload = await response.json();
         const projects = Array.isArray(payload) ? payload : (Array.isArray(payload?.projects) ? payload.projects : []);
@@ -249,7 +249,7 @@
       }
       const authRevision = authGate.revision;
       try {
-        const res = await fetch('/api/observability/health', {
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/observability/health', {
           credentials: 'same-origin',
           cache: 'no-store',
           signal: AbortSignal.timeout(15000)
@@ -655,7 +655,7 @@
       if (!node) return;
       if (!silent) node.textContent = '探测中…';
       try {
-        const res = await fetch('/api/observability/health', {
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/observability/health', {
           credentials: 'same-origin',
           cache: 'no-store',
           signal: AbortSignal.timeout(15000)
@@ -770,7 +770,7 @@
           const fromUrl = new URLSearchParams(window.location.search).get('project_id');
           stageProjectId = fromUrl || localStorage.getItem('workspace_project_id') || 'proj-01';
         } catch (_) { stageProjectId = 'proj-01'; }
-        const res = await fetch('/api/episode-pipelines?project_id=' + encodeURIComponent(stageProjectId), {
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/episode-pipelines?project_id=' + encodeURIComponent(stageProjectId), {
           credentials: 'same-origin',
           cache: 'no-store'
         });
@@ -896,7 +896,7 @@
       const authStartedAt = (window.performance && performance.now) ? performance.now() : Date.now();
       authGate.inFlight = (async () => {
       try {
-        const res = await fetch('/api/asset-auth/status', {
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-auth/status', {
           credentials: 'same-origin',
           cache: 'no-store',
           signal: AbortSignal.timeout(15000)
@@ -1430,7 +1430,7 @@
     requestLocalAccount: function(method, path, payload) {
       const api = window.GodsWorkbenchAssetAuthApi;
       if (api && typeof api[method] === 'function') return api[method](payload);
-      return fetch(path, {
+      return (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)(path, {
         method: 'POST', credentials: 'same-origin',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
       });
@@ -1808,7 +1808,7 @@
       if (submitBtn) { submitBtn.disabled = true; submitBtn.setAttribute('aria-busy', 'true'); submitBtn.textContent = '正在跳转到身份提供商...'; }
 
       try {
-        const res = await fetch('/api/asset-auth/login', {
+        const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-auth/login', {
           method: 'POST',
           credentials: 'same-origin'
         });
@@ -1875,7 +1875,7 @@
 
     handleLogout: async function() {
       try {
-        await fetch('/api/asset-auth/logout', {
+        await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-auth/logout', {
           method: 'POST',
           credentials: 'same-origin'
         });
@@ -2001,8 +2001,8 @@
 
       try {
         const [teamsRes, usersRes] = await Promise.all([
-          fetch('/api/asset-auth/teams', { credentials: 'same-origin', cache: 'no-store' }),
-          fetch('/api/asset-auth/users', { credentials: 'same-origin', cache: 'no-store' })
+          (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-auth/teams', { credentials: 'same-origin', cache: 'no-store' }),
+          (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-auth/users', { credentials: 'same-origin', cache: 'no-store' })
         ]);
 
         const teamsData = teamsRes.ok ? await teamsRes.json().catch(() => ({})) : await teamsRes.json().catch(() => ({}));

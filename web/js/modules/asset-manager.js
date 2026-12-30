@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import assetManagerApi from './asset-manager/api.js';
+import apiClient from '../core/api-client.js'; import assetManagerApi from './asset-manager/api.js';
 import assetManagerHttp from './asset-manager/http.js';
 import assetAuthApi from './asset-auth/api.js';
 import {createAssetClassificationHelpers} from './asset-manager/classification.js';
@@ -43,17 +43,17 @@ import { GW_DEFERRED } from './asset-manager/state.js';
 import './asset-manager/transfer.js';
 
 
-let mediaPreviewPlayerLoading = null;
+let mediaPreviewPlayerLoading = null, cachedMediaPreviewPlayer = null;
+export function getCachedMediaPreviewPlayer() { return cachedMediaPreviewPlayer || (typeof window !== 'undefined' ? (window.GW?.bridges?.MediaPreviewPlayer || window.MediaPreviewPlayer || null) : null); }
 export async function ensureMediaPreviewPlayer() {
-    if (typeof window !== 'undefined' && window.MediaPreviewPlayer) return window.MediaPreviewPlayer;
+    const existing = getCachedMediaPreviewPlayer(); if (existing) { cachedMediaPreviewPlayer = existing; return existing; }
     if (mediaPreviewPlayerLoading) return mediaPreviewPlayerLoading;
     mediaPreviewPlayerLoading = (async () => {
         try {
             const mod = await import('./media-preview-player.js');
-            if (mod && mod.MediaPreviewPlayer && typeof window !== 'undefined') {
-                window.MediaPreviewPlayer = mod.MediaPreviewPlayer;
-            }
-            return mod?.MediaPreviewPlayer || window?.MediaPreviewPlayer || null;
+            const player = mod?.MediaPreviewPlayer || (typeof window !== 'undefined' ? window.MediaPreviewPlayer : null) || null;
+            if (player) { cachedMediaPreviewPlayer = player; if (typeof window !== 'undefined') { window.MediaPreviewPlayer = player; if (window.GW?.bridges) window.GW.bridges.MediaPreviewPlayer = player; } }
+            return player;
         } catch (err) {
             console.warn('[AssetManager] 动态加载 media-preview-player.js 失败:', err);
             return null;
@@ -6457,7 +6457,7 @@ function renderRegistryCard(item, index=0){
     const referenceCanvasId = boardReferenceCanvasSelection[activeTab] || '';
     const mediaAspectStyle = registryMediaAspectStyle(item);
     const transcriptMatch = item.transcript_search_match; const matchedSegment = transcriptMatch || (item.kind === 'video' ? findMatchedVideoSegment(item, registryQuery) : null);
-    if (item.kind === 'video' && typeof window !== 'undefined' && !window.MediaPreviewPlayer) {
+    if (item.kind === 'video' && !getCachedMediaPreviewPlayer()) {
         ensureMediaPreviewPlayer();
     }
     const fps = Number(item.frame_rate || item.metadata?.frame_rate || 0);
@@ -12574,9 +12574,9 @@ function closeDetailPreview(force=false){
         }
     });
     const viewer = document.querySelector('.asset-detail-viewer');
-    if (viewer && window.MediaPreviewPlayer?.destroy) {
+    const activeMediaPlayer = getCachedMediaPreviewPlayer(); if (viewer && activeMediaPlayer?.destroy) {
         try {
-            window.MediaPreviewPlayer.destroy(viewer);
+            activeMediaPlayer.destroy(viewer);
         } catch (err) {
             console.warn('[AssetManager] 销毁播放器组件失败:', err);
         }
@@ -14804,13 +14804,13 @@ root.addEventListener('click', async event => {
     if(event.target.closest?.('[data-asset-collect-open]')){
         const trigger = event.target.closest('[data-asset-collect-open]');
         try {
-            const pair = await fetch('/api/asset-collect/pair', {method:'POST'});
+            const pair = await apiClient.fetch('/api/asset-collect/pair', {method:'POST'});
             if(!pair.ok) throw new Error('无法连接本机收集服务');
             let {pair_token} = await pair.json();
             let pairExpires = Date.now() + 50 * 60 * 1000;
             const adapter = createHttpCollectAdapter(async (...args) => {
                 if(Date.now() >= pairExpires){
-                    const renewed = await fetch('/api/asset-collect/pair', {method:'POST'});
+                    const renewed = await apiClient.fetch('/api/asset-collect/pair', {method:'POST'});
                     if(!renewed.ok) throw new Error('配对已失效，请重新登录');
                     pair_token = (await renewed.json()).pair_token;
                     pairExpires = Date.now() + 50 * 60 * 1000;
@@ -14824,7 +14824,7 @@ root.addEventListener('click', async event => {
                 }
                 request.headers = {...request.headers, 'X-Collect-Token':pair_token};
                 args = [url, request];
-                const response = await fetch(...args);
+                const response = await apiClient.fetch(...args);
                 if(response.ok){
                     if(String(url).includes('/asset-collect/jobs/')){
                         const body = await response.json();
@@ -16845,7 +16845,7 @@ function registrySessionResponseIsDefinitivelyInvalid(response){
 }
 async function readRegistrySessionPrincipalProbe(){
     try {
-        const response = await fetch('/api/asset-auth/status', {credentials:'same-origin', cache:'no-store'});
+        const response = await apiClient.fetch('/api/asset-auth/status', {credentials:'same-origin', cache:'no-store'});
         if(registrySessionResponseIsDefinitivelyInvalid(response)) return {state:'invalid', principal:''};
         if(!response.ok) return {state:'unavailable', principal:''};
         const data = await response.json();
@@ -16869,7 +16869,7 @@ async function waitRegistryHostBootstrap(){
 }
 async function readRegistryStorageRevision(){
     try {
-        const response = await fetch('/api/storage-settings', {credentials:'same-origin', cache:'no-store'});
+        const response = await apiClient.fetch('/api/storage-settings', {credentials:'same-origin', cache:'no-store'});
         if(!response.ok) return '';
         const data = await response.json();
         return data.revision == null ? '' : String(data.revision);
@@ -16889,7 +16889,7 @@ function acceptRegistryStorageRevision(revision, {invalidateCache=true}={}){
 async function registrySessionSnapshot(){
     const urls = ['/api/asset-registry/status', '/api/storage-settings'];
     let responses;
-    try { responses = await Promise.all(urls.map(url => fetch(url, {credentials:'same-origin', cache:'no-store'}))); }
+    try { responses = await Promise.all(urls.map(url => apiClient.fetch(url, {credentials:'same-origin', cache:'no-store'}))); }
     catch(_) { return {state:'unavailable'}; }
     if(responses.some(registrySessionResponseIsDefinitivelyInvalid)) return {state:'invalid'};
     if(responses.some(response => !response.ok)) return {state:'unavailable'};
@@ -16926,7 +16926,7 @@ async function validateRegistrySession(generation){
         while(true){
             const query = registryQueryString({offset});
             let response;
-            try { response = await fetch(`/api/asset-registry/assets?${query}`, {credentials:'same-origin', cache:'no-store'}); }
+            try { response = await apiClient.fetch(`/api/asset-registry/assets?${query}`, {credentials:'same-origin', cache:'no-store'}); }
             catch(_) { return null; }
             if(registrySessionResponseIsDefinitivelyInvalid(response)) return false;
             if(!response.ok) return null;
@@ -17156,7 +17156,7 @@ async function validateCachedRegistryAssets(queryKey, requestId, statusRequest){
     if(!data?.items?.length) return data;
     const [statusData, principal, storageResponse] = await Promise.all([
         statusRequest, readRegistrySessionPrincipal(),
-        fetch('/api/storage-settings', {credentials:'same-origin', cache:'no-store'}).catch(() => null),
+        apiClient.fetch('/api/storage-settings', {credentials:'same-origin', cache:'no-store'}).catch(() => null),
     ]);
     if(requestId !== registryRequestSeq) return undefined;
     const storage = storageResponse?.ok ? await storageResponse.json().catch(() => null) : null;
@@ -17844,7 +17844,7 @@ function readWorkbenchAssetContext() {
 
         const entry = ['asset', provider];
         if (window.GWSpaceHotbox?.registerScene) window.GWSpaceHotbox.registerScene(...entry);
-        else (window.__gwSpaceHotboxQueue = window.__gwSpaceHotboxQueue || []).push(entry);
+        else { const q = (window.GW = window.GW || {}).internal || (window.GW.internal = {}); (q.spaceHotboxQueue = q.spaceHotboxQueue || []).push(entry); }
 
         // 资产库 iframe 独立运行时若未加载 shortcuts.js，由本桥接保证 Space 键同样进入热盒仲裁
         document.addEventListener('keydown', (event) => {
