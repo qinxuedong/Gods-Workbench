@@ -137,18 +137,18 @@ def test_credentials_are_isolated_blank_preserves_and_clear_falls_back(
     configure(
         client,
         rh_api_key="private-synthetic-key",
-        rh_access_token="private-synthetic-token",
+        rh_access_token="private-synthetic-token",  # noqa: S106  # 测试用例传入占位凭据参数，非真实密钥
     )
     other = client.get("/api/god_workflow/settings", headers=headers("other")).json()
     assert not other["has_rh_api_key"] and not other["has_rh_access_token"]
     mine = configure(
-        client, rh_api_key="", rh_access_token=" ", comfy_url="http://127.0.0.1:8199"
+        client, rh_api_key="", rh_access_token=" ", comfy_url="http://127.0.0.1:8199"  # noqa: S106  # 测试用例传入占位凭据参数，非真实密钥
     )
     assert mine["rh_api_key_source"] == mine["rh_access_token_source"] == "local"
     monkeypatch.setenv("GW_RUNNINGHUB_API_KEY", "synthetic-env-key")
     mine = configure(client, clear_rh_api_key=True)
     assert mine["rh_api_key_source"] == "environment" and mine["has_rh_api_key"]
-    assert mine["rh_access_token_source"] == "local"
+    assert mine["rh_access_token_source"] == "local"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     monkeypatch.delenv("GW_RUNNINGHUB_API_KEY")
     mine = configure(client, clear_rh_access_token=True)
     assert not mine["has_rh_api_key"] and not mine["has_rh_access_token"]
@@ -182,7 +182,7 @@ def test_swapped_or_corrupt_ciphertext_fails_closed_and_can_be_cleared(
     configure(
         client,
         rh_api_key="private-synthetic-key",
-        rh_access_token="private-synthetic-token",
+        rh_access_token="private-synthetic-token",  # noqa: S106  # 测试用例传入占位凭据参数，非真实密钥
     )
     owner_path = next((tmp_path / "data/workflow").glob("*/settings.json"))
     owner = json.loads(owner_path.read_text(encoding="utf-8"))

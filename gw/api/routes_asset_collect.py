@@ -13,12 +13,12 @@
 # limitations under the License.
 """本机素材收集接口。"""
 
-from concurrent.futures import ThreadPoolExecutor
 import asyncio
-from ipaddress import ip_address
 import secrets
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 from uuid import uuid4
 

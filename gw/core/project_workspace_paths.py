@@ -39,7 +39,6 @@ from gw.core.path_security import (
 )
 from gw.core.storage_paths import allowed_roots
 
-
 #: 项目独立物理工作区 5 个标准阶段子目录（双层项目工作区架构）。
 PROJECT_WORKSPACE_BUCKETS: tuple[str, ...] = (
     "01_script",

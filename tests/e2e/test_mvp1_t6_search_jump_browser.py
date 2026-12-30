@@ -32,7 +32,7 @@ def _make_video(path) -> None:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:  # pragma: no cover - 环境缺少 ffmpeg 时如实跳过
         pytest.skip("未安装 ffmpeg，无法生成真实可播放的视频文件")
-    subprocess.run(
+    subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [
             ffmpeg, "-y", "-loglevel", "error",
             "-f", "lavfi", "-i", "color=c=black:s=160x90:r=5",

@@ -105,13 +105,13 @@ async def _request_json(
     path: str,
     *,
     payload: dict[str, Any] | None = None,
-    timeout: float = DEFAULT_TIMEOUT,
+    request_timeout: float = DEFAULT_TIMEOUT,
 ) -> Any:
     endpoint = require_endpoint()
     url = f"{endpoint.base_url.rstrip('/')}{path}"
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(timeout), follow_redirects=False, trust_env=False
+            timeout=httpx.Timeout(request_timeout), follow_redirects=False, trust_env=False
         ) as client:
             response = await client.request(
                 method, url, json=payload, headers={"Accept": "application/json"}
@@ -158,7 +158,7 @@ async def probe() -> dict[str, Any]:
         }
     try:
         status_code, content = await _request_json(
-            "GET", "/object_info", timeout=min(endpoint.timeout, 10.0)
+            "GET", "/object_info", request_timeout=min(endpoint.timeout, 10.0)
         )
     except CleanroomException as exc:
         return {"online": False, "status": "unreachable", "reason": exc.code}

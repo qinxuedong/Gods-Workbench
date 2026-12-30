@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -13,6 +13,7 @@ from gw.agent_runtime.models import (
     Version,
 )
 from gw.agent_runtime.worker import RuntimeBackgroundWorker
+
 
 class FakeLock:
     async def __aenter__(self) -> None:
@@ -30,7 +31,7 @@ class FakeIntegration:
         self.authorize_background = AsyncMock()
 
 def create_agent_run(status: RunStatus = RunStatus.queued) -> AgentRun:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return AgentRun(
         schema_version=1,
         run_id=Identifier("r-1"),

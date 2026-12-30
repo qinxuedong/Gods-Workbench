@@ -248,10 +248,8 @@ def _write_lock_identity(handle: Any, path: Path) -> None:
     handle.write(json.dumps(identity, ensure_ascii=True))
     handle.flush()
     _pad_lock_file(handle)
-    try:
+    with contextlib.suppress(OSError):  # pragma: no cover - 部分网络盘不支持 fsync
         os.fsync(handle.fileno())
-    except OSError:  # pragma: no cover - 部分网络盘不支持 fsync
-        pass
     owner = Path(str(path) + ".owner.json")
     temporary = owner.with_name(owner.name + ".tmp")
     temporary.write_text(json.dumps(identity, ensure_ascii=True), encoding="utf-8")
@@ -259,63 +257,59 @@ def _write_lock_identity(handle: Any, path: Path) -> None:
 
 def _acquire_lock_file(path: Path, *, label: str) -> DataDirLock:
     path.parent.mkdir(parents=True, exist_ok=True)
-    handle = open(path, "a+", encoding="utf-8")
-    try:
-        _lock_handle(handle)
-    except OSError as error:
-        identity = read_lock_identity(path)
-        code = _lock_error_code(error)
-        if code == "LOCK_UNSUPPORTED":
-            handle.close()
-            raise DataDirLockedError(
-                f"{label}所在文件系统不支持文件锁，已拒绝共享写入", code="LOCK_UNSUPPORTED"
-            ) from None
-        if code == "LOCK_HELD" and _identity_holder_alive(identity):
-            handle.close()
-            raise DataDirLockedError(
-                f"{label}已被另一个神工坊进程占用（{path.parent}）", code="LOCK_HELD"
-            ) from error
-        marker = path.with_name(path.name + ".recover")
+    with contextlib.ExitStack() as stack:
+        handle = stack.enter_context(path.open("a+", encoding="utf-8"))
         try:
-            fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            handle.close()
-            raise DataDirLockedError(
-                f"{label}处于陈旧锁恢复中且未能取得唯一赢家资格",
-                code="LOCK_STALE_UNRECOVERABLE",
-            ) from None
+            _lock_handle(handle)
+        except OSError as error:
+            identity = read_lock_identity(path)
+            code = _lock_error_code(error)
+            if code == "LOCK_UNSUPPORTED":
+                raise DataDirLockedError(
+                    f"{label}所在文件系统不支持文件锁，已拒绝共享写入", code="LOCK_UNSUPPORTED"
+                ) from None
+            if code == "LOCK_HELD" and _identity_holder_alive(identity):
+                raise DataDirLockedError(
+                    f"{label}已被另一个神工坊进程占用（{path.parent}）", code="LOCK_HELD"
+                ) from error
+            marker = path.with_name(path.name + ".recover")
+            try:
+                fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                raise DataDirLockedError(
+                    f"{label}处于陈旧锁恢复中且未能取得唯一赢家资格",
+                    code="LOCK_STALE_UNRECOVERABLE",
+                ) from None
+            except OSError:
+                raise DataDirLockedError(
+                    f"{label}无法安全判定陈旧锁", code="LOCK_STALE_UNRECOVERABLE"
+                ) from None
+            os.close(fd)
+            recovered = False
+            try:
+                for _ in range(5):
+                    time.sleep(1.0)
+                    try:
+                        _lock_handle(handle)
+                        recovered = True
+                        break
+                    except OSError:
+                        continue
+            finally:
+                with contextlib.suppress(OSError):
+                    marker.unlink()
+            if not recovered:
+                raise DataDirLockedError(
+                    f"{label}陈旧锁恢复失败", code="LOCK_STALE_UNRECOVERABLE"
+                ) from error
+        try:
+            _write_lock_identity(handle, path)
         except OSError:
-            handle.close()
-            raise DataDirLockedError(
-                f"{label}无法安全判定陈旧锁", code="LOCK_STALE_UNRECOVERABLE"
-            ) from None
-        os.close(fd)
-        recovered = False
-        try:
-            for _ in range(5):
-                time.sleep(1.0)
-                try:
-                    _lock_handle(handle)
-                    recovered = True
-                    break
-                except OSError:
-                    continue
-        finally:
-            with contextlib.suppress(OSError):
-                marker.unlink()
-        if not recovered:
-            handle.close()
-            raise DataDirLockedError(
-                f"{label}陈旧锁恢复失败", code="LOCK_STALE_UNRECOVERABLE"
-            ) from error
-    try:
-        _write_lock_identity(handle, path)
-    except OSError:
-        with contextlib.suppress(Exception):
-            _unlock_handle(handle)
-        handle.close()
-        raise
-    return DataDirLock(path, handle)
+            with contextlib.suppress(Exception):
+                _unlock_handle(handle)
+            raise
+        stack.pop_all()
+        return DataDirLock(path, handle)
 
 def is_data_dir_lock_held(root: Path) -> bool:
     """本进程是否已持有该数据目录的锁。"""
@@ -386,20 +380,16 @@ def _lock_file_actively_held(path: Path) -> bool:
     if not path.parent.exists():
         return False
     try:
-        handle = open(path, "a+", encoding="utf-8")
+        with path.open("a+", encoding="utf-8") as handle:
+            try:
+                _lock_handle(handle)
+            except OSError:
+                return True
+            with contextlib.suppress(OSError):
+                _unlock_handle(handle)
+            return False
     except OSError:
         return True
-    try:
-        try:
-            _lock_handle(handle)
-        except OSError:
-            return True
-        with contextlib.suppress(OSError):
-            _unlock_handle(handle)
-        return False
-    finally:
-        with contextlib.suppress(OSError):
-            handle.close()
 
 def data_dir_lock_held_by_foreign_process(root: Path) -> bool:
     """判断某个数据根是否被本进程之外的存活宿主持有。

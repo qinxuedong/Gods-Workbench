@@ -5,8 +5,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
+
 from gw.api.app import create_app
-from gw.asset_registry import repository as repo, audit_sink
+from gw.asset_registry import audit_sink
+from gw.asset_registry import repository as repo
 from gw.asset_registry import store as registry_store
 from gw.core import storage
 from gw.core.errors import CleanroomException
@@ -162,7 +164,7 @@ vm.runInNewContext(text.slice(start,end),{q:()=>button, api:()=>{calls++;return 
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
     path = Path(__file__).resolve().parents[3] / "web/js/modules/governance.js"
-    result = subprocess.run([node, "-e", script, str(path)], capture_output=True, text=True, timeout=20)
+    result = subprocess.run([node, "-e", script, str(path)], capture_output=True, text=True, timeout=20)  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
     assert result.returncode == 0, result.stderr
 
 

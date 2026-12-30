@@ -18,7 +18,7 @@ from gw.core.errors import CleanroomException
 from gw.core.sqlite_vec_engine import SQLiteVecEngine
 
 EDITOR = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
-SECRET = "[REDACTED_SECRET]"
+SECRET = "[REDACTED_SECRET]"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 def _clear_governance_cache() -> None:

@@ -73,7 +73,7 @@ def test_fetch_all_sponsors_paginates_dedups_and_sorts(monkeypatch: pytest.Monke
         **kwargs: object,
     ) -> dict:
         assert user_id == "uid"
-        assert token == "tok"
+        assert token == "tok"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
         return pages[page]
 
     monkeypatch.setattr(sync_sponsors, "fetch_sponsors_page", fake_fetch_page)

@@ -33,11 +33,10 @@ from gw.core.json_state import (
 from gw.core.path_security import _check_no_reparse_in_chain, _is_reparse_point_info
 from gw.core.project_media_paths import normalize_project_workspace_relpath
 from gw.core.project_workspace_paths import (
-    PATH_ROOT_TYPE_PROJECT_WORKSPACE,
     _PROJECT_WORKSPACE_BUCKET_SET,
+    PATH_ROOT_TYPE_PROJECT_WORKSPACE,
     _is_absolute_projects_root_path,
 )
-
 
 #: 项目工作区自描述清单文件名与 Schema 版本。
 PROJECT_MANIFEST_FILENAME = "project.manifest.json"

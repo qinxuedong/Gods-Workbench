@@ -1129,6 +1129,7 @@ def test_slow_delay_20s_preflight_budget_rejects_and_ac6_profile_isolation(
 def test_http_testclient_providers_models_and_video_tasks_e2e(tmp_path, monkeypatch):
     """B4：真实 FastAPI TestClient 端到端验证 PUT /api/providers（CAS/403/冷读）、GET /api/cli/libtv/models、POST/GET/cancel /api/video-tasks。"""
     from fastapi.testclient import TestClient
+
     from gw.api import routes_settings
     from gw.api.app import create_app
     from gw.core.auth import require_edit_access

@@ -495,7 +495,7 @@ def test_events_project_real_audit_records(empty_client: TestClient):
 
 def test_events_free_text_never_leaks_credentials(empty_client: TestClient):
     """响应与事件内容不得包含令牌、授权码、code_verifier、state、nonce、Cookie 值。"""
-    secret = "SECRET-TOKEN-VALUE-abcdef123456"
+    secret = "SECRET-TOKEN-VALUE-abcdef123456"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     audit_log.record_auth_event(
         audit_log.EVENT_TOKEN_REJECTED,
         outcome=audit_log.OUTCOME_REJECTED,

@@ -55,7 +55,7 @@ from gw.agent_runtime.service import (
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
 from gw.core.write_window import get_write_window, reset_write_window
 
-_PASSWORD = "Test2026"
+_PASSWORD = "Test2026"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 _ORIGIN_HEADERS = {"Origin": "http://localhost"}
 
 
@@ -386,16 +386,19 @@ def _deny_network(monkeypatch: pytest.MonkeyPatch) -> None:
             if is_loopback(address):
                 return super().connect(address)
             blocked(address)
+            return None
 
         def connect_ex(self, address: Any) -> int:
             if is_loopback(address):
                 return super().connect_ex(address)
             blocked(address)
+            raise AssertionError("unreachable")
 
     def guarded_create_connection(address: Any, *args: Any, **kwargs: Any):
         if is_loopback(address):
             return original_create_connection(address, *args, **kwargs)
         blocked(address)
+        raise AssertionError("unreachable")
 
     monkeypatch.setattr(socket, "socket", NoNetworkSocket)
     monkeypatch.setattr(socket, "create_connection", guarded_create_connection)

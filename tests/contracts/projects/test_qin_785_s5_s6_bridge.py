@@ -25,7 +25,6 @@ from gw.asset_registry import repository as asset_repository
 from gw.core import storage as gw_storage
 from gw.media import ffmpeg_master
 
-
 AUTH_HEADERS = {
     "Authorization": "Bearer local-dev-token",
     "X-User-Role": "admin",

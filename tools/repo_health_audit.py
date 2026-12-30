@@ -12,7 +12,7 @@ import ast
 import json
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -45,8 +45,8 @@ def _load_json_if_exists(path: Path) -> dict[str, Any]:
 
 
 def _last_commit_age_days(rel_path: str) -> tuple[str, int | None]:
-    proc = subprocess.run(
-        ["git", "log", "-n", "1", "--format=%cs", "--", rel_path],
+    proc = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
+        ["git", "log", "-n", "1", "--format=%cs", "--", rel_path],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
         cwd=str(_REPO_ROOT),
         capture_output=True,
         text=True,
@@ -58,10 +58,10 @@ def _last_commit_age_days(rel_path: str) -> tuple[str, int | None]:
     if not date_str:
         return "", None
     try:
-        dt = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        dt = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=UTC)
     except ValueError:
         return date_str, None
-    return date_str, max(0, (datetime.now(timezone.utc) - dt).days)
+    return date_str, max(0, (datetime.now(UTC) - dt).days)
 
 
 def _module_name_for_path(rel_path: str) -> str:

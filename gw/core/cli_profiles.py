@@ -55,6 +55,12 @@ class _LockUnsupportedError(Exception):
     """当前文件系统不支持非阻塞排他文件锁。"""
 
 
+def _require_non_null(value: Any, message: str) -> Any:
+    if value is None:
+        raise RuntimeError(message)
+    return value
+
+
 # ---------------------------------------------------------------------------
 # 通用校验与路径
 # ---------------------------------------------------------------------------
@@ -498,9 +504,10 @@ def create_profile(
     if allowed_regions is not None:
         if not isinstance(region, str) or region not in allowed_regions:
             raise CleanroomException(400, "CLI_REGION_INVALID", "CLI 档案区域不合法")
-    elif provider_name == "kling":
-        if not isinstance(region, str) or region not in _KLING_VALID_REGIONS:
-            raise CleanroomException(400, "CLI_REGION_INVALID", "CLI 档案区域不合法")
+    elif provider_name == "kling" and (
+        not isinstance(region, str) or region not in _KLING_VALID_REGIONS
+    ):
+        raise CleanroomException(400, "CLI_REGION_INVALID", "CLI 档案区域不合法")
     namespace = namespace_for(provider_name)
     with storage.namespace_lock(namespace):
         metadata = _load_metadata(provider_name)
@@ -577,8 +584,7 @@ def update_profile(
     with storage.namespace_lock(namespace):
         metadata = _load_metadata(provider_name)
         _check_expected_version(metadata, expected_version)
-        record = _find_profile(metadata, pid)
-        assert record is not None
+        record = _require_non_null(_find_profile(metadata, pid), "profile record missing")
         if record["status"] == "deleting":
             raise CleanroomException(409, "CLI_PROFILE_DELETING", "CLI 档案正在删除中")
         if region is not None:
@@ -609,8 +615,7 @@ def set_default_profile(
     with storage.namespace_lock(namespace):
         metadata = _load_metadata(provider_name)
         _check_expected_version(metadata, expected_version)
-        record = _find_profile(metadata, pid)
-        assert record is not None
+        record = _require_non_null(_find_profile(metadata, pid), "profile record missing")
         if record["status"] == "deleting":
             raise CleanroomException(409, "CLI_PROFILE_DELETING", "CLI 档案正在删除中")
         metadata["default_profile_id"] = pid
@@ -631,8 +636,7 @@ def mark_profile_deleting(
     with storage.namespace_lock(namespace):
         metadata = _load_metadata(provider_name)
         _check_expected_version(metadata, expected_version)
-        record = _find_profile(metadata, pid)
-        assert record is not None
+        record = _require_non_null(_find_profile(metadata, pid), "profile record missing")
         if record["status"] == "deleting":
             return metadata
         record["status"] = "deleting"
@@ -653,8 +657,7 @@ def remove_profile_tombstone(
     with storage.namespace_lock(namespace):
         metadata = _load_metadata(provider_name)
         _check_expected_version(metadata, expected_version)
-        record = _find_profile(metadata, pid)
-        assert record is not None
+        record = _require_non_null(_find_profile(metadata, pid), "profile record missing")
         if record["status"] != "deleting":
             raise CleanroomException(409, "CLI_PROFILE_NOT_DELETING", "CLI 档案不在删除中")
         metadata["profiles"] = [
@@ -1055,8 +1058,8 @@ def _darwin_process_identity(pid: int) -> tuple[bool, int | None]:
     try:
         env = dict(os.environ)
         env["LC_ALL"] = "C"
-        proc = subprocess.run(
-            ["ps", "-p", str(pid), "-o", "state=,lstart="],
+        proc = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
+            ["ps", "-p", str(pid), "-o", "state=,lstart="],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -1092,7 +1095,7 @@ def _darwin_process_identity(pid: int) -> tuple[bool, int | None]:
 def _darwin_boot_id() -> str:
     try:
         proc = subprocess.run(
-            ["sysctl", "-n", "kern.boottime"],
+            ["sysctl", "-n", "kern.boottime"],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -1413,9 +1416,7 @@ def is_lock_held_alive(lock_path: Path, gate_path: Path) -> bool:
             exists, existing = _read_lock_record(lock_path)
             return exists and _held_record_alive(existing)
     except CleanroomException as exc:
-        if exc.code in {"CLI_LOCK_BUSY", "CLI_LOCK_UNAVAILABLE", "CLI_LOCK_UNSUPPORTED", "CLI_LOCK_UNSAFE"}:
-            return True
-        return False
+        return exc.code in {"CLI_LOCK_BUSY", "CLI_LOCK_UNAVAILABLE", "CLI_LOCK_UNSUPPORTED", "CLI_LOCK_UNSAFE"}
 
 
 def is_provider_lock_held(provider: str, *, scope: str | None = None) -> bool:
@@ -1444,8 +1445,7 @@ def acquire_provider_lock(
         heartbeat_ttl_sec=heartbeat_ttl_sec,
         hard_timeout_sec=hard_timeout_sec,
     )
-    assert lease is not None
-    return lease
+    return _require_non_null(lease, "cli lease missing")
 
 
 def try_acquire_provider_lock(
@@ -1484,8 +1484,7 @@ def acquire_profile_lock(
         heartbeat_ttl_sec=heartbeat_ttl_sec,
         hard_timeout_sec=hard_timeout_sec,
     )
-    assert lease is not None
-    return lease
+    return _require_non_null(lease, "cli lease missing")
 
 
 def try_acquire_profile_lock(
@@ -1587,8 +1586,7 @@ def delete_profile(
         with storage.namespace_lock(namespace):
             metadata = _load_metadata(provider_name)
             _check_expected_version(metadata, expected_version)
-            record = _find_profile(metadata, pid)
-            assert record is not None
+            record = _require_non_null(_find_profile(metadata, pid), "profile record missing")
             if record["status"] != "deleting":
                 record["status"] = "deleting"
                 record["updated_at"] = _now_iso()

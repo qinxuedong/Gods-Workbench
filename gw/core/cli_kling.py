@@ -229,8 +229,8 @@ def _terminate_process_tree(proc: subprocess.Popen[Any] | None) -> None:
     pid = proc.pid
     if os.name == "nt":
         with contextlib.suppress(OSError, subprocess.SubprocessError):
-            subprocess.run(
-                ["taskkill", "/PID", str(pid), "/T", "/F"],
+            subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
+                ["taskkill", "/PID", str(pid), "/T", "/F"],  # noqa: S607  # 调用系统 PATH 中的受控本地工具，不启用 shell 解析
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -404,7 +404,7 @@ def _managed_node_exe() -> Path | None:
 
 def _probe_node_version(node_exe: str | Path) -> str | None:
     try:
-        proc = subprocess.Popen(
+        proc = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [str(node_exe), "-v"],
             **_popen_kwargs(_minimal_safe_env(noninteractive=True)),
         )
@@ -560,7 +560,7 @@ def managed_profiles_supported() -> bool:
         try:
             with tempfile.TemporaryDirectory(prefix="gw-kling-hd-") as tmp_dir:
                 env = _minimal_safe_env(home_dir=Path(tmp_dir), noninteractive=True)
-                proc = subprocess.Popen(
+                proc = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                     [str(node_exe), "-e", "console.log(require('os').homedir())"],
                     **_popen_kwargs(env),
                 )
@@ -1093,7 +1093,7 @@ def _install_worker(
         cli_js = stage / "package" / "dist" / "cli.js"
         if not cli_js.is_file() or _is_link(cli_js):
             raise OSError("发行包缺少 dist/cli.js 入口")
-        proc = subprocess.Popen(
+        proc = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [node_exe, str(cli_js), "--version"],
             **_popen_kwargs(_minimal_safe_env(noninteractive=True)),
         )
@@ -1325,7 +1325,7 @@ def _run_kling_command(
     max_bytes: int,
 ) -> tuple[int, str, str, str | None]:
     """执行固定参数可灵命令（有界流式读取），返回 (returncode, stdout, stderr, limit_reason)。"""
-    proc = subprocess.Popen(
+    proc = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         [*argv_prefix, *args],
         **_popen_kwargs(env, cwd=cwd),
     )
@@ -1888,7 +1888,7 @@ def _login_worker(
     url_found = False
 
     try:
-        proc = subprocess.Popen(
+        proc = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [*ctx["argv_prefix"], "login"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -1898,9 +1898,7 @@ def _login_worker(
             cwd=ctx["cwd"],
             **(
                 {
-                    "creationflags": getattr(
-                        subprocess, "CREATE_NEW_PROCESS_GROUP", 0
-                    )
+                    "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
                     | getattr(subprocess, "CREATE_NO_WINDOW", 0)
                 }
                 if os.name == "nt"
@@ -1911,7 +1909,8 @@ def _login_worker(
 
         def _reader() -> None:
             nonlocal captured_bytes, url_found
-            assert proc.stdout is not None
+            if proc.stdout is None:
+                raise RuntimeError("login subprocess stdout unavailable")
             for raw_line in iter(proc.stdout.readline, b""):
                 if captured_bytes < LOGIN_MAX_BYTES:
                     chunk = raw_line[: LOGIN_MAX_BYTES - captured_bytes]
@@ -2822,7 +2821,7 @@ def _run_cancellable_kling_command(
     """可取消、整树可终止的有界输出命令执行器（绝不使用 shell=True）。"""
     if cancel_event is not None and cancel_event.is_set():
         return -1, "", "", "cancelled"
-    proc = subprocess.Popen(
+    proc = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
         [*argv_prefix, *sub_args],
         **_popen_kwargs(env, cwd),
     )

@@ -1,18 +1,20 @@
 import pytest
-from gw.core.errors import CleanroomException
+
 from gw.asset_review.service import (
-    validate_version_binding,
-    decision_from_payload,
-    next_action_for_decision,
-    provider_state,
+    apply_closure_projection,
     blocker,
     closure_projection,
-    apply_closure_projection,
+    decision_from_payload,
+    is_version_bound_payload,
+    next_action_for_decision,
+    now_iso,
+    provider_state,
     unavailable,
     unavailable_detail,
-    is_version_bound_payload,
-    now_iso
+    validate_version_binding,
 )
+from gw.core.errors import CleanroomException
+
 
 @pytest.mark.parametrize("payload, expected", [
     ({"version_id": "v1"}, True),

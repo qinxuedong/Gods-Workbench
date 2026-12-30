@@ -1,6 +1,8 @@
 import pytest
-from gw.media.audio_ducking import build_ducking_envelope
+
 from gw.core.errors import CleanroomException
+from gw.media.audio_ducking import build_ducking_envelope
+
 
 def test_build_ducking_envelope_normal():
     # rate 1000, frame 10 (10ms)

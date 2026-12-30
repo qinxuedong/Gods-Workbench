@@ -28,10 +28,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from gw.core.runtime_paths import MODE_TEST, RuntimePaths
 from gw.core.json_state import now_iso
 from gw.core.path_security import _is_reparse_point_info
-
+from gw.core.runtime_paths import MODE_TEST, RuntimePaths
 
 BACKUP_FORMAT = "gods-workbench-runtime-backup-v1"
 

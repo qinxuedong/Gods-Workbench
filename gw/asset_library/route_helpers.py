@@ -36,7 +36,7 @@ def required_query_param(request: Request, name: str) -> str:
     """从查询串读取必填参数；缺失或有空白一律 400 INVALID_REQUEST。"""
     value = request.query_params.get(name)
     if value is None or not value.strip():
-        raise CleanroomException(400, "INVALID_REQUEST", "缺少必填参数：%s" % name)
+        raise CleanroomException(400, "INVALID_REQUEST", f"缺少必填参数：{name}")
     return value
 
 
@@ -49,10 +49,10 @@ def optional_positive_int(request: Request, name: str) -> int | None:
         value = int(raw)
     except ValueError as err:
         raise CleanroomException(
-            400, "INVALID_REQUEST", "参数 %s 必须是整数" % name
+            400, "INVALID_REQUEST", f"参数 {name} 必须是整数"
         ) from err
     if value < 1:
-        raise CleanroomException(400, "INVALID_REQUEST", "参数 %s 必须为正整数" % name)
+        raise CleanroomException(400, "INVALID_REQUEST", f"参数 {name} 必须为正整数")
     return value
 
 

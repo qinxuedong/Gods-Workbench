@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import copy
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from gw.core import storage
 from gw.core.errors import CleanroomException, VersionConflictException
@@ -53,7 +53,7 @@ from gw.prompt_library.models import (
 
 def _now_iso() -> str:
     """生成标准 ISO 8601 UTC 时间戳字符串。"""
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _name_key(value: str) -> str:

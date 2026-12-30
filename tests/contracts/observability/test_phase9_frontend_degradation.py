@@ -782,7 +782,7 @@ def test_progress_zero_is_preserved_at_runtime(tmp_path):
     )
     path = tmp_path / "probe.mjs"
     path.write_text(script, encoding="utf-8")
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [_NODE, str(path)], capture_output=True, cwd=str(tmp_path), timeout=60
     )
     assert result.returncode == 0, result.stderr.decode("utf-8", "replace")[:500]

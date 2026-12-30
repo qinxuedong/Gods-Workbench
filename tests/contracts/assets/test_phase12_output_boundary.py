@@ -163,7 +163,7 @@ def create_directory_link(link, target):
             "GW_TEST_TARGET": str(target),
         }
         result = subprocess.run(
-            [
+            [  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
                 "powershell.exe",
                 "-NoProfile",
                 "-NonInteractive",

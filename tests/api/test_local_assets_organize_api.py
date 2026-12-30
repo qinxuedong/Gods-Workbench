@@ -29,8 +29,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.core import storage
 from gw.asset_library import organize
+from gw.core import storage
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 VIEWER = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "viewer"}

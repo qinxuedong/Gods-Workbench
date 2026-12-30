@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any
 
-from gw.agent_runtime.gates import GateRecord, GateStore
 from gw.agent_runtime.events import make_event
+from gw.agent_runtime.gates import GateRecord, GateStore
 from gw.agent_runtime.models import (
     AgentRun,
     Identifier,

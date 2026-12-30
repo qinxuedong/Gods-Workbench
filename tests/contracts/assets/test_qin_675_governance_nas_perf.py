@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import gzip
 import json
 import math
@@ -10,12 +9,14 @@ import random
 import struct
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
-from gw.asset_registry import dedup_confirm, governance, repository as repo
+from gw.asset_registry import dedup_confirm, governance
+from gw.asset_registry import repository as repo
 from gw.asset_registry.governance_rules import group_similar_names
 from gw.core import storage
 from gw.core.asset_visibility import current_asset_owner

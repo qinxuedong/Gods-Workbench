@@ -26,7 +26,6 @@ from gw.core.path_security import _checked_relative_dir, _validate_safe_segment
 from gw.core.project_media_paths import resolve_project_media_path
 from gw.core.project_workspace_paths import PROJECT_MEDIA_PREFIX
 
-
 # 只有服务端明确产物目录可以经通用下载/清理接口访问；根目录状态、视频ACL与无项目generated目录不准入。
 OUTPUT_NAMESPACES = frozenset(
     {"ai_uploads", "media_output", "registry_uploads", "local_assets"}

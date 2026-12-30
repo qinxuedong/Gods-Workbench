@@ -34,10 +34,10 @@ from gw.core.path_security import (
     _validate_safe_segment,
 )
 from gw.core.project_workspace_paths import (
-    EPISODE_SCOPED_BUCKETS,
-    PROJECT_MEDIA_PREFIX,
     _EPISODE_SUBDIR_RE,
     _PROJECT_WORKSPACE_BUCKET_SET,
+    EPISODE_SCOPED_BUCKETS,
+    PROJECT_MEDIA_PREFIX,
     _is_absolute_projects_root_path,
     _validate_frozen_project_dir_segment,
     get_effective_projects_root,

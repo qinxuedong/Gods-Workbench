@@ -14,12 +14,12 @@
 
 import pytest
 
+from gw.asset_registry import collector
 from gw.asset_registry.collector import (
     CollectError,
     validate_collect_url,
     validate_public_addresses,
 )
-from gw.asset_registry import collector
 
 
 @pytest.mark.parametrize("url", ["file:///a", "http://user:pass@example.com/a", "https://example.com:bad/a"])
@@ -127,6 +127,7 @@ def test_failed_publication_leaves_no_partial_file_or_asset(monkeypatch):
 
 def test_collected_video_registers_scene_metadata_and_shot_index(monkeypatch):
     import sqlite3
+
     from gw.asset_registry import index_jobs, repository
     from gw.core import storage
 
@@ -143,6 +144,7 @@ def test_collected_video_registers_scene_metadata_and_shot_index(monkeypatch):
 
 def test_video_collect_indexes_shots_without_decoding_keyframes(monkeypatch):
     import sqlite3
+
     from gw.asset_registry import repository
     from gw.core import storage
     from gw.media import keyframe_extractor, scene_detector
@@ -196,8 +198,8 @@ def test_missing_ytdlp_reports_unavailable(monkeypatch):
 
 
 def test_ytdlp_success_uses_single_item_and_ignores_user_config(monkeypatch):
-    from types import SimpleNamespace
     from pathlib import Path
+    from types import SimpleNamespace
     monkeypatch.setattr(collector, "find_ytdlp", lambda: "yt-dlp")
 
     def run(args, **kwargs):
@@ -246,14 +248,17 @@ def test_ytdlp_failure_and_timeout_are_structured(monkeypatch, mode, code):
 
 def test_local_pair_and_file_collection(monkeypatch):
     import time
+
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from gw.api.routes_asset_collect import router
 
     app = FastAPI()
     app.include_router(router)
-    from gw.core.errors import CleanroomException
     from fastapi.responses import JSONResponse
+
+    from gw.core.errors import CleanroomException
 
     @app.exception_handler(CleanroomException)
     async def error_handler(request, exc):
@@ -298,8 +303,9 @@ def test_failed_job_preserves_actionable_missing_tool_message():
 
 def test_missing_ytdlp_rejects_page_but_allows_direct_url(monkeypatch):
     from fastapi import FastAPI
-    from fastapi.testclient import TestClient
     from fastapi.responses import JSONResponse
+    from fastapi.testclient import TestClient
+
     from gw.api.routes_asset_collect import router
     from gw.core.errors import CleanroomException
 
@@ -332,9 +338,11 @@ def test_missing_ytdlp_rejects_page_but_allows_direct_url(monkeypatch):
 
 def test_ytdlp_page_title_reaches_collector(monkeypatch):
     import time
+
     from fastapi import FastAPI
     from fastapi.responses import JSONResponse
     from fastapi.testclient import TestClient
+
     from gw.api.routes_asset_collect import router
     from gw.core.errors import CleanroomException
 

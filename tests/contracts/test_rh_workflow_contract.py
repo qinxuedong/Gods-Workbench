@@ -63,7 +63,7 @@ def test_workflow_parse_and_storage_use_runtime_data_root(client, tmp_path):
     assert list((tmp_path / "data" / "workflow").glob(f"*/{workflow_id}.json"))
 
 
-def _headers(token="test-token"):
+def _headers(token="test-token"):  # noqa: S107  # 测试辅助函数默认占位凭据，非真实密钥
     return {
         "Authorization": f"Bearer {token}",
         "X-User-Role": "editor",
@@ -2860,7 +2860,7 @@ def test_rh_failed_canvas_can_recover_from_real_public_source(monkeypatch):
     bundle = asyncio.run(
         platforms.fetch_runninghub_bundle(
             "https://www.runninghub.cn/workflow/2104915887789797378",
-            access_token="test-only",
+            access_token="test-only",  # noqa: S106  # 测试用例传入占位凭据参数，非真实密钥
         )
     )
     from gw.god_workflow.routes import _document_from_bundle
@@ -2899,7 +2899,7 @@ def test_rh_parse_exposes_workflow_not_ready_without_leaking_secrets(
     key = "synthetic-not-ready-api-key"
     config = {"rh_api_key": key}
     if stale_web_token:
-        config["rh_access_token"] = "synthetic-expired-web-token"
+        config["rh_access_token"] = "synthetic-expired-web-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
     configured = client.post(
         "/api/god_workflow/settings",
         json=config,

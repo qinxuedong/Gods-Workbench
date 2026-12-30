@@ -400,7 +400,7 @@ def _parent_main(args: argparse.Namespace) -> int:
     runs = []
     for name, model_id in MODEL_IDS.items():
         print(f"开始评测 {name}（{model_id}）", file=sys.stderr, flush=True)
-        completed = subprocess.run(
+        completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [*command_base, "--_single-model", name],
             stdout=subprocess.PIPE,
             stderr=None,

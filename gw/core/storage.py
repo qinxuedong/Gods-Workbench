@@ -28,16 +28,38 @@ from typing import Any
 
 from gw.core import (
     file_locks as _file_locks,
+)
+from gw.core import (
     json_state as _json_state,
+)
+from gw.core import (
     mount_probe as _mount_probe,
+)
+from gw.core import (
     output_paths as _output_paths,
+)
+from gw.core import (
     path_security as _path_security,
+)
+from gw.core import (
     project_archive as _project_archive,
+)
+from gw.core import (
     project_manifest as _project_manifest,
+)
+from gw.core import (
     project_media_paths as _project_media_paths,
+)
+from gw.core import (
     project_workspace_cleanup as _project_workspace_cleanup,
+)
+from gw.core import (
     project_workspace_paths as _project_workspace_paths,
+)
+from gw.core import (
     runtime_backup as _runtime_backup,
+)
+from gw.core import (
     storage_paths as _storage_paths,
 )
 
@@ -100,7 +122,11 @@ def _bind_facade_exports() -> list[str]:
             owner_match = getattr(value, "__module__", None) == mod.__name__
             if name not in facade_globals or owner_match:
                 facade_globals[name] = value
-            if not name.startswith("_"):
+            if (
+                not name.startswith("_")
+                and name != "annotations"
+                and getattr(value, "__module__", None) not in {"typing", "collections.abc", "__future__"}
+            ):
                 exported.add(name)
 
     for name, mods in symbol_targets.items():

@@ -266,7 +266,7 @@ def test_models_forbid_unknown_fields() -> None:
             asset_id="ast-001",
             order=0,
             updated_at="2026-10-28T08:00:00+00:00",
-            absolute_path="/tmp/secret.sqlite3",
+            absolute_path="/tmp/secret.sqlite3",  # noqa: S108  # 测试用例故意构造非法绝对路径以验证校验拒绝
         )
     with pytest.raises(ValidationError):
         ReferenceSet(

@@ -122,8 +122,8 @@ def test_b5_local_file_read_write_and_thumbnail(tmp_path, monkeypatch):
                     json={"path": str(source), "width": 96})
         assert bg.status_code == 202, bg.text
         job_id = bg.json()["job_id"]
-        assert bg.json()["poll_hint"] == "/api/asset-thumbnails/jobs/%s" % job_id
-        g = c.get("/api/asset-thumbnails/jobs/%s" % job_id, headers=AUTH)
+        assert bg.json()["poll_hint"] == f"/api/asset-thumbnails/jobs/{job_id}"
+        g = c.get(f"/api/asset-thumbnails/jobs/{job_id}", headers=AUTH)
         assert g.status_code == 200 and g.json()["status"] == "succeeded"
 
         # 删除后不可再读。

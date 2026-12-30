@@ -26,9 +26,9 @@ from PIL import Image
 
 from gw.api.app import create_app
 from gw.asset_registry import repository as asset_repo
+from gw.core import jxl_tool
 from gw.core.asset_visibility import asset_owner_key
 from gw.core.auth import require_authenticated
-from gw.core import jxl_tool
 
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 

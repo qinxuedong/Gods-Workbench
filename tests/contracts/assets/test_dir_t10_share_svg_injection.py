@@ -150,7 +150,7 @@ for(const kind of ['pin','rect','ellipse','arrow','freehand']){{
 }}
 assert.equal(annotationSvg({{kind:'pin',geometry:{{x:0.1,y:0.1}},style:{{color:'#FFB020'}}}}).includes('#ffb020'),true);
 """
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [node, "-e", script], capture_output=True, text=True, timeout=20
     )
     assert result.returncode == 0, result.stderr

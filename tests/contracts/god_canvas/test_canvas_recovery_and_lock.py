@@ -73,7 +73,7 @@ def test_recovery_survives_new_process():
         seed_golden_fixture=False, persistent=True
     ).recover_interrupted_jobs()
     code = f"from gw.god_canvas.service import GodCanvasService as S;s=S(seed_golden_fixture=False,persistent=True);print(s.get_job('{running}').state, s.get_job('{running}').error)"
-    out = subprocess.run(
+    out = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", code],
         cwd=REPO,
         env=os.environ.copy(),
@@ -91,7 +91,7 @@ def test_second_process_on_same_data_dir_is_rejected():
     handle = acquire_data_dir_lock(root)
     try:
         code = "from gw.core.storage import acquire_data_dir_lock,data_root,DataDirLockedError\ntry:\n    acquire_data_dir_lock(data_root())\nexcept DataDirLockedError as e:\n    print('LOCKED', e); raise SystemExit(3)\n"
-        res = subprocess.run(
+        res = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [sys.executable, "-c", code],
             cwd=REPO,
             env=os.environ.copy(),
@@ -146,7 +146,7 @@ def test_app_startup_takes_lock_before_recovery():
     root = data_root()
     root.mkdir(parents=True, exist_ok=True)
     code = "import time;from gw.core.storage import acquire_data_dir_lock,data_root;acquire_data_dir_lock(data_root());print('HELD',flush=True);time.sleep(30)"
-    holder = subprocess.Popen(
+    holder = subprocess.Popen(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", code],
         cwd=REPO,
         env=os.environ.copy(),
@@ -184,7 +184,7 @@ def test_run_py_refuses_second_instance(tmp_path):
 
 def _other_process_can_lock(root):
     code = "import sys;from pathlib import Path;from gw.core.storage import acquire_data_dir_lock;acquire_data_dir_lock(Path(sys.argv[1]));print('OK')"
-    res = subprocess.run(
+    res = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", code, str(root)],
         cwd=REPO,
         env=os.environ.copy(),

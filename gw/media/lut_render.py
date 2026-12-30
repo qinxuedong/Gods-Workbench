@@ -28,9 +28,9 @@ from __future__ import annotations
 
 import array
 import math
-from pathlib import Path
 import subprocess
 import tempfile
+from pathlib import Path
 
 from gw.asset_registry.lut_cube import LutCubeError, parse_lut_cube_bytes
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
@@ -314,7 +314,7 @@ def render_video_to_mp4(
             str(partial),
         ]
         try:
-            completed = subprocess.run(
+            completed = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 command,
                 cwd=workdir,
                 capture_output=True,

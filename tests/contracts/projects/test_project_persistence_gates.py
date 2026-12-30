@@ -223,7 +223,7 @@ def test_http_project_and_gates_are_authorized_idempotent_and_recover_in_new_pro
         "g=s.list_project_gates(p.project_id, owner_key=os.environ['GW_TEST_OWNER_KEY'], role='editor'); "
         "print(json.dumps({'project':p.model_dump(mode='json'),'gates':g}, ensure_ascii=False))"
     )
-    child = subprocess.run(
+    child = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", child_code],
         cwd=root_path,
         env=child_env,

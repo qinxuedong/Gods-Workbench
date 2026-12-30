@@ -1,5 +1,6 @@
 from gw.decision.debiasing import cyclic_permutations
 
+
 def test_cyclic_permutations_empty():
     assert cyclic_permutations([]) == ()
     assert cyclic_permutations([], include_reverse=False) == ()

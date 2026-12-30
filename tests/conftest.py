@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import os
 import sys
@@ -17,10 +18,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-try:
+with contextlib.suppress(ImportError):
     import str_enum_compat  # noqa: E402,F401
-except ImportError:
-    pass
 
 os.environ.setdefault("GW_DISABLE_AGENT_INTEGRATION", "1")
 
@@ -33,7 +32,7 @@ if _PLAYWRIGHT_SUPPORT.is_file() and "playwright_support" not in sys.modules:
     _support_module = importlib.util.module_from_spec(_support_spec)
     sys.modules["playwright_support"] = _support_module
     _support_spec.loader.exec_module(_support_module)
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient  # noqa: E402  # 须在测试环境初始化后导入
 
 # 应用模块被收集期直接导入时，先设置非生产临时运行态；用例内再切换到独立 tmp_path。
 # 多进程并行（pytest-xdist）下按 worker 隔离收集期目录，避免跨进程争用。
@@ -51,9 +50,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_PATH = REPO_ROOT
 if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
-from gw.api import routes_asset_registry, routes_projects
-from gw.projects_hub import service as projects_service_module
-from gw.projects_hub.service import ProjectsService
+from gw.api import routes_asset_registry, routes_projects  # noqa: E402  # 须在 sys.path 注入后导入
+from gw.projects_hub import service as projects_service_module  # noqa: E402  # 须在 sys.path 注入后导入
+from gw.projects_hub.service import ProjectsService  # noqa: E402  # 须在 sys.path 注入后导入
 
 
 @pytest.fixture(autouse=True)

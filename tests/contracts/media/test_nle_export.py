@@ -14,8 +14,8 @@
 
 """FCPXML/EDL 时间线导出纯序列化器契约测试。"""
 
-from pathlib import Path
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 

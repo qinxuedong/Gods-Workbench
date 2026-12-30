@@ -20,12 +20,12 @@
 对外字段一律使用稳定 ID：library_id / category_id / asset_id，禁止 id/pid/cid 别名。
 """
 
-from enum import Enum
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class CategoryType(str, Enum):
+class CategoryType(StrEnum):
     """素材分类类型枚举。"""
 
     IMAGE = "image"

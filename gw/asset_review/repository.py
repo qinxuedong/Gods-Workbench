@@ -128,14 +128,14 @@ def _cas(raw: dict[str, Any], expected: int | None, label: str) -> None:
         raise VersionConflictException(
             expected_version=int(expected),
             current_version=int(raw.get("revision") or 1),
-            message="%s版本冲突，请重新读取后重试" % label,
+            message=f"{label}版本冲突，请重新读取后重试",
         )
 
 
 def _require(bucket: str, key: str, code: str, label: str) -> dict[str, Any]:
     item = (state().read().get(bucket) or {}).get(key)
     if item is None:
-        raise CleanroomException(404, code, "%s不存在" % label)
+        raise CleanroomException(404, code, f"{label}不存在")
     return item
 
 
@@ -166,7 +166,7 @@ def _cas_session(
         raise VersionConflictException(
             expected_version=expected_int,
             current_version=current,
-            message="%s版本冲突，请重新读取后重试" % label,
+            message=f"{label}版本冲突，请重新读取后重试",
         )
 
 
@@ -472,25 +472,24 @@ def create_session(
                 )
                 old_session["recovery"] = None
                 for approval in (raw.get("approvals") or {}).values():
-                    if approval.get("session_id") == old_session.get("session_id"):
-                        if (
-                            approval.get("decision") == "approved"
-                            or approval.get("status") == "approved"
-                        ):
-                            approval["review_status"] = "approval_invalidated"
-                            approval["status"] = "approval_invalidated"
-                            approval["next_action"] = "review"
-                            approval["invalidated_at"] = now
-                            approval["closure_status"] = "blocked"
-                            approval["blocker"] = review_service.blocker(
-                                approval,
-                                code="APPROVAL_INVALIDATED",
-                                scope="review",
-                                message="当前资产已有新版本，原批准不能用于审阅或交付。",
-                                retryable=False,
-                                observed_at=now,
-                            )
-                            approval["recovery"] = None
+                    if approval.get("session_id") == old_session.get("session_id") and (
+                        approval.get("decision") == "approved"
+                        or approval.get("status") == "approved"
+                    ):
+                        approval["review_status"] = "approval_invalidated"
+                        approval["status"] = "approval_invalidated"
+                        approval["next_action"] = "review"
+                        approval["invalidated_at"] = now
+                        approval["closure_status"] = "blocked"
+                        approval["blocker"] = review_service.blocker(
+                            approval,
+                            code="APPROVAL_INVALIDATED",
+                            scope="review",
+                            message="当前资产已有新版本，原批准不能用于审阅或交付。",
+                            retryable=False,
+                            observed_at=now,
+                        )
+                        approval["recovery"] = None
                 for delivery in (raw.get("deliveries") or {}).values():
                     if delivery.get("session_id") == old_session.get("session_id"):
                         delivery["delivery_status"] = "superseded"
@@ -674,7 +673,7 @@ def put_approval(session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         raise CleanroomException(
             400,
             "INVALID_REQUEST",
-            "approval.status 只接受 %s" % "/".join(APPROVAL_STATES),
+            "approval.status 只接受 {}".format("/".join(APPROVAL_STATES)),
         )
 
     def mutate(raw: dict[str, Any]) -> dict[str, Any]:
@@ -875,7 +874,7 @@ def create_delivery(session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             for field in review_service.C8_ARTIFACT_FIELDS:
                 if not str(payload.get(field) or "").strip():
                     raise CleanroomException(
-                        400, "INVALID_REQUEST", "交付必须携带 %s" % field
+                        400, "INVALID_REQUEST", f"交付必须携带 {field}"
                     )
         elif session.get("status") == "open":
             # 旧 B6 客户端保留 open -> delivered 的兼容状态机。
@@ -947,17 +946,17 @@ def export_delivery(delivery_id: str) -> dict[str, Any]:
     view = _delivery_view(delivery)
     lines = [
         "Gods-Workbench 交付清单",
-        "交付编号: %s" % delivery_id,
-        "审查会话: %s" % delivery.get("session_id"),
+        f"交付编号: {delivery_id}",
+        "审查会话: {}".format(delivery.get("session_id")),
         "素材编号: %s" % (session.get("asset_id") or "-"),
         "标题: %s" % (delivery.get("title") or "-"),
         "版本编号: %s" % (view.get("version_id") or "-"),
         "批准决定: %s" % (view.get("decision_id") or "-"),
-        "生成时间: %s" % storage.now_iso(),
+        f"生成时间: {storage.now_iso()}",
     ]
     return {
         "delivery": view,
-        "filename": "%s.pdf" % delivery_id,
+        "filename": f"{delivery_id}.pdf",
         "pdf": _build_pdf(lines),
         "data_status": DATA_STATUS_OK,
     }
@@ -1275,7 +1274,7 @@ def _enforce_rate(token: str, operation: str) -> None:
             token_hash = str(known.get("token_hash") or _hash_token(token))
         except CleanroomException:
             token_hash = _SHARE_UNKNOWN_TOKEN_HASH
-        key = "%s:%s" % (token_hash, operation)
+        key = f"{token_hash}:{operation}"
         if key not in rates and len(rates) >= _SHARE_RATE_BUCKET_LIMIT:
             result.update(persisted=False, limited=True)
             return
@@ -1392,10 +1391,7 @@ def public_access(
             )
         for asset in resolved:
             asset_id = str(asset.get("asset_id") or "")
-            asset["media_url"] = "/api/public/shares/%s/assets/%s/media" % (
-                token,
-                asset_id,
-            )
+            asset["media_url"] = f"/api/public/shares/{token}/assets/{asset_id}/media"
             asset["review"] = _public_review_items(
                 state_raw, record["share_id"], asset_id
             )
@@ -1498,7 +1494,7 @@ def public_comment(
             for v in (state_raw.get("comments") or {}).values()
             if v.get("share_id") == share_id
         ]
-        comment_id = "rc-%s-%04d" % (share_id, len(related) + 1)
+        comment_id = f"rc-{share_id}-{len(related) + 1:04d}"
         item = {
             "comment_id": comment_id,
             "share_id": share_id,
@@ -1563,7 +1559,7 @@ def public_approval(
             for v in (state_raw.get("approvals") or {}).values()
             if v.get("share_id") == share_id
         ]
-        approval_id = "apr-%s-%04d" % (share_id, len(items) + 1)
+        approval_id = f"apr-{share_id}-{len(items) + 1:04d}"
         item = {
             "approval_id": approval_id,
             "share_id": share_id,

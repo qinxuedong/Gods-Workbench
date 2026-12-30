@@ -35,8 +35,8 @@ from urllib.parse import quote, urljoin, urlsplit
 from gw.asset_registry import repository as asset_repo
 from gw.core import storage as core_storage
 from gw.core.errors import CleanroomException
-from gw.god_canvas.service import default_god_canvas_service
 from gw.core.ffmpeg_resolver import resolve_ffmpeg_tool
+from gw.god_canvas.service import default_god_canvas_service
 from gw.projects_hub.service import default_projects_service
 from gw.settings import execution_config
 
@@ -288,10 +288,8 @@ def download_provider_artifact(
     finally:
         # 仅清理由本次请求成功创建的部分下载文件，不碰预先存在的目标。
         if created and not complete:
-            try:
+            with contextlib.suppress(OSError):
                 destination.unlink(missing_ok=True)
-            except OSError:
-                pass
 
 
 class VideoTaskService:
@@ -855,10 +853,9 @@ class VideoTaskService:
             )
         return data
 
-    def _run_jimeng_cli_generation(
-        self, row: dict[str, Any], request: dict[str, Any]
-    ) -> None:
+    def _run_jimeng_cli_generation(self, row: dict[str, Any], request: dict[str, Any]) -> None:
         import shutil
+
         from gw.core import cli_runtime
 
         upstream_id = row.get("upstream_task_id")
@@ -1613,7 +1610,7 @@ class VideoTaskService:
         )
         process = None
         try:
-            process = subprocess.Popen(
+            process = subprocess.Popen(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 command,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -1681,7 +1678,7 @@ class VideoTaskService:
         if not ffprobe:
             raise _err("VIDEO_FFPROBE_UNAVAILABLE", "本机 ffprobe 不可用")
         try:
-            done = subprocess.run(
+            done = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
                 [
                     ffprobe,
                     "-v",

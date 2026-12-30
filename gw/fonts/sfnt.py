@@ -29,14 +29,14 @@ import struct
 import zlib
 from bisect import bisect_right
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 MAX_TABLES = 512
 MAX_TABLE_BYTES = 16 * 1024 * 1024
 MAX_COLLECTION_FACES = 64
 
 #: 文字系统代表码点探测表（按展示顺序）。只要任一码点在 cmap 中命中即认为支持该系统。
-SCRIPT_PROBES: Tuple[Tuple[str, Tuple[int, ...]], ...] = (
+SCRIPT_PROBES: tuple[tuple[str, tuple[int, ...]], ...] = (
     ("latin", (0x0041, 0x0061)),
     ("cyrillic", (0x0410,)),
     ("greek", (0x0391,)),
@@ -50,7 +50,7 @@ SCRIPT_PROBES: Tuple[Tuple[str, Tuple[int, ...]], ...] = (
 )
 
 #: 文字系统 → 语言代码的确定性映射（不编造，仅由已探测到的 scripts 推导）。
-SCRIPT_LANGUAGES: Dict[str, Tuple[str, ...]] = {
+SCRIPT_LANGUAGES: dict[str, tuple[str, ...]] = {
     "latin": ("en",),
     "cyrillic": ("ru",),
     "greek": ("el",),
@@ -116,12 +116,12 @@ def detect_format(path: Path) -> str:
     return ""
 
 
-def _decode_name_records(data: bytes) -> Dict[int, str]:
+def _decode_name_records(data: bytes) -> dict[int, str]:
     """解析 ``name`` 表：优先英文 Windows(3,1,0x409)，回退任意平台可解码记录。"""
     if len(data) < 6:
         return {}
     _fmt, count, string_offset = struct.unpack(">HHH", data[:6])
-    best: Dict[int, Tuple[int, str]] = {}
+    best: dict[int, tuple[int, str]] = {}
     for index in range(min(count, 512)):
         base = 6 + index * 12
         if base + 12 > len(data):
@@ -151,8 +151,8 @@ def _decode_name_records(data: bytes) -> Dict[int, str]:
     return {name_id: value[1] for name_id, value in best.items()}
 
 
-def _parse_os2(data: Optional[bytes]) -> Dict[str, Any]:
-    out: Dict[str, Any] = {}
+def _parse_os2(data: bytes | None) -> dict[str, Any]:
+    out: dict[str, Any] = {}
     if not data:
         return out
     if len(data) >= 8:
@@ -163,8 +163,8 @@ def _parse_os2(data: Optional[bytes]) -> Dict[str, Any]:
     return out
 
 
-def _parse_head(data: Optional[bytes]) -> Dict[str, Any]:
-    out: Dict[str, Any] = {}
+def _parse_head(data: bytes | None) -> dict[str, Any]:
+    out: dict[str, Any] = {}
     if not data:
         return out
     if len(data) >= 20:
@@ -174,7 +174,7 @@ def _parse_head(data: Optional[bytes]) -> Dict[str, Any]:
     return out
 
 
-def _parse_post(data: Optional[bytes]) -> Dict[str, Any]:
+def _parse_post(data: bytes | None) -> dict[str, Any]:
     if not data or len(data) < 16:
         return {}
     angle_raw = struct.unpack(">i", data[4:8])[0]
@@ -182,7 +182,7 @@ def _parse_post(data: Optional[bytes]) -> Dict[str, Any]:
     return {"italic_angle": angle_raw / 65536.0, "is_fixed_pitch": fixed_pitch}
 
 
-def _parse_fvar(data: Optional[bytes]) -> List[Dict[str, Any]]:
+def _parse_fvar(data: bytes | None) -> list[dict[str, Any]]:
     """解析 ``fvar`` 可变轴；结构不完整时返回空列表（不报错、不编造轴）。"""
     if not data or len(data) < 16:
         return []
@@ -192,7 +192,7 @@ def _parse_fvar(data: Optional[bytes]) -> List[Dict[str, Any]]:
     ) = struct.unpack(">HHHHHHHH", data[:16])
     if axis_size < 20 or axis_count <= 0 or axis_count > 64:
         return []
-    axes: List[Dict[str, Any]] = []
+    axes: list[dict[str, Any]] = []
     for index in range(axis_count):
         offset = axes_offset + index * axis_size
         if offset + 20 > len(data):
@@ -217,8 +217,8 @@ class _CmapTable:
         self.data = data
         self.sub_offset = sub_offset
         self.fmt = fmt
-        self._groups: List[Tuple[int, int]] = []
-        self._starts: List[int] = []
+        self._groups: list[tuple[int, int]] = []
+        self._starts: list[int] = []
         self._seg_count = 0
         self._end_base = self._start_base = self._delta_base = self._range_base = 0
         if fmt == 12:
@@ -226,7 +226,7 @@ class _CmapTable:
                 return
             group_count = struct.unpack(">I", data[sub_offset + 12:sub_offset + 16])[0]
             base = sub_offset + 16
-            groups: List[Tuple[int, int]] = []
+            groups: list[tuple[int, int]] = []
             for index in range(min(group_count, 200000)):
                 offset = base + index * 12
                 if offset + 12 > len(data):
@@ -287,11 +287,11 @@ class _CmapTable:
         return False
 
 
-def _parse_cmap(data: Optional[bytes]) -> Optional[_CmapTable]:
+def _parse_cmap(data: bytes | None) -> _CmapTable | None:
     if not data or len(data) < 4:
         return None
     _version, table_count = struct.unpack(">HH", data[:4])
-    candidates: List[Tuple[int, int, int]] = []
+    candidates: list[tuple[int, int, int]] = []
     for index in range(min(table_count, 64)):
         base = 4 + index * 8
         if base + 8 > len(data):
@@ -316,18 +316,18 @@ def _parse_cmap(data: Optional[bytes]) -> Optional[_CmapTable]:
     return _CmapTable(data, sub_offset, fmt)
 
 
-def _probe_scripts(cmap: Optional[_CmapTable]) -> List[str]:
+def _probe_scripts(cmap: _CmapTable | None) -> list[str]:
     if cmap is None:
         return []
-    scripts: List[str] = []
+    scripts: list[str] = []
     for script, codepoints in SCRIPT_PROBES:
         if any(cmap.has(codepoint) for codepoint in codepoints):
             scripts.append(script)
     return scripts
 
 
-def _derive_languages(scripts: List[str]) -> List[str]:
-    languages: List[str] = []
+def _derive_languages(scripts: list[str]) -> list[str]:
+    languages: list[str] = []
     for script in scripts:
         for code in SCRIPT_LANGUAGES.get(script, ()):
             if code not in languages:
@@ -335,7 +335,7 @@ def _derive_languages(scripts: List[str]) -> List[str]:
     return languages
 
 
-def _classify(name: str, panose: List[int], is_fixed_pitch: bool) -> str:
+def _classify(name: str, panose: list[int], is_fixed_pitch: bool) -> str:
     """分类启发式（仅用于筛选，详情不展示为权威元数据）。"""
     lower = (name or "").casefold()
     if is_fixed_pitch or any(token in lower for token in (
@@ -361,14 +361,14 @@ def _classify(name: str, panose: List[int], is_fixed_pitch: bool) -> str:
     return "sans-serif"
 
 
-def _sfnt_directory(reader: _FileReader, base: int) -> Tuple[bytes, Dict[str, Tuple[str, int, int, int]]]:
+def _sfnt_directory(reader: _FileReader, base: int) -> tuple[bytes, dict[str, tuple[str, int, int, int]]]:
     header = reader.read_at(base, 12)
     sfnt_version = header[:4]
     num_tables = struct.unpack(">H", header[4:6])[0]
     if num_tables <= 0 or num_tables > MAX_TABLES:
         raise FontParseError(ERROR_INVALID_SFNT)
     records = reader.read_at(base + 12, num_tables * 16)
-    tables: Dict[str, Tuple[str, int, int, int]] = {}
+    tables: dict[str, tuple[str, int, int, int]] = {}
     for index in range(num_tables):
         chunk = records[index * 16:index * 16 + 16]
         tag = chunk[:4].decode("latin-1")
@@ -379,14 +379,14 @@ def _sfnt_directory(reader: _FileReader, base: int) -> Tuple[bytes, Dict[str, Tu
     return sfnt_version, tables
 
 
-def _woff_directory(reader: _FileReader) -> Tuple[bytes, Dict[str, Tuple[str, int, int, int]]]:
+def _woff_directory(reader: _FileReader) -> tuple[bytes, dict[str, tuple[str, int, int, int]]]:
     header = reader.read_at(0, 44)
     flavor = header[4:8]
     num_tables = struct.unpack(">H", header[12:14])[0]
     if num_tables <= 0 or num_tables > MAX_TABLES:
         raise FontParseError(ERROR_INVALID_SFNT)
     records = reader.read_at(44, num_tables * 20)
-    tables: Dict[str, Tuple[str, int, int, int]] = {}
+    tables: dict[str, tuple[str, int, int, int]] = {}
     for index in range(num_tables):
         chunk = records[index * 20:index * 20 + 20]
         tag = chunk[:4].decode("latin-1")
@@ -399,9 +399,9 @@ def _woff_directory(reader: _FileReader) -> Tuple[bytes, Dict[str, Tuple[str, in
 
 def _read_table(
     reader: _FileReader,
-    tables: Dict[str, Tuple[str, int, int, int]],
+    tables: dict[str, tuple[str, int, int, int]],
     tag: str,
-) -> Optional[bytes]:
+) -> bytes | None:
     entry = tables.get(tag)
     if entry is None:
         return None
@@ -433,11 +433,11 @@ def _format_label(sfnt_version: bytes, outer: str) -> str:
 def _parse_face_tables(
     reader: _FileReader,
     sfnt_version: bytes,
-    tables: Dict[str, Tuple[str, int, int, int]],
+    tables: dict[str, tuple[str, int, int, int]],
     outer: str,
     face_index: int,
     asset_id: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     fmt = _format_label(sfnt_version, outer)
     name = _decode_name_records(_read_table(reader, tables, "name") or b"")
     os2 = _parse_os2(_read_table(reader, tables, "OS/2"))
@@ -504,7 +504,7 @@ def _parse_face_tables(
     }
 
 
-def parse_font_file(path: Path, asset_id: str) -> List[Dict[str, Any]]:
+def parse_font_file(path: Path, asset_id: str) -> list[dict[str, Any]]:
     """解析字体文件，返回 face 字典列表；不可解析时抛出 ``FontParseError``。"""
     try:
         size = path.stat().st_size
@@ -513,35 +513,34 @@ def parse_font_file(path: Path, asset_id: str) -> List[Dict[str, Any]]:
     if size < 12:
         raise FontParseError(ERROR_INVALID_SFNT)
     try:
-        handle = open(path, "rb")
+        with open(path, "rb") as handle:
+            reader = _FileReader(handle, size)
+            signature = reader.read_at(0, 4)
+            if signature == b"wOF2":
+                raise FontParseError(ERROR_WOFF2_BROTLI_UNAVAILABLE)
+            if signature == b"wOFF":
+                flavor, tables = _woff_directory(reader)
+                return [_parse_face_tables(reader, flavor, tables, "woff", 0, asset_id)]
+            if signature == b"ttcf":
+                header = reader.read_at(0, 12)
+                num_fonts = struct.unpack(">I", header[8:12])[0]
+                if num_fonts <= 0 or num_fonts > MAX_COLLECTION_FACES:
+                    raise FontParseError(ERROR_INVALID_SFNT)
+                offsets_raw = reader.read_at(12, num_fonts * 4)
+                faces: list[dict[str, Any]] = []
+                for index in range(num_fonts):
+                    face_offset = struct.unpack(">I", offsets_raw[index * 4:index * 4 + 4])[0]
+                    sfnt_version, tables = _sfnt_directory(reader, face_offset)
+                    faces.append(
+                        _parse_face_tables(reader, sfnt_version, tables, "collection", index, asset_id)
+                    )
+                return faces
+            if signature in (b"OTTO", b"\x00\x01\x00\x00", b"true", b"typ1"):
+                sfnt_version, tables = _sfnt_directory(reader, 0)
+                return [_parse_face_tables(reader, sfnt_version, tables, "sfnt", 0, asset_id)]
+            raise FontParseError(ERROR_UNSUPPORTED_FORMAT)
     except OSError as exc:
         raise FontParseError(ERROR_FILE_UNREADABLE) from exc
-    with handle:
-        reader = _FileReader(handle, size)
-        signature = reader.read_at(0, 4)
-        if signature == b"wOF2":
-            raise FontParseError(ERROR_WOFF2_BROTLI_UNAVAILABLE)
-        if signature == b"wOFF":
-            flavor, tables = _woff_directory(reader)
-            return [_parse_face_tables(reader, flavor, tables, "woff", 0, asset_id)]
-        if signature == b"ttcf":
-            header = reader.read_at(0, 12)
-            num_fonts = struct.unpack(">I", header[8:12])[0]
-            if num_fonts <= 0 or num_fonts > MAX_COLLECTION_FACES:
-                raise FontParseError(ERROR_INVALID_SFNT)
-            offsets_raw = reader.read_at(12, num_fonts * 4)
-            faces: List[Dict[str, Any]] = []
-            for index in range(num_fonts):
-                face_offset = struct.unpack(">I", offsets_raw[index * 4:index * 4 + 4])[0]
-                sfnt_version, tables = _sfnt_directory(reader, face_offset)
-                faces.append(
-                    _parse_face_tables(reader, sfnt_version, tables, "collection", index, asset_id)
-                )
-            return faces
-        if signature in (b"OTTO", b"\x00\x01\x00\x00", b"true", b"typ1"):
-            sfnt_version, tables = _sfnt_directory(reader, 0)
-            return [_parse_face_tables(reader, sfnt_version, tables, "sfnt", 0, asset_id)]
-        raise FontParseError(ERROR_UNSUPPORTED_FORMAT)
 
 
 def fallback_face(
@@ -550,7 +549,7 @@ def fallback_face(
     family_name: str,
     fmt: str,
     code: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """解析失败时的降级 face：保留条目但所有元数据为空，绝不伪造。"""
     return {
         "asset_id": asset_id,

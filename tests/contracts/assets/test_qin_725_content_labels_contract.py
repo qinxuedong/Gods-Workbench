@@ -19,7 +19,7 @@ from gw.core.errors import CleanroomException
 
 EDITOR = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}
 READONLY = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "readonly"}
-SECRET = "sk-qin725-secret-value-do-not-leak"
+SECRET = "sk-qin725-secret-value-do-not-leak"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 
 @pytest.fixture(autouse=True)

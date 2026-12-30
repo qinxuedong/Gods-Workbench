@@ -92,7 +92,7 @@ class ArtifactLifecycle(StrEnum):
 
 
 class ReviewConclusion(StrEnum):
-    pass_ = "pass"
+    pass_ = "pass"  # noqa: S105  # 审阅结论枚举值，非凭据或密码
     revise = "revise"
     block = "block"
 

@@ -12,7 +12,6 @@ import time
 from pathlib import Path
 
 from playwright.sync_api import expect
-
 from workflow_support import goto_ready, settings_browser
 
 WIDTHS = (724, 900, 1440, 1920)

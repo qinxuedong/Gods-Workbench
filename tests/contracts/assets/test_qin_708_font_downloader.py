@@ -10,7 +10,7 @@ import http.server
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 import pytest
 
@@ -23,7 +23,7 @@ SHA256 = hashlib.sha256(PAYLOAD).hexdigest()
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
-    hits: Dict[str, int] = {}
+    hits: dict[str, int] = {}
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 约定
         path = self.path.split("?", 1)[0]
@@ -76,7 +76,7 @@ def server() -> str:
         httpd.server_close()
 
 
-def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bases: List[str]) -> Dict[str, Path]:
+def _runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bases: list[str]) -> dict[str, Path]:
     data = tmp_path / "data"
     data.mkdir()
     monkeypatch.setenv("GW_RUNTIME_MODE", "test")
@@ -194,8 +194,8 @@ def test_single_flight_deduplicates_concurrent_downloads(
 ) -> None:
     runtime = _runtime(tmp_path, monkeypatch, [f"{server}/ok"])
     dest = runtime["data"] / "preview"
-    results: List[Any] = []
-    errors: List[Any] = []
+    results: list[Any] = []
+    errors: list[Any] = []
 
     def worker() -> None:
         try:
@@ -261,7 +261,7 @@ def test_connect_timeout_governs_connection_phase(
 
 class _FakeSock:
     def __init__(self) -> None:
-        self.timeouts: List[float] = []
+        self.timeouts: list[float] = []
 
     def settimeout(self, value: float) -> None:
         self.timeouts.append(value)
@@ -292,7 +292,7 @@ def test_read_timeout_switches_after_connection(
     monkeypatch.setenv("GW_FONT_CONNECT_TIMEOUT", "0.7")
     monkeypatch.setenv("GW_FONT_READ_TIMEOUT", "2.5")
     response = _FakeResponse(PAYLOAD)
-    captured: Dict[str, Any] = {}
+    captured: dict[str, Any] = {}
 
     class _Opener:
         def open(self, request, timeout=None):  # noqa: ANN001 - 伪造 opener

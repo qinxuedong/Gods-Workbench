@@ -189,7 +189,7 @@ def test_share_expiry_formats_and_enforcement(monkeypatch):
 def test_public_rate_failures_are_durable_bounded_and_counted_before_body(monkeypatch, tmp_path):
     with TestClient(create_app()) as client:
         asset_id = _asset(client)
-        token, _ = _share(client, [asset_id], password="secret")
+        token, _ = _share(client, [asset_id], password="secret")  # noqa: S106  # 测试用例传入占位凭据参数，非真实密钥
         monkeypatch.setattr(review_repo, "_unix_time", lambda: 1_800_000_000)
         for _ in range(120):
             response = client.post(f"{PUBLIC}/{token}/access", json={"password": "wrong"})
@@ -224,7 +224,7 @@ def test_public_body_limit_counts_the_rejected_request():
         assert response.status_code == 413
         assert response.headers["cache-control"] == "private, no-store"
         assert response.headers["x-content-type-options"] == "nosniff"
-        key = "%s:access" % review_repo._hash_token(token)
+        key = f"{review_repo._hash_token(token)}:access"
         assert len(review_repo.state().read()["rate"][key]) == 1
 
 
@@ -362,5 +362,5 @@ const box={FormData:class{get(k){return ({asset_ids:'ast_0001',title:'真实分�
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
     path = Path(__file__).resolve().parents[3] / "web/js/modules/asset-review.js"
-    result = subprocess.run([node, "-e", script, str(path)], capture_output=True, text=True, timeout=20)
+    result = subprocess.run([node, "-e", script, str(path)], capture_output=True, text=True, timeout=20)  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
     assert result.returncode == 0, result.stderr

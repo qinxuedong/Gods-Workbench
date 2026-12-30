@@ -247,7 +247,7 @@ def test_new_process_recovers_real_submitted_active_task(monkeypatch):
             + job_id
             + '"]["status"]); s.shutdown()'
         )
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
             [sys.executable, "-c", script],
             env={**os.environ, "PYTHONPATH": "src"},
             capture_output=True,
@@ -410,7 +410,7 @@ assert entered.wait(5)
 print(response.json()["job_id"],flush=True)
 os._exit(0)
 """
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, "-c", script],
         env={**os.environ, "PYTHONPATH": "src"},
         capture_output=True,

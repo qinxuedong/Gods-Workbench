@@ -67,6 +67,7 @@ def _parse_frame_rate(raw: Any) -> float:
         if math.isfinite(rate) and rate > 0:
             return rate
     _fail(503, "MEDIA_PROBE_FAILED", "视频帧率缺失或无效")
+    raise AssertionError("unreachable")
 
 
 def _probe_metadata(path: Path) -> dict[str, Any]:
@@ -74,7 +75,7 @@ def _probe_metadata(path: Path) -> dict[str, Any]:
     if not ffprobe:
         _fail(503, "FFMPEG_NOT_AVAILABLE", "本地媒体处理依赖不可用")
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # noqa: S603  # 仅以参数列表调用受控本地工具，不启用 shell 解析
             [
                 ffprobe,
                 "-v",

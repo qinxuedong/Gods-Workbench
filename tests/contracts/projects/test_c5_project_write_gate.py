@@ -6,10 +6,10 @@ import hashlib
 
 from fastapi.testclient import TestClient
 
-OWNER_TOKEN = "c5-t2-owner-token"
-ADMIN_TOKEN = "c5-t2-admin-token"
-GOVERNOR_TOKEN = "c5-t2-governor-token"
-READER_TOKEN = "c5-t2-reader-token"
+OWNER_TOKEN = "c5-t2-owner-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+ADMIN_TOKEN = "c5-t2-admin-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+GOVERNOR_TOKEN = "c5-t2-governor-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
+READER_TOKEN = "c5-t2-reader-token"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
 OWNER = {"Authorization": f"Bearer {OWNER_TOKEN}", "X-User-Role": "editor"}
 ADMIN = {"Authorization": f"Bearer {ADMIN_TOKEN}", "X-User-Role": "admin"}

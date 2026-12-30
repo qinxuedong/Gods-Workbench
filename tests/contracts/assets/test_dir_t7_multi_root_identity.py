@@ -15,13 +15,13 @@ from fastapi.testclient import TestClient
 
 from gw.api.app import create_app
 from gw.asset_library import repository as local_asset_repo
-from gw.asset_registry import index_jobs, repository as registry_repo
+from gw.asset_registry import index_jobs
+from gw.asset_registry import repository as registry_repo
 from gw.asset_registry.media_probe import _local_video
 from gw.core import storage
 from gw.core.errors import CleanroomException
 from gw.video_tasks.service import VideoTaskService
 from gw.video_tasks.store import VideoTaskStore
-
 
 BASE = "/api/asset-registry"
 AUTH = {"Authorization": "Bearer cleanroom-test", "X-User-Role": "editor"}

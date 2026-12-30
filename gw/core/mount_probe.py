@@ -43,7 +43,6 @@ from gw.core.storage_paths import (
     root_identity_id,
 )
 
-
 _MOUNT_PROBE_SLOTS = threading.BoundedSemaphore(4)
 
 MOUNT_PROBE_TIMEOUT_SECONDS = 0.75
@@ -129,9 +128,7 @@ def paths_physically_equivalent(path_a: str | Path, path_b: str | Path) -> bool:
         pass
     if verify_mount_alias(norm_a, norm_b) is True:
         return True
-    if verify_mount_alias(norm_b, norm_a) is True:
-        return True
-    return False
+    return verify_mount_alias(norm_b, norm_a) is True
 
 def _probe_mount_sync(raw_path: str) -> dict[str, str | bool]:
     candidate = Path(raw_path)
@@ -313,14 +310,13 @@ def _disk_partition_info(raw_path: str) -> tuple[str, str, str]:
         root = mp_key.rstrip("/\\")
         separator = "\\" if ntpath.splitdrive(mp_key)[0] else "/"
         prefix = root + separator
-        if key == mp_key or key.startswith(prefix):
-            if best is None or len(mp_key) > best[0]:
-                best = (
-                    len(mp_key),
-                    str(getattr(partition, "fstype", "") or ""),
-                    str(getattr(partition, "device", "") or ""),
-                    mountpoint,
-                )
+        if (key == mp_key or key.startswith(prefix)) and (best is None or len(mp_key) > best[0]):
+            best = (
+                len(mp_key),
+                str(getattr(partition, "fstype", "") or ""),
+                str(getattr(partition, "device", "") or ""),
+                mountpoint,
+            )
     if best is None and os.name != "nt":
         try:
             with open("/proc/self/mounts", encoding="utf-8", errors="ignore") as handle:
@@ -333,9 +329,10 @@ def _disk_partition_info(raw_path: str) -> tuple[str, str, str]:
                         mp_key = physical_path_key(mountpoint)
                     except CleanroomException:
                         continue
-                    if key == mp_key or key.startswith(mp_key.rstrip("/") + "/"):
-                        if best is None or len(mp_key) > best[0]:
-                            best = (len(mp_key), fstype, device, mountpoint)
+                    if (
+                        key == mp_key or key.startswith(mp_key.rstrip("/") + "/")
+                    ) and (best is None or len(mp_key) > best[0]):
+                        best = (len(mp_key), fstype, device, mountpoint)
         except OSError:
             pass
     if best is None:
@@ -352,9 +349,7 @@ def _is_network_filesystem(fstype: str, device: str) -> bool:
         ("//?/", "//./")
     ):
         return True
-    if re.match(r"^[^/\s]+:/", normalized_device):
-        return True
-    return False
+    return bool(re.match(r"^[^/\s]+:/", normalized_device))
 
 def describe_storage_link(raw_path: str) -> dict[str, Any]:
     """判定单个挂载路径为本地磁盘还是远端网络共享。"""

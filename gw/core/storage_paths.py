@@ -26,7 +26,6 @@ from pathlib import Path
 from typing import Any
 
 from gw.core.errors import CleanroomException
-from gw.core.runtime_paths import RUNTIME_PATH_ENV_NAMES
 from gw.core.json_state import DATA_DIR_ENV, _file_for
 from gw.core.path_security import (
     _allowed_root_relative_path,
@@ -39,7 +38,7 @@ from gw.core.path_security import (
     normalize_directory_path,
     validate_directory_path,
 )
-
+from gw.core.runtime_paths import RUNTIME_PATH_ENV_NAMES
 
 ALLOWED_ROOTS_ENV = "GW_ALLOWED_ROOTS"
 
@@ -327,9 +326,7 @@ def _is_network_path(raw_path: str) -> bool:
             pass
         if _mapped_drive_unc(raw_path):
             return True
-        if drive_type == 1 and _persisted_network_drive(drive):
-            return True
-        return False
+        return bool(drive_type == 1 and _persisted_network_drive(drive))
     return bool(_mapped_drive_unc(raw_path))
 
 def _network_root_path(raw_path: str) -> str | None:

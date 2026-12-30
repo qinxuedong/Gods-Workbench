@@ -979,7 +979,7 @@ def test_ac3_r1_progress_persist_failure_does_not_block_enrichment(
 ):
     """R1（B4）：水位/进度落盘失败只记不含本地路径的日志，富化继续跑完。"""
     _make_files(index_runtime, ["persist-a.bin", "persist-b.bin"])
-    secret_path = "qin781-secret/b2-progress.json"
+    secret_path = "qin781-secret/b2-progress.json"  # noqa: S105  # 测试用例固定占位凭据或常量，非真实密钥
 
     def disk_broken(self, job):
         raise OSError(f"[Errno 28] No space left on device: {secret_path}")

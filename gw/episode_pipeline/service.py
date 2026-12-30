@@ -16,14 +16,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from copy import deepcopy
 import contextlib
 import json
 import math
 import os
-from typing import Any
 import uuid
+from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from typing import Any
 
 from gw.core import storage
 from gw.core.errors import CleanroomException, VersionConflictException
@@ -41,13 +41,8 @@ def _require_ascii_identifier(value: Any, *, field: str, code: str) -> str:
         raise CleanroomException(400, code, f"{field} 必须是字符串")
     cleaned = value.strip()
     if (
-        not cleaned
-        or len(cleaned) > 128
-        or not cleaned.isascii()
-        or any(ch.isspace() for ch in cleaned)
-        or "/" in cleaned
-        or "\\" in cleaned
-        or ":" in cleaned
+        not cleaned or len(cleaned) > 128 or not cleaned.isascii()
+        or any(ch.isspace() for ch in cleaned) or any(ch in cleaned for ch in ("/", "\\", ":"))
     ):
         raise CleanroomException(400, code, f"{field} 必须是非空 ASCII 稳定标识")
     return cleaned
@@ -550,7 +545,8 @@ def migrate_legacy_lut_override(
     """
     if isinstance(raw_lut, Mapping):
         normalized = repository.validate_timeline_clip_lut(raw_lut)
-        assert normalized is not None
+        if normalized is None:
+            raise RuntimeError("normalized lut missing")
         return normalized
     if not isinstance(raw_lut, str) or not raw_lut.strip():
         raise CleanroomException(
@@ -603,7 +599,8 @@ def migrate_legacy_lut_override(
         normalized = repository.validate_timeline_clip_lut(
             {"lut_asset_id": asset_id, "intensity": 1.0}
         )
-        assert normalized is not None
+        if normalized is None:
+            raise RuntimeError("normalized lut missing")
         return normalized
     if not asset_id:
         raise CleanroomException(

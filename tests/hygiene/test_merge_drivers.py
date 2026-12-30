@@ -292,8 +292,8 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
         "GIT_COMMITTER_NAME": "merge-driver-test",
         "GIT_COMMITTER_EMAIL": "merge-driver-test@example.invalid",
     }
-    return subprocess.run(
-        ["git", *args], cwd=root, check=False, capture_output=True, text=True, env=env
+    return subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+        ["git", *args], cwd=root, check=False, capture_output=True, text=True, env=env  # noqa: S607  # 测试调用系统 PATH 中的受控命令行工具
     )
 
 
@@ -494,7 +494,7 @@ def test_real_git_merge_keeps_theirs_hash_when_working_tree_lags(tmp_path: Path)
 def test_repository_registry_passes_check(repo_root: Path):
     """CI 兜底：网页端合并绕过驱动后，本用例仍会以修复命令失败。"""
     script = repo_root / "scripts" / "fix-hygiene-registry.py"
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
         [sys.executable, str(script), "--check"],
         cwd=repo_root,
         check=False,

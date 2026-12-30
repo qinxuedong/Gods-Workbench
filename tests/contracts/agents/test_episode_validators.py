@@ -1,5 +1,11 @@
 """Tests for deterministic episode validators."""
 
+from gw.agent_episode.models import EpisodeInputArtifact
+from gw.agent_episode.validators import (
+    input_set_issues,
+    validate_approval_safety_inputs,
+    validate_stage_payload,
+)
 from gw.agent_runtime.models import (
     ArtifactLifecycle,
     ArtifactRef,
@@ -10,12 +16,7 @@ from gw.agent_runtime.models import (
     UtcDateTime,
     Version,
 )
-from gw.agent_episode.models import EpisodeInputArtifact
-from gw.agent_episode.validators import (
-    input_set_issues,
-    validate_approval_safety_inputs,
-    validate_stage_payload,
-)
+
 
 def test_input_set_issues():
     # Helper to make artifacts

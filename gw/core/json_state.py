@@ -29,7 +29,6 @@ from gw.core.errors import CleanroomException
 from gw.core.runtime_paths import RuntimePathError, resolve_runtime_paths
 from gw.core.write_window import guard_write
 
-
 DATA_DIR_ENV = "GW_DATA_DIR"
 
 DEFAULT_FOLDER = "GodsWorkbench"
@@ -57,10 +56,8 @@ def write_file_atomic(target: Path, data: bytes) -> int:
             os.fsync(handle.fileno())
         os.replace(partial, target)
     except Exception:
-        try:
+        with contextlib.suppress(OSError):
             partial.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
     return len(data)
 
