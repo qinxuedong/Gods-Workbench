@@ -10,8 +10,19 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext, runInContext} from 'node:vm';
 
-const controllerSource = readFileSync(
-    new URL('../../web/js/controllers/workflow-controller.js', import.meta.url), 'utf8');
+const controllerSource = [
+  '../../web/js/modules/workflow/workflow-state.js',
+  '../../web/js/modules/workflow/workflow-normalize.js',
+  '../../web/js/modules/workflow/workflow-catalog.js',
+  '../../web/js/modules/workflow/workflow-comfy-bridge.js',
+  '../../web/js/modules/workflow/workflow-editor.js',
+  '../../web/js/modules/workflow/workflow-media.js',
+  '../../web/js/modules/workflow/workflow-canvas.js',
+  '../../web/js/modules/workflow/workflow-runner.js',
+  '../../web/js/modules/workflow/workflow-import.js',
+  '../../web/js/modules/workflow/workflow-events.js',
+  '../../web/js/controllers/workflow-controller.js',
+].map(p => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 const promptFixture = JSON.parse(readFileSync(
     new URL('../contracts/fixtures/runninghub/workflow_2108837566177959938_api_prompt_synthetic.json',
         import.meta.url), 'utf8'));

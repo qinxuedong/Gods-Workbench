@@ -405,7 +405,19 @@ test('AC1/AC5/AC6 静态门禁：旧浮窗 DOM/CSS 与 9 处原生 alert 已清�
   assert.match(projectsCtrl, /\bshowToast\s*[,}]/, '保留 projects-controller.js 的 showToast 导出');
   assert.doesNotMatch(projectsCtrl, /workbenchToastContainer/);
 
-  const workflowCtrl = read('web/js/controllers/workflow-controller.js');
+  const workflowCtrl = [
+    'web/js/modules/workflow/workflow-state.js',
+    'web/js/modules/workflow/workflow-normalize.js',
+    'web/js/modules/workflow/workflow-catalog.js',
+    'web/js/modules/workflow/workflow-comfy-bridge.js',
+    'web/js/modules/workflow/workflow-editor.js',
+    'web/js/modules/workflow/workflow-media.js',
+    'web/js/modules/workflow/workflow-canvas.js',
+    'web/js/modules/workflow/workflow-runner.js',
+    'web/js/modules/workflow/workflow-import.js',
+    'web/js/modules/workflow/workflow-events.js',
+    'web/js/controllers/workflow-controller.js',
+  ].map(read).join('\n');
   assert.match(workflowCtrl, /GWTopbarStatus/);
   assert.match(workflowCtrl, /bus\.announce\(/);
   assert.doesNotMatch(workflowCtrl, /getElementById\(['"]toastBanner['"]\)/);

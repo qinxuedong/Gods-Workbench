@@ -5,7 +5,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {webcrypto} from 'node:crypto';
 
-const source = readFileSync(new URL('../../web/js/controllers/workflow-controller.js', import.meta.url), 'utf8');
+const source = [
+  '../../web/js/modules/workflow/workflow-state.js',
+  '../../web/js/modules/workflow/workflow-normalize.js',
+  '../../web/js/modules/workflow/workflow-catalog.js',
+  '../../web/js/modules/workflow/workflow-comfy-bridge.js',
+  '../../web/js/modules/workflow/workflow-editor.js',
+  '../../web/js/modules/workflow/workflow-media.js',
+  '../../web/js/modules/workflow/workflow-canvas.js',
+  '../../web/js/modules/workflow/workflow-runner.js',
+  '../../web/js/modules/workflow/workflow-import.js',
+  '../../web/js/modules/workflow/workflow-events.js',
+  '../../web/js/controllers/workflow-controller.js',
+].map(p => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 const results = {};
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
