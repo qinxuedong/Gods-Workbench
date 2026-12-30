@@ -23,9 +23,11 @@ import { setDetailMediaCanvasRawObjectBox, setDetailMediaCanvasSelection } from 
 import { ASSET_DETAIL_MEDIA_LIBRARY_COLLAPSED_KEY, ASSET_DETAIL_MEDIA_LIBRARY_WIDTH_KEY, activeRegistryVisibleAssets, activeTab, apiJsonResponse, assetBoardById, assetThumb, boardFolderSelection, boardGroupSelection, boardReferenceCanvasSelection, boardSourceSelection, canvasAssetsData, customBoardFolderTree, detailActiveImageItem, detailMediaCanvasItems, detailMediaCanvasLibraryCollapsed, detailMediaCanvasLibraryRootItemsCache, detailMediaCanvasLibraryThumbSize, detailMediaCanvasLibraryWidth, detailMediaCanvasPersistId, detailMediaLibraryDragId, detailViewerState, detailViewerType, detailViewerUrl, escapeAttr, escapeHtml, gwSetDetailMediaCanvasLibraryWidth, normalizeRegistryAsset, refreshIcons, registryAssetExtension, registryAssetFolderPath, registryAssetMatchesFolder, registryAssets, registryBoardCustomGroups, registryDetail, registryFacets, registryTotal, root, setDetailMediaCanvasLibraryCollapsed, setDetailMediaLibraryDragId, setStatus } from '../asset-manager.js';
 import { GW_DEFERRED } from './state.js';
 import assetManagerApi from './api.js';
-import { customAssetLibraryAllItems } from './organize.js';
+import { customAssetLibraryAllItems } from './organize-libraries.js';
 import { detailReferenceCanvasCoverflowAssets } from './coverflow-bridge.js';
-import { detailViewerItems, detailViewerMetaRows, detailViewerTypeLabel, renderDetailViewer, renderDetailViewerInspectorContent, scheduleDetailMediaVideoDockPosition } from './preview.js';
+import { renderDetailViewer, renderDetailViewerInspectorContent } from './preview-inspector-render.js';
+import { detailViewerItems, detailViewerMetaRows, detailViewerTypeLabel } from './preview-inspector.js';
+import { scheduleDetailMediaVideoDockPosition } from './preview-video.js';
 import { detailViewerTags } from './tags.js';
 
 function detailMediaCanvasInitialLibraryScope(originTab=activeTab){

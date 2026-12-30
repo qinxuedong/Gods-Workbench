@@ -19,9 +19,9 @@ import { expectedAssetLibraryVersions } from './organize-libraries.js';
 import { loadProjectBoard } from './organize-projects.js';
 import { activeAssetCategoryId, activeAssetLibrary, activeAssetLibraryId, activeProjectId, activeTab, apiJsonResponse, assetBoardById, assetClipboard, assetKind, assetLibraries, assetLibrary, assetMoveTarget, boardFolderSelection, boardGroupSelection, detailViewerState, detailViewerVideo, escapeHtml, findAssetItem, gwSetAssetClipboard, refreshRegistryAssets, refreshRegistryFacetData, registryActiveSelectedIds, registryArchiveBusy, registryBoardCustomGroups, registryBoardGroupKey, registryCustomGroups, registryPdfBusy, registrySelectedIds, render, requireExpectedVersion, selectedAssetId, selectedAssetIds, selectedProjectEntityId, setAssetLibrary, setPendingBatchDelete, setRegistryArchiveBusy, setRegistryGroupMode, setRegistryPdfBusy, setSelectedAssetId, setStatus } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { formatDetailVideoTime, renderDetailViewer } from './preview.js';
-import { saveRegistryCustomGroups, saveRegistryViewSettings } from './settings.js';
-
+import { renderDetailViewer } from './preview-inspector-render.js';
+import { formatDetailVideoTime } from './preview-video.js';
+import { saveRegistryCustomGroups, saveRegistryViewSettings } from './settings-roots-render.js';
 function selectedAsset(){
     const items = currentAssetItems();
     return items.find(item => item.id === selectedAssetId) || items[0] || null;

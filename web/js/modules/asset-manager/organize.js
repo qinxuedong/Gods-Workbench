@@ -114,14 +114,13 @@ GW_DEFERRED['organize'] = {
     togglePreviewDeleteCategory,
 };
 
-export * from './organize-batch-ops.js';
-export * from './organize-boards.js';
-export * from './organize-boards-render.js';
-export * from './organize-dialogs.js';
-export * from './organize-folders.js';
-export * from './organize-folders-actions.js';
-export * from './organize-folders-render.js';
-export * from './organize-libraries.js';
-export * from './organize-libraries-render.js';
-export * from './organize-projects.js';
-export * from './organize-prompts.js';
+export { assetDownloadName, copyDetailVideoFrameToClipboard, downloadRegistryPdf, downloadUrl, registryDownloadName, selectedAssetImageItems } from './organize-batch-ops.js';
+export { closeBoardSourceModal, runAssetBoardOneTimeMigration } from './organize-boards-render.js';
+export { cancelAssetBoardMigration } from './organize-boards.js';
+export { closeBoardEditModal, closeCustomBoardFolderCreateModal, confirmPhysicalRootReuseModal, handleAssetOrganizeOverlayClick } from './organize-dialogs.js';
+export { closeBoardCreatePathBrowser, formatModelCount, syncBoardCreateDraftFromDom, textVersionActionLabel } from './organize-folders-actions.js';
+export { currentAssetItems } from './organize-folders-render.js';
+export { activateAssetBoard, assetKindLabel, attachPathToAssetBoard } from './organize-folders.js';
+export { closeCreateLibraryModal } from './organize-libraries-render.js';
+export { beginDetailMediaLibraryDrag, currentWorkflowItems, customAssetLibraryAllItems, importDetailVideoBlobToLibrary, renderDetailFontLibrary, saveDetailImageEditorToLibrary, toggleDetailFontLibrary } from './organize-libraries.js';
+export { currentPromptItems, detailViewerPromptText } from './organize-prompts.js';

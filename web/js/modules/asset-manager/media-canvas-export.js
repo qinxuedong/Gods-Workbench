@@ -24,8 +24,8 @@ import { syncDetailReferenceTitleFromDom } from './media-canvas-viewport-render.
 import { apiJsonResponse, assetBoardById, assetPreviewUrl, boardFolderSelection, detailMediaCanvasAnnotations, detailMediaCanvasDrawings, detailMediaCanvasExpandedObjectIds, detailMediaCanvasGroup, detailMediaCanvasGroups, detailMediaCanvasItems, detailMediaCanvasObjectIds, detailMediaCanvasPersistId, detailMediaCanvasRawObjectIds, detailMediaCanvasSelectionOrder, detailViewerState, detailViewerType, detailViewerUrl, normalizeRegistryAsset, registryAssets, registryTotal, registryTotalKnown, setActiveCanvasAssetCanvasId, setActiveCanvasAssetCategory, setCanvasAssetsData, setRegistryAssets, setRegistryTotal, setStatus, showAssetFailure, showAssetNotice } from '../asset-manager.js';
 import assetManagerApi from './api.js';
 import { normalizeCanvasAssetState } from './canvas-bridge.js';
-import { renderDetailViewer } from './preview.js';
-import { signalFlowAccentColor } from './settings.js';
+import { renderDetailViewer } from './preview-inspector-render.js';
+import { signalFlowAccentColor } from './settings-preferences.js';
 import { workflowSourceId } from './workflow-assets.js';
 
 function detailMediaCanvasExportContent(scopeOverride=''){

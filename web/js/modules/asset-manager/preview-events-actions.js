@@ -27,12 +27,16 @@ import { scheduleDetailTextConsoleStats, setDetailTextZoom } from './preview-doc
 import { setDetailVideoRatePreset } from './preview-video-render.js';
 import { syncDetailTextGutter, updateDetailTextSearchCount } from './preview-document.js';
 import { ASSET_DETAIL_MEDIA_LIBRARY_SIZE_KEY, detailImageEditorState, detailMediaCanvasColorSnapshot, detailMediaCanvasItems, detailMediaCanvasLibraryThumbSize, detailMediaCanvasPersistId, detailMediaCanvasSelectedIds, detailViewerState, detailViewerType, detailViewerVideo, detailViewerVideoItem, setDetailMediaCanvasColorSnapshot, setDetailMediaCanvasLibraryThumbSize, setStatus, thumbnailGeneratorState } from '../asset-manager.js';
-import { activateDetailMediaCanvasItem, addDetailMediaCanvasLibraryItem, applyDetailMediaCanvasAnnotationColor, beginDetailMediaCanvasAnnotationEdit, beginDetailReferenceTitleEdit, cancelDetailReferenceTitleEdit, closeDetailMediaSelectMenus, commitDetailReferenceTitleEdit, detailMediaCanvasLibraryItems, fitDetailMediaCanvasAnnotationToText, loadDetailMediaCanvasLibraryRoot, pushDetailMediaCanvasHistory, refreshDetailMediaCanvasLibraryGrid } from './media-canvas.js';
-import { beginDetailMediaLibraryDrag, syncBoardCreateDraftFromDom } from './organize.js';
+import { applyDetailMediaCanvasAnnotationColor, beginDetailMediaCanvasAnnotationEdit, fitDetailMediaCanvasAnnotationToText, pushDetailMediaCanvasHistory } from './media-canvas-annotations.js';
+import { addDetailMediaCanvasLibraryItem, detailMediaCanvasLibraryItems, loadDetailMediaCanvasLibraryRoot, refreshDetailMediaCanvasLibraryGrid } from './media-canvas-library.js';
+import { closeDetailMediaSelectMenus } from './media-canvas-selection-render.js';
+import { activateDetailMediaCanvasItem, beginDetailReferenceTitleEdit, cancelDetailReferenceTitleEdit, commitDetailReferenceTitleEdit } from './media-canvas-viewport-actions.js';
+import { syncBoardCreateDraftFromDom } from './organize-folders-actions.js';
+import { beginDetailMediaLibraryDrag } from './organize-libraries.js';
 import { detailImageEditorCanvasPoint } from './canvas-bridge.js';
 import { setDetailLutStrength, setDetailMediaNodeLutStrength } from './lut.js';
-import { syncProjectDirectoryTemplateDraft, updateThumbnailCacheExclusionHint } from './settings.js';
-
+import { syncProjectDirectoryTemplateDraft } from './settings-templates.js';
+import { updateThumbnailCacheExclusionHint } from './settings-thumbnails.js';
 document.addEventListener('dblclick', event => {
     const referenceTitleDisplay = event.target.closest?.('[data-detail-reference-title-display]');
     if(referenceTitleDisplay){

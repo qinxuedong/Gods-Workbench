@@ -20,7 +20,7 @@ import { openStorageSettings, renderGlobalDirectorySettings } from './settings-d
 import { DEFAULT_LOCAL_LIBRARY_NAME, apiJsonResponse, canManageAllowedRoots, directoryFieldInput, escapeAttr, escapeHtml, loadAssetAllowedRootPaths, loadRegistryPrincipal, refreshIcons, root, setStatus, storageCleanName, storageExtraDefaultName } from '../asset-manager.js';
 import assetManagerApi from './api.js';
 import assetManagerHttp from './http.js';
-import { markAssetFloatingSurface } from './preview.js';
+import { markAssetFloatingSurface } from './preview-lightbox.js';
 import { pathCompareKey } from './path-utils.js';
 
 function setWorkspaceSettingsState(patch={}){ settingsState.workspaceSettingsState = {...settingsState.workspaceSettingsState, ...patch}; }

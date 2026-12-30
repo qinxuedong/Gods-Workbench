@@ -18,9 +18,8 @@ import { organizeState, MIGRATION_ALIAS_REASON, MIGRATION_AUTH_REASON, MIGRATION
 import { renderBoardSourceModal } from './organize-boards-render.js';
 import { writePersistedBoardNavigation } from './organize-folders.js';
 import { ASSET_BOARD_MIGRATION_LOCK_KEY, ASSET_BOARD_MIGRATION_TAB_ID, ASSET_BOARD_SETTINGS_KEY, allowedRootSettingsState, boardMigrationSeq, boardMigrationState, boardSourceState, cancelActiveBoardMigration, escapeHtml, loadAssetAllowedRootPaths, localLibraries, notifyShellTreeSnapshot, readBoardNavigationState, refreshIcons, refreshRegistryFacetData, render, renderBoardNavigation, setBoardMigrationState, setBoardNavigationState, setBoardSourceState, setStatus, storageExtraLocalEntries } from '../asset-manager.js';
-import { isAbsoluteDirectoryPath } from './settings.js';
-import { markAssetFloatingSurface } from './preview.js';
-
+import { isAbsoluteDirectoryPath } from './settings-roots.js';
+import { markAssetFloatingSurface } from './preview-lightbox.js';
 function notifyBoardMigrationSeqChanged(){
     for(const fn of [...boardMigrationCancelListeners]){
         try { fn(); } catch(_) {}

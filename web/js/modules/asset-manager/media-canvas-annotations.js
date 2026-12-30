@@ -21,10 +21,12 @@ import { detailMediaCanvasSelectedAnnotation } from './media-canvas-selection-re
 import { detailMediaCanvasWorldPoint, syncDetailMediaCanvasGeometryDom, syncDetailReferenceTitleFromDom } from './media-canvas-viewport-render.js';
 import { exportDetailMediaCanvas, saveDetailMediaCanvasImage } from './media-canvas-export.js';
 import { canvasAssetsData, detailActiveImageItem, detailImageVersionAssetId, detailMediaCanvasAnnotationSnapshot, detailMediaCanvasAnnotations, detailMediaCanvasDrawings, detailMediaCanvasItems, detailMediaCanvasSelectedIds, detailMediaCanvasSelectionObjectId, detailViewerState, detailViewerType, escapeAttr, escapeHtml, setDetailMediaCanvasAnnotationSnapshot, setStatus } from '../asset-manager.js';
-import { detailCurrentImageVersion, detailImageVersionActions, detailImageVersionLabel, detailImageVersionPreviewUrl, detailImageVersionSwitchStatus, positionDetailMediaVideoDock, renderDetailViewer, showDetailPreview } from './preview.js';
+import { detailCurrentImageVersion, detailImageVersionActions, detailImageVersionLabel, detailImageVersionPreviewUrl, detailImageVersionSwitchStatus } from './preview-image.js';
+import { showDetailPreview } from './preview-inspector-actions.js';
+import { renderDetailViewer } from './preview-inspector-render.js';
+import { positionDetailMediaVideoDock } from './preview-video.js';
 import { formatDate } from './formatters.js';
-import { signalFlowAccentColor } from './settings.js';
-
+import { signalFlowAccentColor } from './settings-preferences.js';
 function openReferenceCanvasDetail(canvasId){
     const item = (canvasAssetsData.items || []).find(value => value.canvas_id === canvasId && ['image','video'].includes(detailViewerType('canvas-asset',value)));
     if(!item){ setStatus('当前参考画布没有可预览的图片或视频'); return; }

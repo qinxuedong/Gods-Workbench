@@ -19,8 +19,7 @@ import { detailVideoAudioGraph } from './preview-audio.js';
 import { detailVideoPoint, detailVideoSceneSliceAxisPreference, detailViewerVideoState, formatDetailVideoTime, syncDetailVideoControls } from './preview-video.js';
 import { apiJsonResponse, detailMediaCanvasPersistId, detailViewerItem, detailViewerState, detailViewerVideo, detailViewerVideoItem, mergeRegistryAssetUpdate, normalizeRegistryAsset, setStatus } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { mergeResolvedReferenceAsset } from './media-canvas.js';
-
+import { mergeResolvedReferenceAsset } from './media-canvas-viewport-render.js';
 function setDetailVideoVuUnavailable(controls){
     if(!controls) return;
     controls.querySelectorAll('[data-detail-video-vu-fill]').forEach(fill=>{fill.style.width='0%';});

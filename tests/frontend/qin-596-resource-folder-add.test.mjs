@@ -30,7 +30,7 @@ test('QIN-596 AC5: 前端拒绝清单纯函数逐条（双端一致）', () => {
   const settingsStateSrc = readFileSync(new URL('../../web/js/modules/asset-manager/settings-state.js', import.meta.url), 'utf8');
   const settingsRootsSrc = readFileSync(new URL('../../web/js/modules/asset-manager/settings-roots.js', import.meta.url), 'utf8');
   const cStart = settingsStateSrc.indexOf('export const RESOURCE_FOLDER_BLOCKED_WIN_SEGMENTS');
-  const cEnd = settingsStateSrc.indexOf('// 域函数面注册', cStart);
+  const cEnd = settingsStateSrc.indexOf('export const directoryScanState', cStart);
   const fStart = settingsRootsSrc.indexOf('function describeResourceFolderPathRejection');
   const fEnd = settingsRootsSrc.indexOf('async function ensureCreateLibraryPathAllowedRoot');
   assert.ok(cStart > 0 && cEnd > cStart && fStart > 0 && fEnd > fStart);

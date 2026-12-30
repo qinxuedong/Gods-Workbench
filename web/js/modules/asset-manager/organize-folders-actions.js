@@ -19,10 +19,10 @@ import { assetKindLabel, assetViewSubtitle, assetViewTitle } from './organize-fo
 import { assetOrganizeMoveOne, assetOrganizeRefresh, currentAssetItems, normalizeAssetState, showAssetOrganizeToast } from './organize-folders-render.js';
 import { renderAssetClipboardBar, selectedAsset, selectedAssetImageItems } from './organize-batch-ops.js';
 import { activeAssetCategory, activeAssetClassFilter, activeAssetLibrary, apiJsonResponse, assetAllowedRootPaths, assetCategories, assetClassifyBusy, assetLibraries, assetLibrary, assetLibraryVersionForItem, assetManageMode, assetOrganizeLeafName, assetQuery, assetThumb, escapeAttr, escapeHtml, findAssetItem, localLibraries, registryAssets, render, renderAssetTreePanel, root, selectedAssetId, selectedAssetIds, setAssetLibrary, setLocalLibraries, setPendingDeleteAssetId, setSelectedAssetId, setStatus, storageSettingsState } from '../asset-manager.js';
-import { applyStorageSettingsData } from './settings.js';
+import { applyStorageSettingsData } from './settings-directory-browser.js';
 import assetManagerApi from './api.js';
 import { formatDate } from './formatters.js';
-import { renderAssetDetail } from './preview.js';
+import { renderAssetDetail } from './preview-inspector.js';
 import { renderLocalClipboardBar, renderUploadCard } from './upload.js';
 
 async function assetOrganizeMoveAssets(assetIds=[], destRootId='', destPath=''){

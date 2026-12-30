@@ -20,8 +20,8 @@ import { hydrateDetailRegistryAsset, syncActiveDetailMediaFromDom } from './prev
 import { markAssetFloatingSurface } from './preview-lightbox.js';
 import { VIDEO_STORYBOARD_IMAGE_STYLE, VIDEO_STORYBOARD_LARGE_STYLE, apiJsonResponse, detailMediaCanvasItems, detailMediaCanvasPersistId, detailViewerState, detailViewerVideoItem, escapeAttr, escapeHtml, refreshIcons, refreshRegistryAssets, render, setStatus, setThumbnailCacheVersion, setThumbnailGeneratorState, thumbnailGeneratorState, videoStoryboardImageCache } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { renderStorageSettingsModal, thumbnailGeneratorAssetIds } from './settings.js';
-
+import { renderStorageSettingsModal } from './settings-directory-browser.js';
+import { thumbnailGeneratorAssetIds } from './settings-thumbnails.js';
 async function generateBoardVideoStoryboards(){
     const ids = thumbnailGeneratorAssetIds();
     if(!ids.length || thumbnailGeneratorState.generatingStoryboards) return;

@@ -20,9 +20,9 @@ import { renderDetailViewer } from './preview-inspector-render.js';
 import { detailImageEditorCanvasPoint, drawDetailImageEditorCanvas } from './canvas-bridge.js';
 import { detailImageEditorState, setDetailImageEditorState, setStatus } from '../asset-manager.js';
 import { restoreDetailImageEditorCoverflow } from './coverflow-bridge.js';
-import { saveDetailImageEditorAs, saveDetailImageEditorVersion, signalFlowAccentColor } from './settings.js';
-import { saveDetailImageEditorToLibrary } from './organize.js';
-
+import { signalFlowAccentColor } from './settings-preferences.js';
+import { saveDetailImageEditorAs, saveDetailImageEditorVersion } from './settings-roots-render.js';
+import { saveDetailImageEditorToLibrary } from './organize-libraries.js';
 async function closeDetailImageEditor({save=true}={}){
     const state = detailImageEditorState;
     if(!state || state.saving) return;

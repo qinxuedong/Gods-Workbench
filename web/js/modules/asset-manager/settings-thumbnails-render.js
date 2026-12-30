@@ -20,7 +20,7 @@ import { applyThumbnailSettingsSnapshot, renderThumbnailCacheBlock, renderThumbn
 import { activeTab, apiJsonResponse, assetBoardById, escapeAttr, escapeHtml, loadRegistryPrincipal, localLibraries, refreshIcons, registryActiveSelectedIds, registryPrincipal, registryPrincipalLoading, render, setStatus, setThumbnailCacheVersion, setThumbnailGeneratorState, storageSettingsState, thumbnailGeneratorState } from '../asset-manager.js';
 import assetManagerApi from './api.js';
 import assetManagerHttp from './http.js';
-import { markAssetFloatingSurface } from './preview.js';
+import { markAssetFloatingSurface } from './preview-lightbox.js';
 import { pathCompareKey } from './path-utils.js';
 
 async function registerThumbnailCacheAllowedRoot(path){

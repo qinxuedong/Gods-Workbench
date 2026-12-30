@@ -26,6 +26,7 @@ import { copyLocalUploadCaption, normalizeLocalCaptionSettings, openProjectProxy
 import { loadDirectoryConcurrencySettings, renderDirectoryScheduleSettings, renderIndexConcurrencySettings, saveDirectoryScheduleSettings, saveIndexConcurrencySettings, selectIndexConcurrencyMode } from './settings-index-jobs-render.js';
 import { GW_DEFERRED } from './state.js';
 
+// 域函数面注册：主文件 gwCall('settings', fn) 经由此对象分派。
 GW_DEFERRED['settings'] = {
     addWorkspaceMapping,
     applyAllowedRootSettingsData,
@@ -116,15 +117,13 @@ GW_DEFERRED['settings'] = {
     writeLocalCaptionSettings,
 };
 
-export * from './settings-data-location.js';
-export * from './settings-directory-browser.js';
-export * from './settings-index-jobs.js';
-export * from './settings-index-jobs-render.js';
-export * from './settings-preferences.js';
-export * from './settings-roots.js';
-export * from './settings-roots-actions.js';
-export * from './settings-roots-render.js';
-export * from './settings-storage.js';
-export * from './settings-templates.js';
-export * from './settings-thumbnails.js';
-export * from './settings-thumbnails-render.js';
+export { applyStorageSettingsData, closeStorageSettings, renderServerDirectoryBrowser, renderStorageSettingsModal } from './settings-directory-browser.js';
+export { loadDirectoryConcurrencySettings, renderIndexConcurrencySettings, saveIndexConcurrencySettings, selectIndexConcurrencyMode } from './settings-index-jobs-render.js';
+export { ensureAssetRackDirectoryIndex, renderAvatarSection, renderClassificationChips, resetAssetRackDirectoryIndex } from './settings-index-jobs.js';
+export { normalizeLocalCaptionSettings, renderLocalCaptionTools, saveDetailVideoBlobToPath, saveDetailViewerName, signalFlowAccentColor } from './settings-preferences.js';
+export { applyAllowedRootSettingsData, detailWritableStorageRoots, saveDetailImageEditorAs, saveDetailImageEditorVersion, saveDetailTextEdit, saveDetailTextVersionEdit, saveLocalLibrarySettings, saveRegistryCustomGroups, saveRegistryViewSettings } from './settings-roots-render.js';
+export { addWorkspaceMapping, applyWorkspaceSnapshot, assetPathWithinAllowedRoot, confirmRootAliasSuggestion, consumeAllowedRootRestoreCancelled, describeResourceFolderPathRejection, ensureCreateLibraryPathAllowedRoot, isAbsoluteDirectoryPath, loadWorkspaceSnapshot, renderWorkspaceSettingsBody, selectWorkspaceTarget, storageNewExtraId, switchWorkspace, validateServerResourceDirectory, verifyWorkspaceMapping } from './settings-roots.js';
+export { clearAssetRackFolder, loadAssetRackDiskFolders, loadAssetRackRegisteredFolders, saveAssetRackExpandedFolders } from './settings-storage.js';
+export { syncProjectDirectoryTemplateDraft } from './settings-templates.js';
+export { closeThumbnailGenerator } from './settings-thumbnails-render.js';
+export { refreshThumbnailCacheStats, thumbnailGeneratorAssetIds, updateThumbnailCacheExclusionHint } from './settings-thumbnails.js';

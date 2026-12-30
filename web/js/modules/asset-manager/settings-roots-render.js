@@ -23,7 +23,9 @@ import { writeLocalCaptionSettings } from './settings-preferences.js';
 import { ALLOWED_ROOT_FIELD_KEY, ASSET_REGISTRY_CUSTOM_GROUPS_KEY, ASSET_REGISTRY_VIEW_SETTINGS_KEY, OPTIONAL_DIRECTORY_FIELDS, THUMBNAIL_DIRECTORY_FIELD_KEY, allowedRootSettingsState, apiJsonResponse, assetAiSettingsState, assetAllowedRootPaths, assetLibrary, assetLibraryVersionForItem, canBrowseServerDirectories, canManageAllowedRoots, canManageProjectWorkspaceSettings, clientUploadSourceDir, detailImageEditorState, detailViewerCanEditText, detailViewerState, detailViewerTextCache, directoryFieldInput, directorySettingsPage, embeddedSettingsPage, escapeAttr, escapeHtml, findAssetItem, localCaptionModel, localCaptionProvider, localLibraries, pendingPurgeRoot, registryAspect, registryAssets, registryCardSize, registryCustomGroups, registryDetail, registryGroupMode, registryLayout, registryPrincipalLoading, registrySimple, registryStatus, render, root, saveAllowedRootsRequest, saveStorageSettings, serverDirectoryBrowserState, setAllowedRootSettingsState, setAssetAiSettingsState, setAssetEditMode, setAssetLibrary, setDirectorySettingsSaving, setRegistryAssets, setRegistryDetail, setSelectedAssetId, setServerDirectoryBrowserState, setStatus, storageExtraLocalEntries, storageLocalLibraryNames, storageSettingsState, tauriInvokeFn } from '../asset-manager.js';
 import assetManagerApi from './api.js';
 import assetManagerHttp from './http.js';
-import { detailImageEditorBlob, detailImageEditorSerialized, detailTextVersionParams, detailViewerTextKey, loadDetailTextVersions, loadDetailViewerFileInfo, renderDetailViewer } from './preview.js';
+import { detailTextVersionParams, detailViewerTextKey, loadDetailTextVersions } from './preview-document.js';
+import { detailImageEditorBlob, detailImageEditorSerialized } from './preview-image-editor.js';
+import { loadDetailViewerFileInfo, renderDetailViewer } from './preview-inspector-render.js';
 import { saveClientUploadSourceDir } from './upload.js';
 import { updateDetailImageEditorCanvasVersion } from './canvas-bridge.js';
 

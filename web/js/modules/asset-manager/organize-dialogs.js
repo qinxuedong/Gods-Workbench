@@ -19,10 +19,9 @@ import { acceptedAssetIndexJobId, executeResourceFolderAction } from './organize
 import { assetOrganizeCreateFolder, assetOrganizeDeleteFolder, beginAssetOrganizeRename, customBoardWritableRoots, showAssetOrganizeToast } from './organize-folders-render.js';
 import { migrationActionLockIsOurs, migrationActionLockLost, settleLegacySourceMigration } from './organize-boards.js';
 import { apiJsonResponse, assetBoardById, assetOrganizeDefaultRootId, assetOrganizeDialog, assetOrganizeDropHint, assetOrganizeMenu, assetOrganizeOpenFolderInSystem, assetOrganizeWritableRoot, assetRackRoots, boardFolderCreateState, boardFolderSelection, boardSourceSelection, boardSourceState, closeAssetOrganizeMenu, escapeAttr, escapeHtml, localLibraries, refreshIcons, reindexAssetSource, root, setAssetOrganizeDialog, setAssetOrganizeDropHint, setBoardFolderCreateState, setStatus, storageCleanName } from '../asset-manager.js';
-import { applyStorageSettingsData } from './settings.js';
+import { applyStorageSettingsData } from './settings-directory-browser.js';
 import assetManagerApi from './api.js';
-import { markAssetFloatingSurface } from './preview.js';
-
+import { markAssetFloatingSurface } from './preview-lightbox.js';
 // 指定目录成功后的回调（供 confirmBoardSource 在 legacy 上下文下调用）。
 function onLegacyRepairConfirmed(boardId, sourceId, source){
     // 写回前重读校验持锁；已让渡则刷新提示（不覆盖他标签结果）。

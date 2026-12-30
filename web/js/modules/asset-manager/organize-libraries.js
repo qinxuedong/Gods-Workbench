@@ -16,9 +16,14 @@
 
 import { ASSET_DETAIL_FONT_LIST_COLLAPSED_KEY, ASSET_LIBRARY_FOLDER_COLLAPSED_KEY, ASSET_LIBRARY_FOLDER_HIDDEN_KEY, ASSET_LIBRARY_PRESETS, VERSION_CONFLICT_MESSAGE, activeAssetLibraryId, activeWorkflowCategory, activeWorkflowCategoryId, activeWorkflowLibrary, activeWorkflowLibraryId, apiJsonResponse, assetBoardById, assetFileExtension, assetLibraries, assetLibrary, assetLibraryForItemId, assetLibraryVersionForItem, assetPreviewAllState, boardCollapsedFolders, boardFolderSelection, boardGroupSelection, boardHiddenFolders, boardReferenceCanvasSelection, boardSourceSelection, canvasAssetsData, customAssetLibraryItems, detailImageEditorState, detailMediaLibraryDragId, detailViewerFontListCollapsed, detailViewerState, escapeAttr, escapeHtml, findWorkflowItem, loadAll, normalizeRegistryAsset, pendingDeleteAssetId, pendingTreeDelete, refreshIcons, registryAspect, registryAssetExtension, registryAssets, registryBoardCustomGroups, registryCardSize, registryLayout, registryLoading, registryPageHasMore, registrySelectedIds, registrySimple, registryTotal, registryTotalKnown, registryVisibleAssetList, render, renderAssetTreePanel, renderRegistryAssetSections, renderRegistryFilterChips, renderRegistryPagination, renderRegistrySelectionBar, renderRegistryToolbar, requireExpectedVersion, root, selectedRegistryAssetId, selectedWorkflowId, selectedWorkflowIds, setActiveAssetCategoryId, setActiveAssetLibraryId, setActiveTab, setActiveWorkflowCategoryId, setActiveWorkflowLibraryId, setAssetLibrary, setAssetPreviewAllState, setDetailMediaLibraryDragId, setDetailViewerFontListCollapsed, setPendingDeleteAssetId, setPendingTreeDelete, setRegistryAssets, setRegistryDetail, setRegistryTotal, setSelectedAssetId, setSelectedRegistryAssetId, setSelectedWorkflowId, setSelectedWorkflowIds, setStatus, setWorkflowTreeEdit, workflowCategories, workflowDeleteBusy, workflowDeleteVersions, workflowKindLabel, workflowManageMode, workflowQuery, workflowThumb, workflowTreeEdit } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { detailImageEditorBlob, detailViewerFontItems, fitDetailFontLineWidth, mergeDetailExportedRegistryAsset, renderDetailImageEditor, renderRegistryDetailPanel, renderRegistryDetailResizer } from './preview.js';
-import { detailReferenceCurrentRootId } from './media-canvas.js';
-import { ensureAssetRackDirectoryIndex, renderStorageSettingsModal, saveDetailImageEditorVersion } from './settings.js';
+import { detailViewerFontItems, fitDetailFontLineWidth } from './preview-document.js';
+import { detailImageEditorBlob, renderDetailImageEditor } from './preview-image-editor.js';
+import { mergeDetailExportedRegistryAsset } from './preview-inspector-actions.js';
+import { renderRegistryDetailPanel, renderRegistryDetailResizer } from './preview-inspector.js';
+import { detailReferenceCurrentRootId } from './media-canvas-library.js';
+import { renderStorageSettingsModal } from './settings-directory-browser.js';
+import { ensureAssetRackDirectoryIndex } from './settings-index-jobs.js';
+import { saveDetailImageEditorVersion } from './settings-roots-render.js';
 import { formatDate } from './formatters.js';
 import { renderWorkflowUploadCard } from './upload.js';
 import { workflowAssetId, workflowCategoryId, workflowLibraryId, workflowSourceId, zipWorkflowFiles } from './workflow-assets.js';

@@ -50,7 +50,6 @@ export const RESOURCE_FOLDER_UNC_MACHINE_ROOT_RE = /^\\\\[^\\/]+\\{0,1}$/;
 
 export const RESOURCE_FOLDER_POSIX_ROOT_RE = /^[\\/]+$/;
 
-// 域函数面注册：主文件 gwCall('settings', fn) 经由此对象分派。
 export const directoryScanState = {submitting:'', message:'', error:''};
 
 export const directoryScheduleState = {loading:false, saving:false, loaded:false, error:'', message:'', snapshot:null};

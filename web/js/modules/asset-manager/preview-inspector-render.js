@@ -27,13 +27,17 @@ import { renderComfyAssetActions } from './preview-comfy.js';
 import { ASSET_BROWSER_PREVIEW_EXTENSIONS, ASSET_DETAIL_INSPECTOR_COLLAPSED_KEY, ASSET_FONT_PREVIEW_EN, ASSET_FONT_PREVIEW_ZH, ASSET_FONT_PREVIEW_ZH_LINE, alignTimeToFps, apiJsonResponse, assetBoardById, assetFileExtension, assetPreviewUrl, assetThumb, assetVideoUrl, closeDetailPreview, detailMediaCanvasCoverflowVisible, detailMediaCanvasItems, detailMediaCanvasLibraryCollapsed, detailMediaCanvasLibraryWidth, detailMediaCanvasPersistId, detailViewerCanEditText, detailViewerFileInfoCache, detailViewerFileParams, detailViewerFontListCollapsed, detailViewerInspectorCollapsed, detailViewerItem, detailViewerMediaPreloads, detailViewerState, detailViewerType, detailViewerUrl, escapeAttr, escapeHtml, formatMediaDuration, isDetailMediaCanvasMode, refreshIcons, renderDetailProvenanceOrOriginal, renderDetailVideoSegments, renderDetailVideoStoryboardPanel, renderDetailVideoSummary, renderRegistryEditableTags, renderRegistryRelations, setDetailViewerInspectorCollapsed, workflowProvenanceLinks, workflowThumb } from '../asset-manager.js';
 import assetManagerApi from './api.js';
 import { detailViewerTags } from './tags.js';
-import { ensureDetailReferenceAssetIds, fitDetailMediaCanvas, observeDetailMediaCanvasViewport, renderDetailMediaCanvas, renderDetailMediaCanvasLibrary, renderDetailMediaCanvasToolbar } from './media-canvas.js';
+import { renderDetailMediaCanvasLibrary } from './media-canvas-library.js';
+import { renderDetailMediaCanvasToolbar } from './media-canvas-viewport-actions.js';
+import { ensureDetailReferenceAssetIds, fitDetailMediaCanvas, observeDetailMediaCanvasViewport } from './media-canvas-viewport-render.js';
+import { renderDetailMediaCanvas } from './media-canvas-viewport.js';
 import { formatFileSize } from './formatters.js';
-import { formatModelCount, renderDetailFontLibrary } from './organize.js';
+import { formatModelCount } from './organize-folders-actions.js';
+import { renderDetailFontLibrary } from './organize-libraries.js';
 import { hydrateDetailMediaCanvasLut, initializeDetailLutPreview, renderDetailLutWorkspace, restoreDetailLutListScroll } from './lut.js';
 import { mountDetailReferenceCanvasCoverflow } from './coverflow-bridge.js';
 import { renderProvenanceChain } from './provenance.js';
-import { signalFlowAccentColor } from './settings.js';
+import { signalFlowAccentColor } from './settings-preferences.js';
 import { workflowSourceId } from './workflow-assets.js';
 
 function renderMediaNodeParametricSvg(item, edit, url, previewFallback=''){

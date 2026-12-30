@@ -20,8 +20,8 @@ import { openDetailImageEditor } from './preview-image-editor.js';
 import { renderDetailViewer } from './preview-inspector-render.js';
 import { apiJsonResponse, assetPreviewUrl, detailActiveImageItem, detailImageVersionAssetId, detailViewerState, loadDetailImageVersions, normalizeRegistryAsset, refreshIcons, registryAssets, render, selectedRegistryAssetId, setRegistryAssets, setRegistryDetail, setStatus } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { detailMediaCanvasSingleSelectedImageItem, refreshDetailMediaCanvasSidebarDetail } from './media-canvas.js';
-
+import { refreshDetailMediaCanvasSidebarDetail } from './media-canvas-library.js';
+import { detailMediaCanvasSingleSelectedImageItem } from './media-canvas-selection.js';
 function detailImageVersionUrl(assetId,version){
     return version?.is_original || version?.id==='original'
         ? `/api/asset-registry/assets/${encodeURIComponent(assetId)}/media`

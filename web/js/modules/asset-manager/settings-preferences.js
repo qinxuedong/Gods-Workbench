@@ -19,7 +19,8 @@ import { openStorageSettings, renderStorageSettingsModal } from './settings-dire
 import { renderJxlLosslessTranscodeSettingsBody, renderThumbnailFormatOptions, thumbnailGeneratorAssetIds } from './settings-thumbnails.js';
 import { LOCAL_CAPTION_SETTINGS_KEY, SIGNAL_FLOW_ACCENT_FALLBACK, activeLocalLibraryKind, activeProjectId, apiJsonResponse, apiProviders, assetFileExtension, assetKind, assetLibrary, assetLibraryVersionForItem, assetPreviewAllState, copyTextToClipboard, detailViewerFileInfoCache, detailViewerState, escapeAttr, escapeHtml, findAssetItem, findLocalUpload, findWorkflowItem, loadLocalAssets, localAssets, localAutoClassify, localCaptionBusy, localCaptionModel, localCaptionPrompt, localCaptionProvider, localClassifyBusy, localClassifyPrompt, localClassifyPromptOpen, localUploadTree, normalizeRegistryAsset, registryAssets, registryFilterDefinition, registryPresets, registryStatus, render, requireExpectedVersion, selectedLocalUploadId, selectedLocalUploadIds, setAssetLibrary, setLocalAssets, setLocalCaptionBusy, setLocalCaptionModel, setLocalCaptionProvider, setLocalUploadTree, setRegistryAssets, setRegistryDetail, setRegistryPresets, setRegistryStatus, setSelectedLocalUploadId, setStatus, thumbnailGeneratorState } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { detailViewerFileKey, detailViewerItems, detailViewerSyncSelection, loadDetailViewerFileInfo, previewCacheStats, renderDetailViewer, renderPreviewCacheDeletePanel } from './preview.js';
+import { loadDetailViewerFileInfo, renderDetailViewer } from './preview-inspector-render.js';
+import { detailViewerFileKey, detailViewerItems, detailViewerSyncSelection, previewCacheStats, renderPreviewCacheDeletePanel } from './preview-inspector.js';
 import { formatFileSize } from './formatters.js';
 import { renderRegistryFeatureControl } from './legacy-pages.js';
 import { selectedLocalUploadImageItems } from './upload.js';

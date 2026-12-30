@@ -95,21 +95,13 @@ GW_DEFERRED['preview'] = {
     ungroupDetailImageEditorLayers,
 };
 
-export * from './preview-audio.js';
-export * from './preview-batch-jobs.js';
-export * from './preview-comfy.js';
-export * from './preview-document.js';
-export * from './preview-document-render.js';
-export * from './preview-image.js';
-export * from './preview-image-editor.js';
-export * from './preview-image-editor-render.js';
-export * from './preview-inspector.js';
-export * from './preview-inspector-actions.js';
-export * from './preview-inspector-controls.js';
-export * from './preview-inspector-render.js';
-export * from './preview-lightbox.js';
-export * from './preview-video.js';
-export * from './preview-video-actions.js';
-export * from './preview-video-render.js';
-export * from './preview-video-storyboard.js';
-export * from './preview-video-storyboard-render.js';
+export { detailTextVersionParams, detailViewerFontItems, detailViewerTextKey, fitDetailFontLineWidth, loadDetailTextVersions } from './preview-document.js';
+export { applyDetailImageEditorZoom, detailImageEditorBlob, detailImageEditorGroup, detailImageEditorSerialized, detailImageEditorTextBounds, detailImageEditorWorldPixels, openDetailImageEditor, positionDetailImageEditorEraserCursor, renderDetailImageEditor, switchDetailImageEditorAsset } from './preview-image-editor.js';
+export { detailCurrentImageVersion, detailImageVersionActions, detailImageVersionLabel, detailImageVersionPreviewUrl, detailImageVersionSwitchStatus, isDetailImageVersionSwitchable } from './preview-image.js';
+export { hydrateDetailRegistryAsset, mergeDetailExportedRegistryAsset, showDetailPreview, syncDetailMediaMetadataToInspector } from './preview-inspector-actions.js';
+export { detailFileInfoParams, loadDetailViewerFileInfo, renderDetailModelInspector, renderDetailViewer, renderDetailViewerInspectorContent, renderMediaNodeParametricSvg, toggleDetailInspector, updateDetailViewerPath } from './preview-inspector-render.js';
+export { detailItemStorageLocation, detailJoinStoragePath, detailViewerFileKey, detailViewerItems, detailViewerMetaRows, detailViewerSyncSelection, detailViewerTypeLabel, previewCacheStats, renderAssetDetail, renderPreviewCacheDeletePanel, renderRegistryDetailPanel, renderRegistryDetailResizer, toggleRegistryDetailPanel } from './preview-inspector.js';
+export { markAssetFloatingSurface, navigateDetailPreview } from './preview-lightbox.js';
+export { hydrateVideoDescriptions } from './preview-video-render.js';
+export { hydrateVideoStoryboardImages } from './preview-video-storyboard.js';
+export { formatDetailVideoTime, positionDetailMediaVideoDock, renderDetailMediaVideoControls, scheduleDetailMediaVideoDockPosition } from './preview-video.js';

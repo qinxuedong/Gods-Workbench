@@ -50,12 +50,12 @@ GW_DEFERRED['media-canvas'] = {
     ungroupDetailMediaCanvasSelection,
 };
 
-export * from './media-canvas-annotations.js';
-export * from './media-canvas-export.js';
-export * from './media-canvas-library.js';
-export * from './media-canvas-selection.js';
-export * from './media-canvas-selection-render.js';
-export * from './media-canvas-timeline.js';
-export * from './media-canvas-viewport.js';
-export * from './media-canvas-viewport-actions.js';
-export * from './media-canvas-viewport-render.js';
+export { applyDetailMediaCanvasAnnotationColor, beginDetailMediaCanvasAnnotationEdit, finishDetailMediaCanvasAnnotationEdit, fitDetailMediaCanvasAnnotationToText, handleDetailMediaCanvasContextAction, initialDetailMediaCanvasDrawings, openReferenceCanvasDetail, pushDetailMediaCanvasHistory } from './media-canvas-annotations.js';
+export { saveDetailReferenceCanvas } from './media-canvas-export.js';
+export { addDetailMediaCanvasLibraryItem, detailMediaCanvasInitialLibraryScope, detailMediaCanvasLibraryItems, detailReferenceCurrentRootId, loadDetailMediaCanvasLibraryRoot, refreshDetailMediaCanvasLibraryGrid, refreshDetailMediaCanvasSidebarDetail, renderDetailMediaCanvasLibrary, selectDetailMediaCanvasLibraryItem, setDetailMediaCanvasSidebarView, toggleDetailMediaCanvasLibrary } from './media-canvas-library.js';
+export { applyDetailMediaSelectValue, closeDetailMediaSelectMenus, deleteDetailMediaCanvasSelection, toggleDetailMediaSelectMenu } from './media-canvas-selection-render.js';
+export { addSelectedAssetsToDetailMediaCanvas, closeDetailMediaCanvasContextMenu, detailMediaCanvasSingleSelectedImageItem, selectDetailMediaCanvasItem } from './media-canvas-selection.js';
+export { cancelDetailMediaProgressiveUpgrades, hydrateDetailMediaCanvasProgressive } from './media-canvas-timeline.js';
+export { activateDetailMediaCanvasItem, beginDetailReferenceTitleEdit, cancelDetailReferenceTitleEdit, commitDetailReferenceTitleEdit, renderDetailMediaCanvasToolbar } from './media-canvas-viewport-actions.js';
+export { adjustDetailMediaCanvasZoom, applyDetailMediaCanvasTransform, captureDetailMediaCanvasNaturalSize, ensureDetailReferenceAssetIds, fitDetailMediaCanvas, mergeResolvedReferenceAsset, observeDetailMediaCanvasViewport, setDetailMediaCanvasMinimapVisible, syncDetailMediaCanvasActiveDom } from './media-canvas-viewport-render.js';
+export { customBoardReferenceCanvases, handleCoverflowAddToReferenceCanvas, handleCoverflowChange, initialDetailMediaCanvasGroups, initialDetailMediaCanvasItems, initialDetailMediaCanvasLayout, renderDetailMediaCanvas, renderDetailMediaCanvasNode } from './media-canvas-viewport.js';

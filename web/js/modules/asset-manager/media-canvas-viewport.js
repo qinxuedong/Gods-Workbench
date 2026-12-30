@@ -23,8 +23,10 @@ import { renderDetailMediaSelectCapsule } from './media-canvas-selection-render.
 import { syncDetailMediaCanvasActiveDom } from './media-canvas-viewport-render.js';
 import { DETAIL_MEDIA_CANVAS_GROUP_COLORS, alignTimeToFps, assetPreviewUrl, assetVideoUrl, canvasAssetsData, detailImageEditorState, detailMediaCanvasAnnotations, detailMediaCanvasDrawings, detailMediaCanvasGroup, detailMediaCanvasGroupForMember, detailMediaCanvasGroups, detailMediaCanvasItems, detailMediaCanvasMinimapVisible, detailMediaCanvasPersistId, detailMediaCanvasSelectedIds, detailMediaCanvasSelectionOrder, detailViewerItem, detailViewerState, detailViewerType, detailViewerUrl, escapeAttr, registryAssets, setRegistryCoverflowCurrentAssetId, setRegistryDetail, setSelectedRegistryAssetId, setStatus, syncRegistrySelectionDom, workflowThumb } from '../asset-manager.js';
 import { detailMediaLutMap, renderDetailMediaLutButton, scheduleDetailMediaLutPaint } from './lut.js';
-import { detailViewerItems, renderDetailMediaVideoControls, renderMediaNodeParametricSvg, switchDetailImageEditorAsset } from './preview.js';
-
+import { switchDetailImageEditorAsset } from './preview-image-editor.js';
+import { renderMediaNodeParametricSvg } from './preview-inspector-render.js';
+import { detailViewerItems } from './preview-inspector.js';
+import { renderDetailMediaVideoControls } from './preview-video.js';
 function handleCoverflowChange(event){
     const detail = event.detail || {};
     const mode = String(detail.mode || 'fullscreen');

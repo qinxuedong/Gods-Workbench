@@ -20,11 +20,10 @@ import { markAssetFloatingSurface } from './preview-lightbox.js';
 import { renderDetailViewer } from './preview-inspector-render.js';
 import { apiJsonResponse, detailImageEditorState, detailMediaCanvasItems, detailMediaCanvasPersistId, detailViewerItem, detailViewerState, detailViewerType, detailViewerUrl, escapeAttr, escapeHtml, refreshIcons, setDetailImageEditorState, setStatus } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { detailMediaCanvasSingleSelectedImageItem } from './media-canvas.js';
+import { detailMediaCanvasSingleSelectedImageItem } from './media-canvas-selection.js';
 import { drawDetailImageEditorCanvas } from './canvas-bridge.js';
 import { mountDetailImageEditorCoverflow, openRegistryCoverflowAssetInEditor, restoreDetailImageEditorCoverflow } from './coverflow-bridge.js';
-import { signalFlowAccentColor } from './settings.js';
-
+import { signalFlowAccentColor } from './settings-preferences.js';
 async function switchDetailImageEditorAsset(detail={}){
     const state = detailImageEditorState;
     const id = String(detail.assetId || detail.currentAssetId || '').trim();

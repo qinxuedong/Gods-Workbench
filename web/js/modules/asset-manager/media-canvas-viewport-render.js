@@ -21,7 +21,8 @@ import { detailMediaCanvasAnnotation, detailMediaCanvasDrawing, detailMediaCanva
 import { hydrateDetailMediaCanvasProgressive, syncDetailMediaCanvasVideoPreload, syncDetailMediaProgressiveNaturalState } from './media-canvas-timeline.js';
 import { ASSET_DETAIL_MEDIA_MINIMAP_VISIBLE_KEY, apiJsonResponse, detailMediaCanvasEditState, detailMediaCanvasItems, detailMediaCanvasMinimapVisible, detailMediaCanvasPanState, detailMediaCanvasPersistId, detailMediaCanvasSelectedIds, detailMediaCanvasSelectionOrder, detailViewerState, detailViewerType, detailViewerUrl, gwSetDetailMediaCanvasMinimapVisible, isDetailMediaCanvasMode, normalizeRegistryAsset, registryAssets, setDetailMediaCanvasEditState, setDetailMediaCanvasPanState } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { positionDetailMediaVideoDock, renderDetailViewer, scheduleDetailMediaVideoDockPosition } from './preview.js';
+import { renderDetailViewer } from './preview-inspector-render.js';
+import { positionDetailMediaVideoDock, scheduleDetailMediaVideoDockPosition } from './preview-video.js';
 import { syncDetailMediaNodeLutScale } from './lut.js';
 
 function captureDetailMediaCanvasNaturalSize(event){

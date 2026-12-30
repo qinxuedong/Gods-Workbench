@@ -18,8 +18,7 @@ import { previewState, DETAIL_TEXT_ZOOM_STORAGE_KEY } from './preview-state.js';
 import { applyLightboxTransform } from './preview-lightbox.js';
 import { cancelDetailTextEdit, detailTextLineCount, detailTextSearchMatches, detailTextTextarea, detailViewerTextKey, syncDetailTextGutter, updateDetailTextSearchCount, updateDetailTextValue } from './preview-document.js';
 import { assetFileExtension, assetPreviewUrl, detailMediaCanvasPersistId, detailViewerCanEditText, detailViewerState, detailViewerTextCache, detailViewerUrl, escapeAttr, escapeHtml, setStatus } from '../asset-manager.js';
-import { saveDetailTextEdit } from './settings.js';
-
+import { saveDetailTextEdit } from './settings-roots-render.js';
 function applyDetailMarkdownFormat(format){
     const textarea = document.querySelector('[data-detail-text-editor]');
     if(!textarea || !detailViewerState.textEditing) return;

@@ -23,7 +23,7 @@ import { THUMBNAIL_CACHE_BLOCK_CODES, THUMBNAIL_CACHE_EXCLUSION_HINT, THUMBNAIL_
 import assetManagerApi from './api.js';
 import assetManagerHttp from './http.js';
 import { formatFileSize } from './formatters.js';
-import { markAssetFloatingSurface } from './preview.js';
+import { markAssetFloatingSurface } from './preview-lightbox.js';
 import { pathCompareKey } from './path-utils.js';
 
 function thumbnailCacheDirectoryIsInsideLibrary(directory=thumbnailGeneratorState.directory){

@@ -93,15 +93,9 @@ import {
     paintLutFrame,
     parseCubeLut,
 } from './lut-preview.js';
-import {
-    markAssetFloatingSurface,
-    navigateDetailPreview,
-    renderRegistryDetailPanel,
-    renderRegistryDetailResizer,
-} from './preview.js';
-import {
-    ensureAssetRackDirectoryIndex,
-} from './settings.js';
+import { renderRegistryDetailPanel, renderRegistryDetailResizer } from './preview-inspector.js';
+import { markAssetFloatingSurface, navigateDetailPreview } from './preview-lightbox.js';
+import { ensureAssetRackDirectoryIndex } from './settings-index-jobs.js';
 import { GW_DEFERRED } from './state.js';
 
 const LUT_DEFAULT_PREVIEW_URL = '/static/vendor/luts/default-preview.png';

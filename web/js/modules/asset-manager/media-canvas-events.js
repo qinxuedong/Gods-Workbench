@@ -21,8 +21,8 @@ import { endDetailMediaCanvasPan, handleDetailMediaCanvasPaste, setDetailMediaCa
 import { finishDetailMediaCanvasAnnotationEdit } from './media-canvas-annotations.js';
 import { openDetailMediaCanvasContextMenu } from './media-canvas-selection.js';
 import { detailImageEditorState, detailViewerState, setDetailMediaCanvasColorSnapshot } from '../asset-manager.js';
-import { renderDetailImageEditor, renderDetailViewer } from './preview.js';
-
+import { renderDetailImageEditor } from './preview-image-editor.js';
+import { renderDetailViewer } from './preview-inspector-render.js';
 document.addEventListener('pointerdown', event => {
     if(event.target?.matches?.('[data-detail-annotation-color]')) setDetailMediaCanvasColorSnapshot(captureDetailMediaCanvasSnapshot());
 }, true);

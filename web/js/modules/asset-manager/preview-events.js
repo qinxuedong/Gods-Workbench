@@ -19,8 +19,7 @@ import { detailTargetIsInteractive } from './preview-lightbox.js';
 import { releaseDetailVideoPointerFocus } from './preview-video-actions.js';
 import { showDetailPreview } from './preview-inspector-actions.js';
 import { detailReferenceFromTarget, findCanvasAssetItem, openRegistryStructureCoverflow, openRegistryStructureReferenceCanvas, root } from '../asset-manager.js';
-import { openReferenceCanvasDetail } from './media-canvas.js';
-
+import { openReferenceCanvasDetail } from './media-canvas-annotations.js';
 root.addEventListener('dblclick', event => {
     // 统计卡「画布」单击即筛选全部画布资产，双击分支随  双击交互一并移除。
     const groupCard = event.target.closest?.('[data-registry-structure-card][data-registry-structure-type="group"]');

@@ -22,11 +22,14 @@ import { loadDetailTextVersions, loadDetailViewerText, startDetailTextEdit } fro
 import { loadDetailViewerFileInfo, preloadDetailViewerNeighbors, renderDetailViewer } from './preview-inspector-render.js';
 import { openDetailImageEditor } from './preview-image-editor.js';
 import { refreshDetailTranscriptTimeline } from './preview-video-storyboard.js';
-import { activateAssetBoard } from './organize.js';
+import { activateAssetBoard } from './organize-folders.js';
 import { activeTab, alignTimeToFps, apiJsonResponse, assetBoardById, assetHoverPreviewMedia, closeDetailPreview, detailMediaCanvasItems, detailMediaCanvasPersistId, detailMetaResolvedMap, detailMetaSettledIds, detailViewerCanEditText, detailViewerFileParams, detailViewerFontExpandedPreference, detailViewerItem, detailViewerState, detailViewerType, detailViewerUrl, ensureMediaPreviewPlayer, escapeAttr, escapeHtml, formatMediaDuration, formatStableAssetIdDisplay, isDetailMediaCanvasMode, loadDetailImageVersions, normalizeRegistryAsset, registryAssets, registryDetail, registrySort, registryTotal, registryTotalKnown, renderDetailCopyButton, root, seekDetailVideoTo, selectedRegistryAssetId, setAssetHoverPreviewMedia, setDetailViewerState, setRegistryDetail, setRegistryTotal, setStatus } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { detailMediaCanvasInitialLibraryScope, detailMediaCanvasSingleSelectedImageItem, ensureDetailReferenceAssetIds, initialDetailMediaCanvasDrawings, initialDetailMediaCanvasGroups, initialDetailMediaCanvasItems, initialDetailMediaCanvasLayout, mergeResolvedReferenceAsset, refreshDetailMediaCanvasLibraryGrid, syncDetailMediaCanvasActiveDom } from './media-canvas.js';
-
+import { initialDetailMediaCanvasDrawings } from './media-canvas-annotations.js';
+import { detailMediaCanvasInitialLibraryScope, refreshDetailMediaCanvasLibraryGrid } from './media-canvas-library.js';
+import { detailMediaCanvasSingleSelectedImageItem } from './media-canvas-selection.js';
+import { ensureDetailReferenceAssetIds, mergeResolvedReferenceAsset, syncDetailMediaCanvasActiveDom } from './media-canvas-viewport-render.js';
+import { initialDetailMediaCanvasGroups, initialDetailMediaCanvasItems, initialDetailMediaCanvasLayout } from './media-canvas-viewport.js';
 async function revealDetailViewerFile(){
     let item = detailViewerFileItem();
     if(!item || item.is_remote) return;

@@ -61,13 +61,9 @@ import {
     storageSettingsState,
 } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import {
-    customBoardReferenceCanvases,
-} from './media-canvas.js';
-import {
-    renderStorageSettingsModal,
-    saveAssetRackExpandedFolders,
-} from './settings.js';
+import { customBoardReferenceCanvases } from './media-canvas-viewport.js';
+import { renderStorageSettingsModal } from './settings-directory-browser.js';
+import { saveAssetRackExpandedFolders } from './settings-storage.js';
 import {
     renderRegistryTagGroups,
 } from './tags.js';

@@ -20,10 +20,11 @@ import { acquireBoardMigrationLock, classifyMigrationFailure, raceMigrationCance
 import { closeActivePhysicalRootReuseModal, onLegacyRepairConfirmed } from './organize-dialogs.js';
 import { waitForIndexedAssetSnapshot } from './organize-batch-ops.js';
 import { ASSET_BOARD_MIGRATION_TAB_ID, activeTab, allowedRootSettingsState, apiJsonResponse, assetAllowedRootPaths, assetBoardById, boardMigrationSeq, boardMigrationState, boardSourceState, bumpBoardMigrationSeq, canManageAllowedRoots, escapeAttr, escapeHtml, loadAssetAllowedRootPaths, loadRegistryPrincipal, localLibraries, notifyShellTreeSnapshot, readBoardNavigationState, refreshIcons, refreshRegistryAssets, refreshRegistryFacetData, reindexAssetSource, releaseBoardMigrationLock, render, renderBoardNavigation, reportRegistryWriteRefreshFailure, setActiveTab, setBoardMigrationState, setBoardSourceState, setStatus, storageCleanName, waitForAssetIndexJob } from '../asset-manager.js';
-import { applyStorageSettingsData, consumeAllowedRootRestoreCancelled, describeResourceFolderPathRejection, isAbsoluteDirectoryPath } from './settings.js';
+import { applyStorageSettingsData } from './settings-directory-browser.js';
+import { consumeAllowedRootRestoreCancelled, describeResourceFolderPathRejection, isAbsoluteDirectoryPath } from './settings-roots.js';
 import assetManagerApi from './api.js';
 import assetManagerHttp from './http.js';
-import { markAssetFloatingSurface } from './preview.js';
+import { markAssetFloatingSurface } from './preview-lightbox.js';
 import { pathCompareKey } from './path-utils.js';
 
 async function runAssetBoardOneTimeMigration(options={}){

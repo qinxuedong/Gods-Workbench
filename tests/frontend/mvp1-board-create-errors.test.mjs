@@ -75,7 +75,7 @@ test('旧根确认后只恢复最具体祖先，取消不写入允许根', async
     const settingsStateSrc = readFileSync(new URL('../../web/js/modules/asset-manager/settings-state.js', import.meta.url), 'utf8');
     const settingsRootsSrc = readFileSync(new URL('../../web/js/modules/asset-manager/settings-roots.js', import.meta.url), 'utf8');
     const constStart = settingsStateSrc.indexOf('export const RESOURCE_FOLDER_BLOCKED_WIN_SEGMENTS');
-    const constEnd = settingsStateSrc.indexOf('// 域函数面注册', constStart);
+    const constEnd = settingsStateSrc.indexOf('export const directoryScanState', constStart);
     const descStart = settingsRootsSrc.indexOf('function describeResourceFolderPathRejection(');
     const ensureStart = settingsRootsSrc.indexOf('async function ensureCreateLibraryPathAllowedRoot(');
     const ensureEnd = settingsRootsSrc.indexOf('\nfunction confirmRootAliasSuggestion(', ensureStart);

@@ -22,7 +22,7 @@ import { saveDirectoryScheduleSettings } from './settings-index-jobs-render.js';
 import { AVATAR_PLATFORM_LABELS, AVATAR_SUPPORTED_PLATFORMS, activeAssetClassFilter, activeAssetLibraryId, activeLocalLibraryKind, activeLocalUploadClassFilter, apiJsonResponse, apiProviders, assetAiSettingsState, assetClassificationChips, assetClassifyBusy, assetLibrary, avatarRegisterProvider, canManageAllowedRoots, escapeAttr, escapeHtml, findAssetItem, loadLocalAssets, localAutoClassify, localCaptionModel, localCaptionProvider, localClassifyBusy, localClassifyPrompt, refreshRegistryAssets, render, setAssetAiSettingsState, setAssetClassifyBusy, setAssetLibrary, setLocalAutoClassify, setLocalClassifyBusy, setRegistryRegisteredFoldersLoaded, setSelectedAssetId, setSelectedLocalUploadId, setStatus } from '../asset-manager.js';
 import assetManagerApi from './api.js';
 import assetManagerHttp from './http.js';
-import { selectedAssetImageItems } from './organize.js';
+import { selectedAssetImageItems } from './organize-batch-ops.js';
 import { selectedLocalUploadImageItems } from './upload.js';
 
 function storageKindExists(kind){ return storageKindEntries().some(item => item.key === kind); }

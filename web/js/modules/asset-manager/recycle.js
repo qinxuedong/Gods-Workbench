@@ -60,12 +60,8 @@ import {
 import {
     readStoredBoolean,
 } from './storage.js';
-import {
-    markAssetFloatingSurface,
-} from './preview.js';
-import {
-    applyStorageSettingsData,
-} from './settings.js';
+import { markAssetFloatingSurface } from './preview-lightbox.js';
+import { applyStorageSettingsData } from './settings-directory-browser.js';
 import { GW_DEFERRED } from './state.js';
 
 let registryRecycleState = {open:false, assetId:'', busy:false, dontAsk:false, error:''};

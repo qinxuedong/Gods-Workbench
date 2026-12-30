@@ -21,7 +21,7 @@ import { applyDetailImageEditorZoom, openDetailImageEditor, positionDetailImageE
 import { detailViewerScrollableCanMove, hydrateDetailRegistryAsset, showDetailPreview } from './preview-inspector-actions.js';
 import { detailViewerSyncSelection } from './preview-inspector.js';
 import { loadDetailViewerFileInfo, preloadDetailViewerNeighbors, renderDetailViewer } from './preview-inspector-render.js';
-import { adjustDetailMediaCanvasZoom } from './media-canvas.js';
+import { adjustDetailMediaCanvasZoom } from './media-canvas-viewport-render.js';
 import { assetPreviewUrl, detailImageEditorState, detailMediaCanvasItems, detailMediaCanvasSelectedIds, detailMediaCanvasSelectionObjectId, detailViewerAudioFrame, detailViewerFontExpandedPreference, detailViewerState, detailViewerType, detailViewerUrl, loadDetailImageVersions, markFullscreenViewerExited, registryCoverflowAssets, registryCoverflowAssetsForItems, registryCoverflowCurrentAssetId, registryFullscreenViewerState, selectedRegistryAssetId, setRegistryFullscreenViewerState, setStatus } from '../asset-manager.js';
 import { registryCoverflowBoard } from './coverflow-bridge.js';
 

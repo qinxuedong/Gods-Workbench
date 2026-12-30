@@ -32,7 +32,7 @@ export const previewState = {
     videoStoryboardGenerationSequence: 0,
 };
 
-export const DETAIL_VIDEO_SCENE_SLICE_AXIS_KEY='gw.assetManager.detailVideoSceneSliceAxisVisible';
+export const DETAIL_VIDEO_SCENE_SLICE_AXIS_KEY = 'gw.assetManager.detailVideoSceneSliceAxisVisible';
 
 export const detailVideoAudioGraphs = new WeakMap();
 

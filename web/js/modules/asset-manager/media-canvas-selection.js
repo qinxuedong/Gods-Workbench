@@ -23,8 +23,8 @@ import { refreshDetailMediaCanvasSidebarDetail } from './media-canvas-library.js
 import { renderDetailMediaSelectCapsule } from './media-canvas-selection-render.js';
 import { syncDetailMediaCanvasVideoPreload } from './media-canvas-timeline.js';
 import { DETAIL_MEDIA_CANVAS_GROUP_COLORS, detailMediaCanvasDrawings, detailMediaCanvasExpandedObjectIds, detailMediaCanvasGroup, detailMediaCanvasGroupForMember, detailMediaCanvasGroups, detailMediaCanvasItems, detailMediaCanvasObjectIds, detailMediaCanvasSelectedIds, detailMediaCanvasSelectionObjectId, detailMediaCanvasSelectionOrder, detailViewerState, detailViewerType, detailViewerUrl, detailViewerVideo, registrySelectedIds, selectedAssetIds, selectedCanvasAssetIds, selectedLocalIds, selectedLocalUploadIds, setStatus } from '../asset-manager.js';
-import { detailViewerItems, renderDetailViewer } from './preview.js';
-
+import { renderDetailViewer } from './preview-inspector-render.js';
+import { detailViewerItems } from './preview-inspector.js';
 function detailMediaCanvasSelection(source){
     if(source === 'registry') return registrySelectedIds;
     if(source === 'asset') return selectedAssetIds;

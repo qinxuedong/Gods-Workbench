@@ -19,8 +19,7 @@ import { invalidateDetailTextRequests, isDetailTextEditingActive } from './previ
 import { renderDetailViewer } from './preview-inspector-render.js';
 import assetManagerApi from './api.js';
 import { detailMediaCanvasItems, detailMediaCanvasPersistId, detailViewerState, detailViewerType, mergeRegistryAssetUpdate, registryAssets, registryDetail, render, selectedRegistryAssetId, syncRegistrySelectionViews } from '../asset-manager.js';
-import { initialDetailMediaCanvasLayout } from './media-canvas.js';
-
+import { initialDetailMediaCanvasLayout } from './media-canvas-viewport.js';
 function syncRelatedAssetIntoDetailViewer(item){
     if(!item?.id || !detailViewerState.open || detailViewerState.source !== 'registry') return;
     let index = detailViewerState.items.findIndex(value => value.id === item.id);

@@ -16,8 +16,8 @@
 
 import { apiJsonResponse, assetPreviewAllState, setAssetPreviewAllState, setStatus, storageSettingsState } from '../asset-manager.js';
 import assetManagerHttp from './http.js';
-import { refreshThumbnailCacheStats, renderStorageSettingsModal } from './settings.js';
-
+import { renderStorageSettingsModal } from './settings-directory-browser.js';
+import { refreshThumbnailCacheStats } from './settings-thumbnails.js';
 function requestPreviewAllConfirm(mode='fill'){
     if(assetPreviewAllState.submitting) return;
     setAssetPreviewAllState({

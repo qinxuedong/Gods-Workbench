@@ -20,7 +20,9 @@ import { loadDetailViewerFileInfo, renderDetailViewer } from './preview-inspecto
 import { navigateDetailPreview } from './preview-lightbox.js';
 import { ASSET_DETAIL_FONT_PANEL_KEY, ASSET_FONT_PREVIEW_LETTERS_LOWER, ASSET_FONT_PREVIEW_LETTERS_UPPER, ASSET_FONT_PREVIEW_NUMBERS, ASSET_FONT_PREVIEW_PUNCTUATION, ASSET_FONT_PREVIEW_PUNCTUATION_ZH, activeAssetLibrary, apiJsonResponse, assetBoardById, canvasAssetsData, customAssetLibraryBaseItems, detailMediaCanvasPersistId, detailViewerCanEditText, detailViewerItem, detailViewerState, detailViewerTextCache, detailViewerType, detailViewerUrl, escapeAttr, escapeHtml, localAssets, localItemMap, refreshIcons, registryAssets, root, setDetailViewerFontExpandedPreference, setStatus } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { detailViewerPromptText, registryDownloadName, textVersionActionLabel } from './organize.js';
+import { registryDownloadName } from './organize-batch-ops.js';
+import { textVersionActionLabel } from './organize-folders-actions.js';
+import { detailViewerPromptText } from './organize-prompts.js';
 import { formatDate } from './formatters.js';
 
 function detailViewerTextKey(source, item={}){

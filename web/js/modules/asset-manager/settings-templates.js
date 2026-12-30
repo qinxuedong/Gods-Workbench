@@ -16,8 +16,7 @@
 
 import { PROJECT_DIRECTORY_TEMPLATE_FILE_SUFFIXES, PROJECT_DIRECTORY_TEMPLATE_RESERVED_NAMES, PROJECT_DIRECTORY_TEMPLATE_TYPES, apiJsonResponse, canManageProjectWorkspaceSettings, escapeAttr, escapeHtml, projectDirectoryTemplateManagerState, refreshIcons, root, setProjectDirectoryTemplateManagerState, setStatus } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { markAssetFloatingSurface } from './preview.js';
-
+import { markAssetFloatingSurface } from './preview-lightbox.js';
 function projectDirectoryTemplateSafePath(value){
     const raw = String(value || '').trim().replaceAll('\\', '/');
     if(!raw || raw.startsWith('/') || /^[A-Za-z]:\//.test(raw)) return '';

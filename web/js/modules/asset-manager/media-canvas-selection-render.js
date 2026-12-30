@@ -20,8 +20,8 @@ import { refreshDetailMediaCanvasSidebarDetail } from './media-canvas-library.js
 import { setDetailMediaCanvasSelection } from './media-canvas-selection.js';
 import { syncDetailReferenceTitleFromDom } from './media-canvas-viewport-render.js';
 import { detailMediaCanvasAnnotations, detailMediaCanvasDrawings, detailMediaCanvasExpandedObjectIds, detailMediaCanvasGroups, detailMediaCanvasItems, detailMediaCanvasSelectedIds, detailMediaCanvasSelectionObjectId, detailMediaCanvasSelectionOrder, detailViewerState, escapeAttr, escapeHtml, loadDetailImageVersions, setStatus } from '../asset-manager.js';
-import { detailViewerSyncSelection, loadDetailViewerFileInfo, renderDetailViewer } from './preview.js';
-
+import { loadDetailViewerFileInfo, renderDetailViewer } from './preview-inspector-render.js';
+import { detailViewerSyncSelection } from './preview-inspector.js';
 function deleteDetailMediaCanvasSelection(){
     const selectedIds = detailMediaCanvasSelectionOrder();
     const rawIds = new Set(detailMediaCanvasExpandedObjectIds(selectedIds));

@@ -297,7 +297,6 @@ def test_static_layer_has_no_legacy_integration_markers(repo_root: Path):
         Path("web/pages/workflow-workbench.html"),
         Path("web/js/controllers/workflow-controller.js"),
         Path("web/js/modules/asset-manager.js"),
-        Path("web/js/modules/asset-manager/preview.js"),
         Path("web/js/modules/asset-manager/preview-comfy.js"),
     }
     scope_marker_violations = []

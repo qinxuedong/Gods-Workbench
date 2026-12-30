@@ -127,49 +127,49 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/canvas-bridge.js",
-    "line": 238,
+    "line": 228,
     "col": 21,
     "pattern": "canvasAssetSort"
   },
   {
     "file": "web/js/modules/asset-manager/media-canvas-library.js",
-    "line": 194,
+    "line": 196,
     "col": 37,
     "pattern": "data-detail-media-library-library"
   },
   {
     "file": "web/js/modules/asset-manager/media-canvas-library.js",
-    "line": 194,
+    "line": 196,
     "col": 369,
     "pattern": "data-detail-media-library-scope"
   },
   {
     "file": "web/js/modules/asset-manager/media-canvas-library.js",
-    "line": 194,
+    "line": 196,
     "col": 683,
     "pattern": "data-detail-media-library-sort"
   },
   {
     "file": "web/js/modules/asset-manager/organize-boards-render.js",
-    "line": 343,
+    "line": 344,
     "col": 37,
     "pattern": "boardSourceExisting"
   },
   {
     "file": "web/js/modules/asset-manager/organize-dialogs.js",
-    "line": 74,
+    "line": 73,
     "col": 20,
     "pattern": "boardFolderCreateRoot"
   },
   {
     "file": "web/js/modules/asset-manager/preview-video.js",
-    "line": 111,
+    "line": 113,
     "col": 73,
     "pattern": "data-detail-video-root"
   },
   {
     "file": "web/js/modules/asset-manager/preview-image-editor.js",
-    "line": 334,
+    "line": 333,
     "col": 63,
     "pattern": "data-image-editor-crop-ratio"
   },
@@ -181,13 +181,13 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/settings-preferences.js",
-    "line": 137,
+    "line": 138,
     "col": 79,
     "pattern": "boardProxyDimensions"
   },
   {
     "file": "web/js/modules/asset-manager/settings-templates.js",
-    "line": 265,
+    "line": 264,
     "col": 37,
     "pattern": "projectDirectoryTemplateType"
   },
@@ -199,13 +199,13 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/settings-preferences.js",
-    "line": 196,
+    "line": 197,
     "col": 13,
     "pattern": "localCaptionProvider"
   },
   {
     "file": "web/js/modules/asset-manager/settings-preferences.js",
-    "line": 199,
+    "line": 200,
     "col": 13,
     "pattern": "localCaptionModel"
   },

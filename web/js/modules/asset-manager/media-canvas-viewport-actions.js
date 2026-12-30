@@ -22,8 +22,10 @@ import { pasteImageBlobToDetailMediaCanvas } from './media-canvas-timeline.js';
 import { refreshDetailMediaCanvasSidebarDetail } from './media-canvas-library.js';
 import { renderDetailMediaCanvasToolButtons } from './media-canvas-viewport.js';
 import { detailMediaCanvasAnnotations, detailMediaCanvasEditState, detailMediaCanvasItems, detailMediaCanvasMinimapVisible, detailMediaCanvasObjectIds, detailMediaCanvasPanState, detailMediaCanvasPersistId, detailMediaCanvasSelectedIds, detailMediaCanvasSelectionObjectId, detailMediaCanvasSelectionOrder, detailViewerItem, detailViewerState, detailViewerType, escapeAttr, escapeHtml, loadDetailImageVersions, setDetailMediaCanvasEditState, setDetailMediaCanvasPanState, setStatus } from '../asset-manager.js';
-import { detailViewerSyncSelection, hydrateDetailRegistryAsset, loadDetailViewerFileInfo, renderDetailViewer, scheduleDetailMediaVideoDockPosition } from './preview.js';
-
+import { hydrateDetailRegistryAsset } from './preview-inspector-actions.js';
+import { loadDetailViewerFileInfo, renderDetailViewer } from './preview-inspector-render.js';
+import { detailViewerSyncSelection } from './preview-inspector.js';
+import { scheduleDetailMediaVideoDockPosition } from './preview-video.js';
 function endDetailMediaCanvasPan(event){
     if(detailMediaCanvasPanState && event.pointerId === detailMediaCanvasPanState.pointerId){
         const pan=detailMediaCanvasPanState;

@@ -138,17 +138,11 @@ import {
 import {
     localAssetBatchStatus,
 } from './batch.js';
-import {
-    assetDownloadName,
-    assetKindLabel,
-    downloadUrl,
-} from './organize.js';
-import {
-    normalizeLocalCaptionSettings,
-    renderClassificationChips,
-    renderLocalCaptionTools,
-    saveLocalLibrarySettings,
-} from './settings.js';
+import { assetDownloadName, downloadUrl } from './organize-batch-ops.js';
+import { assetKindLabel } from './organize-folders.js';
+import { renderClassificationChips } from './settings-index-jobs.js';
+import { normalizeLocalCaptionSettings, renderLocalCaptionTools } from './settings-preferences.js';
+import { saveLocalLibrarySettings } from './settings-roots-render.js';
 import { GW_DEFERRED } from './state.js';
 
 async function loadClientUploadSourceDir(){

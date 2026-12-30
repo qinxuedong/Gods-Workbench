@@ -27,8 +27,7 @@ import { renderDirectoryScheduleSettings, renderIndexConcurrencySettings } from 
 import { activeLocalLibraryId, activeProjectId, apiJsonResponse, assetAiSettingsState, canBrowseServerDirectories, canManageProjectWorkspaceSettings, currentStatusText, directorySettingsError, directorySettingsPage, directorySettingsReady, directorySettingsSaving, escapeAttr, escapeHtml, handleClick, loadRegistryPrincipal, localLibraries, permissionsSettingsPage, projectDirectoryTemplateManagerState, refreshIcons, serverDirectoryBrowserState, setActiveLocalLibraryId, setApiProviders, setAssetAiSettingsState, setLocalCaptionModel, setLocalCaptionPrompt, setLocalCaptionProvider, setLocalClassifyPrompt, setLocalLibraries, setProjectDirectoryTemplateManagerState, setRegistryStatus, setServerDirectoryBrowserState, setStatus, setThumbnailGeneratorState, storageCleanName, storageExtraDefaultName, storageSettingsState, thumbnailGeneratorState } from '../asset-manager.js';
 import assetManagerApi from './api.js';
 import assetManagerHttp from './http.js';
-import { markAssetFloatingSurface } from './preview.js';
-
+import { markAssetFloatingSurface } from './preview-lightbox.js';
 function applyStorageSettingsData(data={}){
     storageSettingsState.dirs = data.dirs || storageSettingsState.dirs || {};
     if(Number.isFinite(Number(data.revision))) storageSettingsState.revision = Number(data.revision);

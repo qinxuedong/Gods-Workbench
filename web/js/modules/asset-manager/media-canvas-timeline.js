@@ -22,8 +22,7 @@ import { setDetailMediaCanvasSelection } from './media-canvas-selection.js';
 import { snapDetailMediaCanvasValue } from './media-canvas-viewport.js';
 import { apiJsonResponse, assetBoardById, boardFolderSelection, detailImageEditorState, detailMediaCanvasDrawings, detailMediaCanvasGroups, detailMediaCanvasItems, detailMediaCanvasSelectionObjectId, detailViewerState, escapeAttr, normalizeRegistryAsset, registryAssetExtension, registryAssets, registryTotal, registryTotalKnown, root, setRegistryAssets, setRegistryTotal, setStatus } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import { renderDetailViewer } from './preview.js';
-
+import { renderDetailViewer } from './preview-inspector-render.js';
 function captureDetailViewerVideoDock(overlay){
     const dock = overlay?.querySelector?.('[data-detail-video-dock]');
     return dock ? {dock, videoId:String(dock.dataset.detailVideoFor || '')} : null;

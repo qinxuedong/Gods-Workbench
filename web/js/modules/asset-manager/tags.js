@@ -35,9 +35,7 @@ import {
     setStatus,
 } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import {
-    renderDetailViewer,
-} from './preview.js';
+import { renderDetailViewer } from './preview-inspector-render.js';
 import { GW_DEFERRED } from './state.js';
 
 function registryTagsByGroup(){

@@ -35,6 +35,146 @@ const ROOT = path.resolve(HERE, '../..');
 const AM_DIR = path.join(ROOT, 'web/js/modules/asset-manager');
 const MAIN_PATH = path.join(ROOT, 'web/js/modules/asset-manager.js');
 
+const EXPECTED_EXPORTS = {
+  'preview':
+  [
+    'applyDetailImageEditorZoom', 'detailCurrentImageVersion', 'detailFileInfoParams', 'detailImageEditorBlob',
+    'detailImageEditorGroup', 'detailImageEditorSerialized', 'detailImageEditorTextBounds', 'detailImageEditorWorldPixels',
+    'detailImageVersionActions', 'detailImageVersionLabel', 'detailImageVersionPreviewUrl', 'detailImageVersionSwitchStatus',
+    'detailItemStorageLocation', 'detailJoinStoragePath', 'detailTextVersionParams', 'detailViewerFileKey',
+    'detailViewerFontItems', 'detailViewerItems', 'detailViewerMetaRows', 'detailViewerSyncSelection',
+    'detailViewerTextKey', 'detailViewerTypeLabel', 'fitDetailFontLineWidth', 'formatDetailVideoTime',
+    'hydrateDetailRegistryAsset', 'hydrateVideoDescriptions', 'hydrateVideoStoryboardImages', 'isDetailImageVersionSwitchable',
+    'loadDetailTextVersions', 'loadDetailViewerFileInfo', 'markAssetFloatingSurface', 'mergeDetailExportedRegistryAsset',
+    'navigateDetailPreview', 'openDetailImageEditor', 'positionDetailImageEditorEraserCursor', 'positionDetailMediaVideoDock',
+    'previewCacheStats', 'renderAssetDetail', 'renderDetailImageEditor', 'renderDetailMediaVideoControls',
+    'renderDetailModelInspector', 'renderDetailViewer', 'renderDetailViewerInspectorContent', 'renderMediaNodeParametricSvg',
+    'renderPreviewCacheDeletePanel', 'renderRegistryDetailPanel', 'renderRegistryDetailResizer', 'scheduleDetailMediaVideoDockPosition',
+    'showDetailPreview', 'switchDetailImageEditorAsset', 'syncDetailMediaMetadataToInspector', 'toggleDetailInspector',
+    'toggleRegistryDetailPanel', 'updateDetailViewerPath',
+  ],
+  'settings':
+  [
+    'addWorkspaceMapping', 'applyAllowedRootSettingsData', 'applyStorageSettingsData', 'applyWorkspaceSnapshot',
+    'assetPathWithinAllowedRoot', 'clearAssetRackFolder', 'closeStorageSettings', 'closeThumbnailGenerator',
+    'confirmRootAliasSuggestion', 'consumeAllowedRootRestoreCancelled', 'describeResourceFolderPathRejection', 'detailWritableStorageRoots',
+    'ensureAssetRackDirectoryIndex', 'ensureCreateLibraryPathAllowedRoot', 'isAbsoluteDirectoryPath', 'loadAssetRackDiskFolders',
+    'loadAssetRackRegisteredFolders', 'loadDirectoryConcurrencySettings', 'loadWorkspaceSnapshot', 'normalizeLocalCaptionSettings',
+    'refreshThumbnailCacheStats', 'renderAvatarSection', 'renderClassificationChips', 'renderIndexConcurrencySettings',
+    'renderLocalCaptionTools', 'renderServerDirectoryBrowser', 'renderStorageSettingsModal', 'renderWorkspaceSettingsBody',
+    'resetAssetRackDirectoryIndex', 'saveAssetRackExpandedFolders', 'saveDetailImageEditorAs', 'saveDetailImageEditorVersion',
+    'saveDetailTextEdit', 'saveDetailTextVersionEdit', 'saveDetailVideoBlobToPath', 'saveDetailViewerName',
+    'saveIndexConcurrencySettings', 'saveLocalLibrarySettings', 'saveRegistryCustomGroups', 'saveRegistryViewSettings',
+    'selectIndexConcurrencyMode', 'selectWorkspaceTarget', 'signalFlowAccentColor', 'storageNewExtraId',
+    'switchWorkspace', 'syncProjectDirectoryTemplateDraft', 'thumbnailGeneratorAssetIds', 'updateThumbnailCacheExclusionHint',
+    'validateServerResourceDirectory', 'verifyWorkspaceMapping',
+  ],
+  'organize':
+  [
+    'activateAssetBoard', 'assetDownloadName', 'assetKindLabel', 'attachPathToAssetBoard',
+    'beginDetailMediaLibraryDrag', 'cancelAssetBoardMigration', 'closeBoardCreatePathBrowser', 'closeBoardEditModal',
+    'closeBoardSourceModal', 'closeCreateLibraryModal', 'closeCustomBoardFolderCreateModal', 'confirmPhysicalRootReuseModal',
+    'copyDetailVideoFrameToClipboard', 'currentAssetItems', 'currentPromptItems', 'currentWorkflowItems',
+    'customAssetLibraryAllItems', 'detailViewerPromptText', 'downloadRegistryPdf', 'downloadUrl',
+    'formatModelCount', 'handleAssetOrganizeOverlayClick', 'importDetailVideoBlobToLibrary', 'registryDownloadName',
+    'renderDetailFontLibrary', 'runAssetBoardOneTimeMigration', 'saveDetailImageEditorToLibrary', 'selectedAssetImageItems',
+    'syncBoardCreateDraftFromDom', 'textVersionActionLabel', 'toggleDetailFontLibrary',
+  ],
+  'media-canvas':
+  [
+    'activateDetailMediaCanvasItem', 'addDetailMediaCanvasLibraryItem', 'addSelectedAssetsToDetailMediaCanvas', 'adjustDetailMediaCanvasZoom',
+    'applyDetailMediaCanvasAnnotationColor', 'applyDetailMediaCanvasTransform', 'applyDetailMediaSelectValue', 'beginDetailMediaCanvasAnnotationEdit',
+    'beginDetailReferenceTitleEdit', 'cancelDetailMediaProgressiveUpgrades', 'cancelDetailReferenceTitleEdit', 'captureDetailMediaCanvasNaturalSize',
+    'closeDetailMediaCanvasContextMenu', 'closeDetailMediaSelectMenus', 'commitDetailReferenceTitleEdit', 'customBoardReferenceCanvases',
+    'deleteDetailMediaCanvasSelection', 'detailMediaCanvasInitialLibraryScope', 'detailMediaCanvasLibraryItems', 'detailMediaCanvasSingleSelectedImageItem',
+    'detailReferenceCurrentRootId', 'ensureDetailReferenceAssetIds', 'finishDetailMediaCanvasAnnotationEdit', 'fitDetailMediaCanvas',
+    'fitDetailMediaCanvasAnnotationToText', 'handleCoverflowAddToReferenceCanvas', 'handleCoverflowChange', 'handleDetailMediaCanvasContextAction',
+    'hydrateDetailMediaCanvasProgressive', 'initialDetailMediaCanvasDrawings', 'initialDetailMediaCanvasGroups', 'initialDetailMediaCanvasItems',
+    'initialDetailMediaCanvasLayout', 'loadDetailMediaCanvasLibraryRoot', 'mergeResolvedReferenceAsset', 'observeDetailMediaCanvasViewport',
+    'openReferenceCanvasDetail', 'pushDetailMediaCanvasHistory', 'refreshDetailMediaCanvasLibraryGrid', 'refreshDetailMediaCanvasSidebarDetail',
+    'renderDetailMediaCanvas', 'renderDetailMediaCanvasLibrary', 'renderDetailMediaCanvasNode', 'renderDetailMediaCanvasToolbar',
+    'saveDetailReferenceCanvas', 'selectDetailMediaCanvasItem', 'selectDetailMediaCanvasLibraryItem', 'setDetailMediaCanvasMinimapVisible',
+    'setDetailMediaCanvasSidebarView', 'syncDetailMediaCanvasActiveDom', 'toggleDetailMediaCanvasLibrary', 'toggleDetailMediaSelectMenu',
+  ],
+};
+
+const EXPECTED_DEFERRED = {
+  'preview':
+  [
+    'addDetailImageEditorText', 'applyDetailImageEditorCrop', 'applyLightboxTransform', 'cancelDetailImageVersionSwitch',
+    'cancelDetailTextEdit', 'cancelDetailTextVersionEdit', 'cancelPreviewAllConfirm', 'cancelPreviewCacheDelete',
+    'clearDetailViewerFontFace', 'closeDetailVideoStoryboard', 'closeRegistryAssetFullscreenViewer', 'confirmPreviewCacheDelete',
+    'controlPreviewAllJob', 'deleteBoardVideoStoryboards', 'deleteDetailImageEditorLayers', 'enterCurrentDetailEditableContent',
+    'enterDetailVideoFullscreen', 'exitDetailTextEditFromBackquote', 'exportDetailVideoFrame', 'generateBoardVideoStoryboards',
+    'groupDetailImageEditorLayers', 'handleDetailVideoControl', 'hydrateVideoStoryboardImages', 'markAssetFloatingSurface',
+    'navigateDetailPreview', 'newDetailImageEditorBrushLayer', 'openAssetItem', 'openDetailImageEditor',
+    'openEpisodePipelineFromAsset', 'openPreviewCacheDeletePanel', 'openRegistryAsset', 'openRegistryAssetFullscreenViewer',
+    'openRegistryAssetInBoard', 'openRegistryRelatedAsset', 'positionDetailMediaVideoDock', 'refreshDetailImageVersionsPanelDom',
+    'refreshRegistryAssetAfterImageVersion', 'refreshRegistryDetailPanelDom', 'removeRegistryAssetRelation', 'renderComfyAssetActions',
+    'renderDetailImageEditor', 'renderDetailViewer', 'requestCloseDetailImageEditor', 'requestPreviewAllConfirm',
+    'selectDetailImageVersion', 'selectDetailImageVersionFromSwitcher', 'setDetailImageEditorTool', 'setDetailVideoRate',
+    'showDetailPreview', 'startAssetHoverPreview', 'startPreviewAllCache', 'stepDetailVideoFrame',
+    'stopAssetHoverPreview', 'syncDetailVideoControls', 'syncRegistryDetailGridWidth', 'toggleDetailPreviewPlayback',
+    'toggleDetailVideoFullscreen', 'toggleRegistryDetailPanel', 'ungroupDetailImageEditorLayers',
+  ],
+  'settings':
+  [
+    'addWorkspaceMapping', 'applyAllowedRootSettingsData', 'applyStorageSettingsData', 'applyThumbnailCacheDirectoryField',
+    'applyThumbnailSettingsSnapshot', 'applyWorkspaceSnapshot', 'archiveProjectDirectoryTemplate', 'cancelJxlLosslessTranscode',
+    'cancelThumbnailCacheSwitch', 'checkAssetAvatarStatus', 'clearAssetRackFolder', 'closeProjectDirectoryTemplateManagerSheet',
+    'closeStorageSettings', 'closeThumbnailGenerator', 'commitThumbnailSettingsChange', 'confirmThumbnailCacheSwitch',
+    'copyLocalUploadCaption', 'createAssetRackFolder', 'dismissThumbnailCacheBlock', 'ensureAssetRackDirectoryIndex',
+    'generateAssetThumbnails', 'generateAssetThumbnailsInBackground', 'grantThumbnailCacheRootAndRetry', 'loadAssetRackDiskFolders',
+    'loadAssetRackRegisteredFolders', 'loadDirectoryConcurrencySettings', 'loadDirectoryScheduleSettings', 'loadJxlTranscodeScan',
+    'loadServerDirectoryBrowser', 'loadWorkspaceSnapshot', 'normalizeLocalCaptionSettings', 'openProjectDirectoryTemplateManagerSheet',
+    'openProjectProxySettings', 'openStorageSettings', 'openThumbnailGenerator', 'persistThumbnailStorageSettings',
+    'pickClientDirectoryNative', 'pickServerDirectoryNative', 'registerAllowedRootPath', 'registerAssetAvatar',
+    'renderDirectoryScanSettings', 'renderDirectoryScheduleSettings', 'renderGlobalDirectorySettings', 'renderIndexConcurrencySettings',
+    'renderProjectDirectoryTemplateManagerSheet', 'renderServerDirectoryBrowserHost', 'renderStorageSettingsModal', 'renderThumbnailGeneratorModal',
+    'renderWorkspaceSettingsBody', 'requestProjectDirectoryTemplatePendingAction', 'resetAssetRackDirectoryIndex', 'runAssetClassifySelected',
+    'runLocalUploadCaptionOne', 'runLocalUploadCaptionSelected', 'runLocalUploadClassifySelected', 'runProjectDirectoryTemplatePendingAction',
+    'saveAssetAiSettings', 'saveAssetEdit', 'saveAssetInlineName', 'saveAssetProxySettings',
+    'saveDetailTextEdit', 'saveDetailTextVersionEdit', 'saveDetailViewerName', 'saveDirectoryPath',
+    'saveDirectoryScheduleSettings', 'saveIndexConcurrencySettings', 'saveLocalLibrarySettings', 'saveLocalUploadCaption',
+    'saveProjectDirectoryTemplate', 'saveRegistryPreset', 'saveRegistryViewSettings', 'selectAssetRackFolder',
+    'selectIndexConcurrencyMode', 'selectWorkspaceTarget', 'setAssetAiAutoClassify', 'setAssetRackCollapsed',
+    'setProjectDirectoryTemplateDefault', 'startJxlLosslessTranscode', 'submitDirectoryScan', 'switchWorkspace',
+    'syncStorageSettingsInputsToState', 'toggleAssetRackFolder', 'toggleAssetRackFoldersAll', 'updateThumbnailCacheExclusionHint',
+    'validateServerResourceDirectory', 'verifyWorkspaceMapping', 'writeLocalCaptionSettings',
+  ],
+  'organize':
+  [
+    'activateAssetBoard', 'addSelectedRegistryAssetsToGroup', 'applyAssetOrganizeDropHint', 'applyManagedSelection',
+    'assetOrganizeMoveAssets', 'assetOrganizeMoveFolder', 'assetOrganizePushUndo', 'assetOrganizeRefresh',
+    'beginAssetOrganizeRename', 'cancelAssetBoardMigration', 'cancelAssetOrganizeRename', 'cancelBoardSourceEditor',
+    'clearAssetOrganizeDropHint', 'clearSearchSelection', 'closeAssetOrganizeDialog', 'closeBoardSourceModal',
+    'closeCustomBoardFolderCreateModal', 'commitAssetOrganizeRename', 'confirmBoardSource', 'copyDetailVideoFrameToClipboard',
+    'currentAssetItems', 'currentPromptItems', 'currentWorkflowItems', 'deleteAssetCategory',
+    'deleteAssetItem', 'deleteAssetLibrary', 'deletePromptCategory', 'deletePromptItem',
+    'deletePromptLibrary', 'deleteRegistryPreset', 'deleteSelectedAssets', 'deleteSelectedPrompts',
+    'deleteSelectedWorkflows', 'deleteWorkflowCategory', 'deleteWorkflowItem', 'downloadAssetItem',
+    'downloadRegistryPdf', 'downloadSelectedAssets', 'downloadSelectedRegistryArchive', 'dropAssetOrganize',
+    'editPromptItem', 'executeResourceFolderAction', 'exportWorkflowItems', 'invalidateResourceFolderAction',
+    'linkSelectedRegistryAssets', 'loadCustomBoardFolderDirectories', 'loadProjectBoard', 'notifyBoardMigrationSeqChanged',
+    'openAssetOrganizeCreateDialog', 'openAssetOrganizeDialog', 'openBoardSourceModal', 'openCustomBoardFolderCreateModal',
+    'openLegacySourceRepair', 'pasteAssetClipboard', 'refreshCASReadState', 'removeSelectedRegistryAssetsFromGroups',
+    'renameAssetItem', 'renameWorkflowItem', 'renderAssetManager', 'renderBoardSourceModal',
+    'renderCustomAssetLibrary', 'renderProjectManager', 'renderPromptManager', 'renderScriptAssetsManager',
+    'renderWorkflowManager', 'resetBoardSelections', 'retireLegacySource', 'revealRegistryAssetFile',
+    'runAssetBoardOneTimeMigration', 'saveCollapsedLibraryFolders', 'saveHiddenLibraryFolders', 'savePromptCreate',
+    'savePromptEdit', 'setAssetClipboard', 'setMountedRootAssetsHidden', 'showAssetOrganizeToast',
+    'submitCustomBoardFolderCreate', 'syncAssetSelectionDom', 'syncWorkflowSelectionDom', 'togglePreviewDeleteCategory',
+  ],
+  'media-canvas':
+  [
+    'activateDetailMediaCanvasItem', 'buildDetailMediaProgressiveMarkup', 'cancelDetailMediaProgressiveUpgrades', 'captureDetailMediaCanvasNaturalSize',
+    'closeDetailMediaCanvasContextMenu', 'copyDetailMediaCanvasSelectionToClipboard', 'cycleDetailMediaCanvasItem', 'deleteDetailMediaCanvasSelection',
+    'groupDetailMediaCanvasSelection', 'handleCoverflowAddToReferenceCanvas', 'handleCoverflowChange', 'hydrateDetailMediaCanvasProgressive',
+    'refreshDetailMediaCanvasSidebarDetail', 'selectDetailMediaCanvasLibraryItem', 'setDetailMediaCanvasLibraryWidth', 'setDetailMediaCanvasSelection',
+    'syncDetailMediaCanvasSelectionDom', 'undoDetailMediaCanvas', 'ungroupDetailMediaCanvasSelection',
+  ],
+};
+
 const SPLIT_DOMAINS = [
   {
     domain: 'preview',
@@ -42,7 +182,7 @@ const SPLIT_DOMAINS = [
     requiredSubmodules: [
       'preview-image.js',
       'preview-video.js',
-      'preview-audio.js',
+      'preview-inspector.js',
       'preview-document.js',
       'preview-lightbox.js',
     ],
@@ -88,7 +228,7 @@ function stubEl() {
     dataset: {},
     children: [],
     childNodes: [],
-    attributes: [],
+    attributes: new Map(),
     innerHTML: '',
     textContent: '',
     value: '',
@@ -113,10 +253,10 @@ function stubEl() {
     replaceWith() {},
     querySelector() { return stubEl(); },
     querySelectorAll() { return []; },
-    getAttribute() { return null; },
-    setAttribute() {},
-    removeAttribute() {},
-    hasAttribute() { return false; },
+    getAttribute(k) { return this.attributes.has(k) ? this.attributes.get(k) : null; },
+    setAttribute(k, v) { this.attributes.set(k, String(v)); },
+    removeAttribute(k) { this.attributes.delete(k); },
+    hasAttribute(k) { return this.attributes.has(k); },
     closest() { return null; },
     contains() { return false; },
     matches() { return false; },
@@ -245,6 +385,7 @@ test('四大延后域门面与子模块行数达标且零工单日记注释', ()
     const facadeLines = facadeText.split(/\r?\n/).length;
     assert.ok(facadeLines <= 200, `${spec.facade} 行数超限: ${facadeLines} > 200`);
     assert.doesNotMatch(facadeText, ticketCommentRe, `${spec.facade} 不得残留工单日记注释`);
+    assert.doesNotMatch(facadeText, /^export\s+\*\s+from\s+/m, `${spec.facade} 不得使用通配符 export *`);
 
     const prefix = `${spec.domain}-`;
     const submodules = allFiles.filter((name) => name.startsWith(prefix));
@@ -252,10 +393,6 @@ test('四大延后域门面与子模块行数达标且零工单日记注释', ()
 
     for (const reqSub of spec.requiredSubmodules) {
       assert.ok(submodules.includes(reqSub), `${spec.domain} 缺少必需子模块: ${reqSub}`);
-      assert.ok(
-        facadeText.includes(`./${reqSub}`),
-        `${spec.facade} 必须显式接入或重导出 ${reqSub}`,
-      );
     }
 
     for (const sub of submodules) {
@@ -267,24 +404,46 @@ test('四大延后域门面与子模块行数达标且零工单日记注释', ()
   }
 });
 
-test('真实 ESM 加载四大拆分域后 GW_DEFERRED 函数面闭合且跨子模块真实执行无回归', async () => {
+test('真实 ESM 加载四大拆分域：完整导出面、全量 GW_DEFERRED 键集与真实行为断言', async () => {
   if (!uninstallDom) uninstallDom = installMinimalDom();
   const root = makeTempEsmTree();
   const amRoot = path.join(root, 'web', 'js', 'modules', 'asset-manager');
   const stateMod = await import(pathToFileURL(path.join(amRoot, 'state.js')).href);
+  const mainMod = await import(pathToFileURL(path.join(root, 'web', 'js', 'modules', 'asset-manager.js')).href);
   const { GW_DEFERRED } = stateMod;
+  const { registrySelectedIds } = mainMod;
 
   const loadedNamespaces = new Map();
   for (const spec of SPLIT_DOMAINS) {
     const ns = await import(pathToFileURL(path.join(amRoot, spec.facade)).href);
     loadedNamespaces.set(spec.domain, ns);
-    assert.ok(
-      GW_DEFERRED[spec.domain] && typeof GW_DEFERRED[spec.domain] === 'object',
-      `GW_DEFERRED['${spec.domain}'] 未在真实加载后注册`,
+
+    assert.deepEqual(
+      Object.keys(ns).sort(),
+      EXPECTED_EXPORTS[spec.domain],
+      `${spec.facade} 命名导出集合与拆分前基线不一致`,
     );
+
+    const registered = GW_DEFERRED[spec.domain];
+    assert.ok(registered && typeof registered === 'object', `GW_DEFERRED['${spec.domain}'] 未在真实加载后注册`);
+    assert.deepEqual(
+      Object.keys(registered).sort(),
+      EXPECTED_DEFERRED[spec.domain],
+      `GW_DEFERRED['${spec.domain}'] 注册键集与拆分前基线不一致`,
+    );
+    for (const key of EXPECTED_DEFERRED[spec.domain]) {
+      assert.equal(typeof registered[key], 'function', `GW_DEFERRED['${spec.domain}'].${key} 不是可执行函数`);
+    }
+
+    for (const reqSub of spec.requiredSubmodules) {
+      const subNs = await import(pathToFileURL(path.join(amRoot, reqSub)).href);
+      const wired = Object.entries(subNs).some(
+        ([name, val]) => ns[name] === val || registered[name] === val,
+      );
+      assert.ok(wired, `${spec.facade} 未真实接入子模块 ${reqSub} 的任何导出或注册函数`);
+    }
   }
 
-  // 主文件所有 gwCall('<domain>', '<fn>') 调用必须全部落在注册面上。
   const mainSource = readFileSync(MAIN_PATH, 'utf8');
   const domainNames = new Set(SPLIT_DOMAINS.map((item) => item.domain));
   const missingCalls = [];
@@ -297,25 +456,43 @@ test('真实 ESM 加载四大拆分域后 GW_DEFERRED 函数面闭合且跨子�
   }
   assert.deepEqual(missingCalls, [], `主文件调用了未注册的延后域函数: ${missingCalls.join(', ')}`);
 
-  // 真实跨子模块纯逻辑执行验证（覆盖四域关键导出函数）。
+  // 真实行为断言：四域核心入口（返回契约 + DOM 属性 / 状态变更）。
   const settingsNs = loadedNamespaces.get('settings');
   assert.equal(settingsNs.isAbsoluteDirectoryPath('D:/Media/Library'), true);
   assert.equal(settingsNs.isAbsoluteDirectoryPath('relative/path'), false);
-  assert.equal(typeof settingsNs.storageNewExtraId, 'function');
-  assert.match(settingsNs.storageNewExtraId(), /^local_extra_/);
+  assert.equal(
+    settingsNs.describeResourceFolderPathRejection('C:\\'),
+    '盘符根目录不可添加为资源文件夹',
+  );
+  assert.equal(settingsNs.describeResourceFolderPathRejection('D:/Projects/Film'), '');
 
   const organizeNs = loadedNamespaces.get('organize');
-  assert.equal(organizeNs.normalizeRelativePath('\\shots\\scene_01\\hero.png/'), 'shots/scene_01/hero.png');
   assert.equal(organizeNs.assetKindLabel({ media_kind: 'video', name: 'clip.mp4' }), '视频');
+  assert.equal(organizeNs.assetDownloadName({ name: 'hero shot.png' }), 'hero shot.png');
+  registrySelectedIds.add('a1');
+  registrySelectedIds.add('a2');
+  GW_DEFERRED.organize.resetBoardSelections();
+  assert.equal(registrySelectedIds.size, 0, 'resetBoardSelections 应清空选中集合');
 
   const previewNs = loadedNamespaces.get('preview');
-  assert.equal(typeof previewNs.normalizeDetailTextZoom, 'function');
-  assert.equal(previewNs.normalizeDetailTextZoom(1.5), 1.5);
-  assert.equal(previewNs.normalizeDetailTextZoom(9.9), 2);
-  assert.equal(typeof GW_DEFERRED.preview.openRegistryAssetFullscreenViewer, 'function');
+  assert.equal(previewNs.detailJoinStoragePath('D:/Media', 'shots/hero.png'), 'D:/Media/shots/hero.png');
+  assert.equal(previewNs.detailViewerFileKey('registry', { id: 'ast_1', name: 'a.png' }), 'registry:ast_1');
+  const floatEl = stubEl();
+  GW_DEFERRED.preview.markAssetFloatingSurface(floatEl, { surface: 'test-popover' });
+  assert.equal(floatEl.getAttribute('data-floating-surface'), 'test-popover', 'markAssetFloatingSurface 应写入 data-floating-surface');
 
-  const mediaCanvasNs = loadedNamespaces.get('media-canvas');
-  assert.equal(typeof mediaCanvasNs.buildDetailMediaProgressiveMarkup, 'function');
-  assert.equal(typeof GW_DEFERRED['media-canvas'].undoDetailMediaCanvas, 'function');
-  assert.equal(typeof GW_DEFERRED['media-canvas'].handleCoverflowChange, 'function');
+  const markup = GW_DEFERRED['media-canvas'].buildDetailMediaProgressiveMarkup(
+    'image',
+    null,
+    '/full.png',
+    '/thumb.jpg',
+    'img_1',
+    { id: 'img_1', name: 'frame.png' },
+    { width: 320, height: 180 },
+  );
+  assert.equal(markup.initialImgSrc, '/thumb.jpg');
+  assert.ok(markup.progressiveAttrs.includes('data-detail-media-original-src="/full.png"'));
+  assert.ok(markup.progressiveBadge.includes('高清原图加载中'));
+  assert.equal(markup.clipAspectStyle, ' style="aspect-ratio:320 / 180"');
+  assert.doesNotThrow(() => GW_DEFERRED['media-canvas'].cancelDetailMediaProgressiveUpgrades());
 });

@@ -20,12 +20,14 @@ import { detailVideoAudioGraph } from './preview-audio.js';
 import { handleDetailMediaMetaBridgeEvent } from './preview-inspector-actions.js';
 import { hydrateVideoDescriptionTimeline, seekDetailVideoTimeline, setDetailVideoRatePreset, startDetailVideoVuMeter, stopDetailVideoVuMeter } from './preview-video-render.js';
 import { renderDetailVideoSceneSliceAxis } from './preview-video-actions.js';
-import { activateDetailMediaCanvasItem, ensureDetailReferenceAssetIds } from './media-canvas.js';
+import { activateDetailMediaCanvasItem } from './media-canvas-viewport-actions.js';
+import { ensureDetailReferenceAssetIds } from './media-canvas-viewport-render.js';
 import assetManagerApi from './api.js';
-import { copyDetailVideoFrameToClipboard, importDetailVideoBlobToLibrary, registryDownloadName } from './organize.js';
+import { copyDetailVideoFrameToClipboard, registryDownloadName } from './organize-batch-ops.js';
+import { importDetailVideoBlobToLibrary } from './organize-libraries.js';
 import { detailMediaCanvasItems, detailMediaCanvasPersistId, detailViewerState, detailViewerType, detailViewerVideo, detailViewerVideoItem, escapeAttr, escapeHtml, root, setStatus } from '../asset-manager.js';
-import { detailWritableStorageRoots, saveDetailVideoBlobToPath } from './settings.js';
-
+import { saveDetailVideoBlobToPath } from './settings-preferences.js';
+import { detailWritableStorageRoots } from './settings-roots-render.js';
 function formatDetailVideoTime(value){
     const seconds = Math.max(0, Number(value || 0));
     if(!Number.isFinite(seconds)) return '0:00';
