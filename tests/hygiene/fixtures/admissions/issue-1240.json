@@ -28,6 +28,9 @@
     "gw/asset_registry/repo/structured_query.py",
     "gw/asset_registry/repo/user_luts.py",
     "gw/asset_registry/repo/vector_settings.py",
+    "tests/contracts/assets/test_repo_dev_data_root_resolution.py",
+    "tests/frontend/qin-489-asset-library-layout.test.mjs",
+    "tests/frontend/qin-793-detail-metadata-and-video-fallback.test.mjs",
     "tests/hygiene/fixtures/code_health_baseline.json",
     "tests/hygiene/fixtures/comment_debt_baseline.json",
     "tests/hygiene/fixtures/admissions/issue-1240.json"

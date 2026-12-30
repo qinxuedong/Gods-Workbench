@@ -572,8 +572,10 @@ try:
     annotate_fn = _repo.annotate_asset_provenance
     project_fn = _repo._project_asset_list_response
 except ModuleNotFoundError:
-    src = pathlib.Path("gw/asset_registry/repository.py").read_text(encoding="utf-8")
-    tree = ast.parse(src)
+    repo_sources = (
+        "gw/asset_registry/repo/media_paths.py",
+        "gw/asset_registry/repo/list_filters.py",
+    )
     ns = {
         "Any": Any, "Dict": Dict, "Iterable": Iterable, "List": List, "Optional": Optional, "Set": Set, "Tuple": Tuple,
         "_normalize_list_mode": lambda mode: str(mode or "grid").strip().lower(),
@@ -595,18 +597,24 @@ except ModuleNotFoundError:
     }
     wanted_vars = {
         "_ASSET_LIST_METADATA_FIELDS",
+        "_ASSET_LIST_VIDEO_SEGMENT_FIELDS",
+        "_ASSET_LIST_SOURCE_CONTEXT_FIELDS",
+        "_ASSET_LIST_COMFYUI_FIELDS",
         "_ASSET_LIST_CARD_DROPPED_FIELDS",
         "_ASSET_LIST_GRID_DROPPED_FIELDS",
         "_ASSET_LIST_COMPACT_DROPPED_FIELDS",
         "_ASSET_LIST_DROPPED_FIELDS",
     }
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name in wanted_funcs:
-            exec(compile(ast.Module(body=[node], type_ignores=[]), "repository.py", "exec"), ns)
-        elif isinstance(node, ast.Assign):
-            targets = [t.id for t in node.targets if isinstance(t, ast.Name)]
-            if any(t in wanted_vars for t in targets):
-                exec(compile(ast.Module(body=[node], type_ignores=[]), "repository.py", "exec"), ns)
+    for rel_path in repo_sources:
+        src = pathlib.Path(rel_path).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name in wanted_funcs:
+                exec(compile(ast.Module(body=[node], type_ignores=[]), rel_path, "exec"), ns)
+            elif isinstance(node, ast.Assign):
+                targets = [t.id for t in node.targets if isinstance(t, ast.Name)]
+                if any(t in wanted_vars for t in targets):
+                    exec(compile(ast.Module(body=[node], type_ignores=[]), rel_path, "exec"), ns)
     annotate_fn = ns["annotate_asset_provenance"]
     project_fn = ns["_project_asset_list_response"]
 

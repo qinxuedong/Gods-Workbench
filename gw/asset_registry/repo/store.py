@@ -485,7 +485,7 @@ def _index_scan_runtime_data_root() -> Path | None:
     raw_data_root = os.environ.get("GW_DATA_DIR", "").strip()
     if raw_data_root:
         return Path(storage.normalize_directory_path(raw_data_root))
-    return Path(__file__).parents[2] / ".local" / "runtime-dev" / "data"
+    return Path(__file__).resolve().parents[3] / ".local" / "runtime-dev" / "data"
 
 
 def _index_scan_read_state(

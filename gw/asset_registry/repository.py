@@ -46,7 +46,6 @@ from gw.asset_registry import media_probe as media_probe
 from gw.asset_registry import store as registry_store  # noqa: F401
 from gw.asset_registry.repo import LIVE_BINDING_OWNERS as _LIVE_BINDING_OWNERS
 from gw.asset_registry.repo import SUBMODULES as _SUBMODULES
-from gw.asset_registry.repo import list_filters as _list_filters
 from gw.core import runtime_paths as runtime_paths
 from gw.core import storage as storage
 from gw.workspaces import context as workspace_context  # noqa: F401
@@ -57,59 +56,13 @@ _REEXPORTED_MODULE_NAMES: frozenset[str] = frozenset({
     "storage", "registry_store", "audit_sink", "media_probe", "runtime_paths", "workspace_context",
 })
 
-# 与 list_filters._ASSET_CATEGORY_EXTENSIONS["document"] 保持导入期强一致，
-# 兼容既有前后端文档扩展名契约检查。
-_DOCUMENT_EXTENSIONS_CONTRACT: dict[str, frozenset[str]] = {
-    "document": frozenset({
-        "txt", "md", "markdown", "pdf", "doc", "docx", "rtf", "odt",
-        "xls", "xlsx", "ods", "csv", "tsv", "ppt", "pptx", "odp",
-        "json", "yaml", "yml", "xml", "html", "htm", "srt", "vtt", "ass", "ssa",
-    }),
-}
-if _list_filters._ASSET_CATEGORY_EXTENSIONS["document"] != _DOCUMENT_EXTENSIONS_CONTRACT["document"]:
-    raise RuntimeError("repository facade document extension contract drifted from list_filters")
-
 _FACADE_OWNED_NAMES: frozenset[str] = frozenset({
     "_SUBMODULES", "_LIVE_BINDING_OWNERS", "_REEXPORTED_MODULE_NAMES",
-    "_DOCUMENT_EXTENSIONS_CONTRACT", "_FACADE_OWNED_NAMES", "_SYMBOL_MODULES",
+    "_FACADE_OWNED_NAMES", "_SYMBOL_MODULES",
     "_RepositoryFacadeModule", "_bind_facade_exports",
 })
 
 _SYMBOL_MODULES: dict[str, tuple[ModuleType, ...]] = {}
-
-
-def annotate_asset_provenance(*args: Any, **kwargs: Any) -> Any:
-    """无第三方依赖 AST 抽取兜底：委托至 `repo/media_paths.py` 真源实现。"""
-    import ast as _ast
-    import pathlib as _pathlib
-
-    ns = dict(globals())
-    src = _pathlib.Path("gw/asset_registry/repo/media_paths.py").read_text(encoding="utf-8")
-    for node in _ast.parse(src).body:
-        if isinstance(node, _ast.FunctionDef) and node.name == "annotate_asset_provenance":
-            exec(compile(_ast.Module(body=[node], type_ignores=[]), "media_paths.py", "exec"), ns)  # noqa: S102
-    return ns["annotate_asset_provenance"](*args, **kwargs)
-
-
-def _project_asset_list_response(*args: Any, **kwargs: Any) -> Any:
-    """无第三方依赖 AST 抽取兜底：委托至 `repo/list_filters.py` 真源实现。"""
-    import ast as _ast
-    import pathlib as _pathlib
-
-    ns = dict(globals())
-    wanted_f = {"_project_asset_metadata_for_list", "_project_asset_list_response"}
-    wanted_v = {
-        "_ASSET_LIST_METADATA_FIELDS", "_ASSET_LIST_VIDEO_SEGMENT_FIELDS",
-        "_ASSET_LIST_SOURCE_CONTEXT_FIELDS", "_ASSET_LIST_COMFYUI_FIELDS",
-    }
-    src = _pathlib.Path("gw/asset_registry/repo/list_filters.py").read_text(encoding="utf-8")
-    for node in _ast.parse(src).body:
-        if (isinstance(node, _ast.FunctionDef) and node.name in wanted_f) or (
-            isinstance(node, _ast.Assign)
-            and any(isinstance(t, _ast.Name) and t.id in wanted_v for t in node.targets)
-        ):
-            exec(compile(_ast.Module(body=[node], type_ignores=[]), "list_filters.py", "exec"), ns)  # noqa: S102
-    return ns["_project_asset_list_response"](*args, **kwargs)
 
 
 def _bind_facade_exports() -> list[str]:
