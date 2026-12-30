@@ -20,7 +20,7 @@ test('QIN-801 静态门禁: episode-pipeline.js 零 border-outline 残留且双�
   const start = css.indexOf('#stage-storyboard .storyboard-surface-card,');
   assert.ok(start >= 0, 'episode-pipeline.css 必须包含分镜卡片边框 token 收敛规则');
   const block = css.slice(start).replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(block, /#stage-storyboard \.storyboard-surface-card[\s\S]*?var\(--sf-line,\s*var\(--episode-line,\s*var\(--gw-border\)\)\)/);
+  assert.match(block, /#stage-storyboard \.storyboard-surface-card[\s\S]*?var\(--episode-line,\s*var\(--gw-border\)\)/);
   assert.match(block, /html\[data-theme="light"\] #stage-storyboard \.storyboard-surface-card/);
   assert.equal((block.match(/#[0-9a-fA-F]{3,6}\b/g) || []).length, 0, '分镜边框样式块严禁新增裸 #hex 色值');
 

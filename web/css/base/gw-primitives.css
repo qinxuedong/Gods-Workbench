@@ -1,0 +1,79 @@
+/* 原生语义布局原语层：仅提供结构排版原语，不复制原子工具类，零 !important、零裸色值。 */
+@layer gw-primitives {
+  .gw-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--gw-gap, var(--gw-space-sm));
+    min-width: 0;
+  }
+
+  .gw-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--gw-gap, var(--gw-space-sm));
+    min-width: 0;
+  }
+
+  .gw-cluster {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--gw-gap, var(--gw-space-xs));
+    min-width: 0;
+  }
+
+  .gw-grid {
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(var(--gw-grid-min, 240px), 100%), 1fr)
+    );
+    gap: var(--gw-gap, var(--gw-space-md));
+    min-width: 0;
+  }
+
+  .gw-split {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gw-gap, var(--gw-space-sm));
+    min-width: 0;
+  }
+
+  .gw-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .gw-truncate {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :is(.gw-stack, .gw-row, .gw-cluster, .gw-grid, .gw-split)[data-gap="xs"] {
+    --gw-gap: var(--gw-space-xs);
+  }
+
+  :is(.gw-stack, .gw-row, .gw-cluster, .gw-grid, .gw-split)[data-gap="sm"] {
+    --gw-gap: var(--gw-space-sm);
+  }
+
+  :is(.gw-stack, .gw-row, .gw-cluster, .gw-grid, .gw-split)[data-gap="md"] {
+    --gw-gap: var(--gw-space-md);
+  }
+
+  :is(.gw-stack, .gw-row, .gw-cluster, .gw-grid, .gw-split)[data-gap="lg"] {
+    --gw-gap: var(--gw-space-lg);
+  }
+}
