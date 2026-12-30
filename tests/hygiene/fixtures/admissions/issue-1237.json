@@ -1,0 +1,19 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1237,
+  "authorization_basis": "GitHub Issue #1237 (QIN-850), 拆解 gw/settings/service.py（3,183 行 → 独立高内聚子模块；含 PM 方案 A 扩围 directory_browser.py 与 root_cascade.py）",
+  "files": [
+    "gw/settings/agent_execution.py",
+    "gw/settings/allowed_roots.py",
+    "gw/settings/asset_structure.py",
+    "gw/settings/chat_generation.py",
+    "gw/settings/directory_browser.py",
+    "gw/settings/hotbox.py",
+    "gw/settings/providers.py",
+    "gw/settings/root_cascade.py",
+    "gw/settings/storage_settings.py",
+    "tests/contracts/settings/test_qin850_directory_browse_hooks.py",
+    "tests/hygiene/fixtures/admissions/issue-1237.json"
+  ],
+  "notes": "将 gw/settings/service.py 拆分为高内聚子模块（含 PM 批复方案 A 的 directory_browser.py 与 root_cascade.py；全部新建文件 ≤ 600 行、单函数 ≤ 80 行、0 工单日记注释），收缩 service.py 为 ≤ 120 行兼容门面，完整摘牌 code_health_baseline.json 与 comment_debt_baseline.json 对应条目，并新增本票洁净室准入分片。"
+}
