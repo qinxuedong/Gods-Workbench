@@ -11,7 +11,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = rel => readFileSync(path.join(root, rel), 'utf8');
 
 const html = read('web/embeds/api-settings.html');
-const js = read('web/js/modules/api-settings.js');
+const apiScriptPaths = [...html.matchAll(/<script\s+src="\/static\/(js\/modules\/api-settings(?:\/[^"?]+)?\.js)(?:\?[^"]*)?"><\/script>/g)]
+  .map(m => `web/${m[1]}`);
+const js = apiScriptPaths.map(read).join('\n');
 const css = read('web/css/pages/api-settings.css');
 
 const REQUIRED_11_PATHS = [

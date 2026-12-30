@@ -139,7 +139,7 @@ test('AC4: 刷新按钮位于搜索前，搜索框宽度为原来的约一半', 
 });
 
 test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () => {
-    const backend = readFileSync(new URL('../../gw/asset_registry/repository.py', import.meta.url), 'utf8');
+    const backend = readFileSync(new URL('../../gw/asset_registry/repo/list_filters.py', import.meta.url), 'utf8');
     const extensionStart = manager.indexOf('const REGISTRY_ASSET_CATEGORY_EXTENSIONS =');
     const categoryStart = manager.indexOf('\nfunction registryAssetCategory(', extensionStart);
     const categoryEnd = manager.indexOf('\nfunction customAssetLibraryIncludesAsset(', categoryStart);

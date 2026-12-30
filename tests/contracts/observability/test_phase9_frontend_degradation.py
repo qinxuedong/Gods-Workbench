@@ -982,7 +982,11 @@ def test_degradation_module_is_a_shared_single_source():
 
 def test_api_settings_delegates_to_shared_degradation():
     """设置页必须委派共享判定，不得自建第二套语义。"""
-    js = _read(API_SETTINGS_JS)
+    api_dir = STATIC_JS / "modules" / "api-settings"
+    js = "\n".join(
+        [_read(p) for p in sorted(api_dir.glob("*.js"))]
+        + [_read(API_SETTINGS_JS)]
+    )
     assert "NOT_INTEGRATED_MESSAGE" in js
     assert "degradationLabel" in js, "应提供 degradationLabel 显式文案"
     assert "window.GWDegradation" in js, "应优先委派共享模块"
