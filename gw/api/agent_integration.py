@@ -11,25 +11,24 @@ import inspect
 import json
 import os
 from collections.abc import Callable, Mapping
-from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
-from gw.agent_episode.gates import GateKind, GateState, GateStore
-from gw.agent_episode.runtime_bridge import EpisodeRuntimeBridge
+from gw.agent_episode.gates import GateStore
+from gw.agent_episode.runtime_bridge import EpisodeRuntimeBridge as EpisodeRuntimeBridge
 from gw.agent_episode.scoring import SCORING_RULE_VERSION, STAGE_WEIGHTS
-from gw.agent_runtime.adapters.artifacts import SQLiteArtifactRepository
 from gw.agent_runtime.adapters.global_scoped_tools import (
     GlobalPlanStore,
     GlobalScopedToolService,
     register_default_global_tool_handlers,
 )
 from gw.agent_runtime.adapters.invocation import SafeInvocationDispatcher
-from gw.agent_runtime.adapters.pipeline_tools import (
-    PipelineToolServices,
-    register_pipeline_tools,
+from gw.agent_runtime.adapters.pipeline_tools import PipelineToolServices
+from gw.agent_runtime.application import (
+    HostIdentityProjectAdapter as HostIdentityProjectAdapter,
 )
-from gw.agent_runtime.application import HostIdentityProjectAdapter, RuntimeAgentUseCase
+from gw.agent_runtime.application import (
+    RuntimeAgentUseCase,
+)
 from gw.agent_runtime.errors import DomainError
 from gw.agent_runtime.models import (
     BudgetDecision,
@@ -38,9 +37,7 @@ from gw.agent_runtime.models import (
     BudgetState,
     CallLimits,
     ConfigSnapshot,
-    DispatchState,
     ErrorCode,
-    FinishReason,
     Identifier,
     MessageRole,
     Mode,
@@ -49,14 +46,10 @@ from gw.agent_runtime.models import (
     ModelInvocationResult,
     Reason,
     RunStatus,
-    Usage,
-    UsageUnavailableReason,
     UtcDateTime,
     Version,
 )
-from gw.agent_runtime.policy import CapabilityRegistry, RoleRegistration, RuntimePolicy
-from gw.agent_runtime.repository import SQLiteRunRepository, utc_now
-from gw.agent_runtime.storage.checkpoints import SQLiteCheckpointBackend
+from gw.agent_runtime.repository import utc_now
 from gw.agent_runtime.storage.sqlite import SQLiteDatabase
 from gw.agent_runtime.worker import RuntimeBackgroundWorker
 from gw.core import local_accounts
@@ -73,9 +66,14 @@ from gw.core.config import (
     load_runtime_auth_config,
 )
 from gw.core.errors import CleanroomException, ForbiddenException, UnauthorizedException
-from gw.core.runtime_paths import RuntimePaths, resolve_runtime_paths
+from gw.core.runtime_paths import (
+    RuntimePaths,
+)
+from gw.core.runtime_paths import (
+    resolve_runtime_paths as resolve_runtime_paths,
+)
 from gw.core.storage import next_sequence
-from gw.projects_hub import service as projects_service_module
+from gw.projects_hub import service as projects_service_module  # noqa: F401
 from gw.projects_hub.service import ProjectsService, owner_key_for_context
 from gw.settings import chat as chat_runtime
 from gw.settings.execution_config import (
@@ -187,93 +185,12 @@ class HostChatModelGateway:
         )
 
     async def invoke(self, request: ModelInvocationRequest) -> ModelInvocationResult:
-        try:
-            provider_id, model = _decode_model_ref(request.model_ref)
-        except (ValueError, TypeError, json.JSONDecodeError) as exc:
-            raise DomainError(
-                code=ErrorCode.VALIDATION_FAILED,
-                message="The captured host model reference is invalid.",
-                request_id=request.invocation_id.root,
-            ) from exc
+        from gw.api import agent_gateway_service
 
-        messages = [
-            {
-                "role": message.role.value,
-                "content": message.content,
-                **({"name": message.name.root} if message.name is not None else {}),
-            }
-            for message in request.messages
-        ]
-        try:
-            response = await asyncio.to_thread(
-                chat_runtime.complete_messages,
-                {"provider_id": provider_id, "model": model},
-                messages,
-                timeout_seconds=request.limits.timeout_seconds,
-                max_output_tokens=request.limits.max_output_tokens,
-                output_schema=request.output_schema,
-                endpoint="/api/agent/model-invocation",
-                include_agent_usage=True,
-            )
-        except CleanroomException as exc:
-            # A disabled/missing local client or a changed server-side profile is
-            # rejected before the network boundary. Provider/transport failures
-            # may have been billed, so their outcome stays unknown and is never retried.
-            preflight = exc.code in {
-                "CHAT_NOT_INTEGRATED",
-                "CHAT_PROVIDER_NOT_CONFIGURED",
-                "CHAT_MODEL_NOT_CONFIGURED",
-                "CHAT_PROVIDER_SELECTION_REQUIRED",
-                "INVALID_REQUEST",
-            }
-            if preflight:
-                raise DomainError(
-                    ErrorCode.UPSTREAM_UNAVAILABLE,
-                    "The captured host model is no longer dispatchable; no upstream call was sent.",
-                    request_id=request.invocation_id.root,
-                    retryable=True,
-                    dispatch_state=DispatchState.not_sent,
-                ) from None
-            raise DomainError(
-                ErrorCode.OUTCOME_UNKNOWN,
-                "The host provider outcome could not be confirmed; automatic resend is forbidden.",
-                request_id=request.invocation_id.root,
-                dispatch_state=DispatchState.unknown,
-            ) from None
-
-        raw_usage = response.get("agent_usage")
-        usage = (
-            Usage.model_validate(raw_usage) if isinstance(raw_usage, Mapping) else None
-        )
-        unavailable = response.get("agent_usage_unavailable_reason")
-        usage_reason = (
-            UsageUnavailableReason(unavailable)
-            if isinstance(unavailable, str) and unavailable
-            else None
-        )
-        raw_upstream_id = response.get("agent_upstream_request_id")
-        upstream_id = None
-        if (
-            isinstance(raw_upstream_id, str)
-            and raw_upstream_id.strip()
-            and len(raw_upstream_id) <= 256
-            and not any(c.isspace() for c in raw_upstream_id)
-        ):
-            upstream_id = Identifier(raw_upstream_id)
-        finish = str(response.get("agent_finish_reason") or "unknown")
-        try:
-            finish_reason = FinishReason(finish)
-        except ValueError:
-            finish_reason = FinishReason.unknown
-        return ModelInvocationResult(
-            content=response.get("reply")
-            if isinstance(response.get("reply"), str)
-            else None,
-            tool_calls=[],
-            finish_reason=finish_reason,
-            upstream_request_id=upstream_id,
-            usage=usage,
-            usage_unavailable_reason=usage_reason,
+        return await agent_gateway_service.invoke_host_chat_model(
+            request,
+            decode_model_ref=_decode_model_ref,
+            chat_runtime_mod=chat_runtime,
         )
 
 
@@ -386,93 +303,9 @@ class UnknownCostBudget:
         return f"{operation_id}:{run_id}"
 
     async def reserve(self, request: BudgetReservationRequest) -> BudgetDecision:
-        if request.upper_bound_amount is not None or not request.unknown_reason:
-            from gw.agent_runtime.models import ErrorCode
+        from gw.api import agent_gateway_service
 
-            raise DomainError(
-                ErrorCode.VALIDATION_FAILED,
-                "Host pricing is unavailable; only an explicit unknown-cost reservation is allowed.",
-                request_id=request.operation_id.root,
-            )
-        limit = self.current_model_call_limit()
-        embedded_run_id = self._run_id_for_operation(request.operation_id.root)
-        active_run_id = self._active_run_id.get()
-        if (
-            embedded_run_id is not None
-            and active_run_id is not None
-            and embedded_run_id != active_run_id
-        ):
-            return self._decision(
-                BudgetState.denied,
-                "The model operation run identity does not match its dispatch context.",
-            )
-        run_id = embedded_run_id or active_run_id
-        if run_id is not None:
-            with contextlib.suppress(Exception):  # 编排表未建或读取失败时沿用默认预算上限
-                with self.database.connect() as ep_db:
-                    ep_row = ep_db.execute(
-                        "SELECT max_model_calls FROM host_episode_orchestrations WHERE run_id=?",
-                        (run_id,),
-                    ).fetchone()
-                if ep_row is not None and ep_row["max_model_calls"] is not None:
-                    ep_limit = int(ep_row["max_model_calls"])
-                    limit = ep_limit if limit is None else min(limit, ep_limit)
-        if limit is None or run_id is None:
-            return self._decision(
-                BudgetState.denied,
-                "A valid server-side per-run model call limit and run identity are required.",
-            )
-        db = self.database.transaction()
-        try:
-            ledger_operation_id = self._ledger_operation_id(
-                db,
-                request.operation_id.root,
-                run_id,
-                embedded_run_id=embedded_run_id,
-            )
-            existing = db.execute(
-                "SELECT run_id,state FROM host_agent_budget_ledger WHERE operation_id=?",
-                (ledger_operation_id,),
-            ).fetchone()
-            if existing is not None and existing["run_id"] not in (None, run_id):
-                self.database.close_rollback(db)
-                return self._decision(
-                    BudgetState.denied,
-                    "The model operation is already bound to another run.",
-                )
-
-            active_count = int(
-                db.execute(
-                    "SELECT COUNT(*) FROM host_agent_budget_ledger "
-                    "WHERE state IN ('reserved_unknown','unknown') AND (run_id=? OR run_id IS NULL)",
-                    (run_id,),
-                ).fetchone()[0]
-            )
-            is_active = (
-                existing is not None and existing["state"] in self._ACTIVE_STATES
-            )
-            if active_count > limit or (active_count >= limit and not is_active):
-                self.database.close_rollback(db)
-                return self._decision(
-                    BudgetState.denied,
-                    "The server-side per-run model call limit has been reached; monetary cost remains unknown.",
-                )
-
-            now = utc_now().isoformat()
-            db.execute(
-                "INSERT INTO host_agent_budget_ledger(operation_id, run_id, state, reason, updated_at) "
-                "VALUES(?, ?, 'reserved_unknown', ?, ?) "
-                "ON CONFLICT(operation_id) DO UPDATE SET run_id=excluded.run_id, state='reserved_unknown', reason=excluded.reason, updated_at=excluded.updated_at",
-                (ledger_operation_id, run_id, request.unknown_reason.root, now),
-            )
-            self.database.close_commit(db)
-        except Exception:
-            self.database.close_rollback(db)
-            raise
-        return self._decision(
-            BudgetState.allowed,
-            "Provider pricing is not configured; the monetary amount is unknown.",
-        )
+        return await agent_gateway_service.reserve_unknown_cost_budget(self, request)
 
     async def settle(self, settlement: BudgetSettlement) -> BudgetDecision:
         embedded_run_id = self._run_id_for_operation(settlement.operation_id.root)
@@ -666,143 +499,14 @@ class AgentIntegration:
         return int(row[0] if row else 0)
 
     def _initialize_host_tables(self) -> None:
-        with self.database.connect() as db:
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS host_agent_bindings (
-                    run_id TEXT PRIMARY KEY,
-                    project_id TEXT NOT NULL,
-                    actor_id TEXT NOT NULL,
-                    identity_domain TEXT NOT NULL,
-                    auth_mode TEXT NOT NULL,
-                    owner_key TEXT NOT NULL,
-                    session_fingerprint TEXT NOT NULL CHECK(length(session_fingerprint)=64),
-                    profile_id TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS ix_host_agent_bindings_project ON host_agent_bindings(project_id, run_id);
-                CREATE TABLE IF NOT EXISTS host_agent_profiles (
-                    config_id TEXT PRIMARY KEY,
-                    config_json TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS host_agent_create_keys (
-                    project_id TEXT NOT NULL,
-                    actor_id TEXT NOT NULL,
-                    identity_domain TEXT NOT NULL,
-                    idempotency_key TEXT NOT NULL,
-                    request_fingerprint TEXT NOT NULL,
-                    request_json TEXT NOT NULL,
-                    run_id TEXT,
-                    job_id TEXT,
-                    PRIMARY KEY(project_id, actor_id, identity_domain, idempotency_key)
-                );
-                CREATE TABLE IF NOT EXISTS host_agent_budget_ledger (
-                    operation_id TEXT PRIMARY KEY,
-                    run_id TEXT,
-                    state TEXT NOT NULL,
-                    reason TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS host_episode_orchestrations (
-                    run_id TEXT PRIMARY KEY,
-                    pipeline_id TEXT NOT NULL,
-                    project_id TEXT NOT NULL,
-                    mode TEXT NOT NULL,
-                    action TEXT NOT NULL,
-                    stage_range_json TEXT NOT NULL,
-                    stop_gates_json TEXT NOT NULL,
-                    max_model_calls INTEGER,
-                    orchestration_epoch INTEGER NOT NULL,
-                    stage_snapshots_json TEXT NOT NULL DEFAULT '{}',
-                    updated_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS ix_host_episode_orch_pipeline
-                    ON host_episode_orchestrations(pipeline_id, updated_at);
-            """)
-            # Serialize migration inspection and ALTER/ID backfill so concurrent
-            # processes cannot both observe the legacy schema and allocate the
-            # same first sequence value or duplicate a column migration.
-            db.execute("BEGIN IMMEDIATE")
-            try:
-                create_key_columns = {
-                    row["name"]
-                    for row in db.execute(
-                        "PRAGMA table_info(host_agent_create_keys)"
-                    ).fetchall()
-                }
-                if "job_id" not in create_key_columns:
-                    db.execute(
-                        "ALTER TABLE host_agent_create_keys ADD COLUMN job_id TEXT"
-                    )
-                existing_job_ids = [
-                    str(row["job_id"])
-                    for row in db.execute(
-                        "SELECT job_id FROM host_agent_create_keys WHERE job_id IS NOT NULL"
-                    ).fetchall()
-                ]
-                legacy_keys = db.execute(
-                    "SELECT project_id,actor_id,identity_domain,idempotency_key "
-                    "FROM host_agent_create_keys WHERE job_id IS NULL "
-                    "ORDER BY project_id,actor_id,identity_domain,idempotency_key"
-                ).fetchall()
-                for row in legacy_keys:
-                    job_id = next_sequence(AGENT_JOB_ID_PREFIX, iter(existing_job_ids))
-                    db.execute(
-                        "UPDATE host_agent_create_keys SET job_id=? "
-                        "WHERE project_id=? AND actor_id=? AND identity_domain=? AND idempotency_key=? "
-                        "AND job_id IS NULL",
-                        (
-                            job_id,
-                            row["project_id"],
-                            row["actor_id"],
-                            row["identity_domain"],
-                            row["idempotency_key"],
-                        ),
-                    )
-                    existing_job_ids.append(job_id)
-                db.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_host_agent_create_keys_job_id "
-                    "ON host_agent_create_keys(job_id) WHERE job_id IS NOT NULL"
-                )
-                db.execute(
-                    "CREATE UNIQUE INDEX IF NOT EXISTS ix_host_agent_create_keys_run_id "
-                    "ON host_agent_create_keys(run_id) WHERE run_id IS NOT NULL"
-                )
-                budget_columns = {
-                    row["name"]
-                    for row in db.execute(
-                        "PRAGMA table_info(host_agent_budget_ledger)"
-                    ).fetchall()
-                }
-                if "run_id" not in budget_columns:
-                    db.execute(
-                        "ALTER TABLE host_agent_budget_ledger ADD COLUMN run_id TEXT"
-                    )
-                # Backfill ledgers written before run_id became explicit. Any row
-                # that cannot be attributed remains NULL and conservatively counts
-                # against every run in reserve().
-                legacy = db.execute(
-                    "SELECT operation_id FROM host_agent_budget_ledger WHERE run_id IS NULL"
-                ).fetchall()
-                for row in legacy:
-                    run_id = UnknownCostBudget._run_id_for_operation(
-                        row["operation_id"]
-                    )
-                    if run_id is None:
-                        run_id = UnknownCostBudget._legacy_run_id_from_invocations(
-                            db, row["operation_id"]
-                        )
-                    if run_id is not None:
-                        db.execute(
-                            "UPDATE host_agent_budget_ledger SET run_id=? WHERE operation_id=? AND run_id IS NULL",
-                            (run_id, row["operation_id"]),
-                        )
-                db.execute(
-                    "CREATE INDEX IF NOT EXISTS ix_host_agent_budget_run_state "
-                    "ON host_agent_budget_ledger(run_id, state)"
-                )
-                db.commit()
-            except Exception:
-                db.rollback()
-                raise
+        from gw.api import agent_host_schema
+
+        agent_host_schema.initialize_host_tables(
+            self.database,
+            budget_cls=UnknownCostBudget,
+            agent_job_id_prefix=AGENT_JOB_ID_PREFIX,
+            next_sequence_fn=next_sequence,
+        )
 
     def _load_profiles(self) -> None:
         with self.database.connect() as db:
@@ -851,7 +555,7 @@ class AgentIntegration:
         direct_execute: bool = False,
         ttl_seconds: int | None = None,
     ) -> dict[str, Any]:
-        """QIN-766 全局智能体分场景工具闭环入口：只读直出 Result Card，写入/付费出 Plan Card。"""
+        """全局智能体分场景工具闭环入口：只读直出 Result Card，写入/付费出 Plan Card。"""
         owner_key = owner_key_for_context(auth)
         actor_id = str(auth.subject or auth.display_name or auth.role or "anonymous")
         return self.global_tool_service.handle_chat(
@@ -995,94 +699,9 @@ class AgentIntegration:
         await self.worker.stop()
 
     def config_summary(self) -> dict[str, Any]:
-        try:
-            raw = dict(self.configuration_provider())
-        except Exception:
-            raw = {
-                "configured": False,
-                "configuration_status": "misconfigured",
-                "providers": [],
-                "default_provider_id": None,
-            }
-        providers: list[dict[str, Any]] = []
-        for provider in (
-            raw.get("providers", []) if isinstance(raw.get("providers"), list) else []
-        ):
-            if not isinstance(provider, Mapping) or not provider.get("configured"):
-                continue
-            provider_id = provider.get("provider_id")
-            models = provider.get("models", [])
-            if not isinstance(provider_id, str) or not isinstance(models, list):
-                continue
-            allowed = []
-            for model in models:
-                if not isinstance(model, str):
-                    continue
-                with contextlib.suppress(Exception):  # 不可解析的模型跳过
-                    resolved = self.model_resolver(provider_id, model)
-                    if (
-                        resolved.get("provider_id") == provider_id
-                        and resolved.get("model") == model
-                    ):
-                        allowed.append(model)
-            if allowed:
-                providers.append({"provider_id": provider_id, "models": allowed})
-        provider_ready = bool(providers)
-        call_limit, call_limit_source = self.current_model_call_limit()
-        call_limit_ready = call_limit is not None
-        ready = provider_ready and call_limit_ready
-        default_provider_id = raw.get("default_provider_id")
-        if default_provider_id not in {
-            provider["provider_id"] for provider in providers
-        }:
-            default_provider_id = (
-                providers[0]["provider_id"] if len(providers) == 1 else None
-            )
+        from gw.api import agent_host_schema
 
-        profiles: list[dict[str, str]] = []
-        for provider in providers:
-            for model in provider["models"]:
-                for mode in (Mode.approval, Mode.automatic):
-                    profile = self._new_content_addressed_profile(
-                        mode=mode,
-                        provider_id=provider["provider_id"],
-                        model=model,
-                    )
-                    version = profile.config_snapshot_id.root
-                    profiles.append(
-                        {
-                            "config_snapshot_id": version,
-                            "version": version,
-                            "provider_id": provider["provider_id"],
-                            "model": model,
-                            "mode": mode.value,
-                        }
-                    )
-        return {
-            "ready": ready,
-            "configured": ready,
-            "reason": None
-            if ready
-            else (
-                "model_call_limit_missing_or_invalid"
-                if not call_limit_ready
-                else "provider_configuration_missing_or_invalid"
-            ),
-            "default_provider_id": default_provider_id,
-            "providers": providers,
-            "profiles": profiles,
-            "capabilities": {
-                "modes": [Mode.automatic.value, Mode.approval.value],
-                "typed_messages": True,
-                "durable_status": True,
-                "manual_review": True,
-                "revision_limit": 8,
-                "rollback_limit": 3,
-                "max_model_calls_per_run": call_limit,
-                "model_call_limit_source": call_limit_source,
-                "cost_state": "unknown",
-            },
-        }
+        return agent_host_schema.build_config_summary(self)
 
     def current_model_call_limit(self) -> tuple[int | None, str]:
         """返回当前生效上限与来源；注入解析器失败时 fail-closed。"""
@@ -1732,232 +1351,23 @@ class AgentIntegration:
         idempotency_key: str,
         request_id: str,
     ) -> Any:
-        self._verify_auth_for_project(auth, fingerprint, project_id)
-        if input_artifact_refs:
-            raise CleanroomException(
-                400,
-                "AGENT_INPUT_ARTIFACT_REFS_UNSUPPORTED",
-                "输入产物引用尚未接入同项目权限校验与消费链路；请传空列表",
-            )
-        try:
-            selected_mode = Mode(mode)
-        except ValueError:
-            raise CleanroomException(400, "INVALID_REQUEST", "任务模式不合法") from None
+        from gw.api import agent_run_service
 
-        key = (project_id, auth.subject, auth.identity_domain, idempotency_key)
-        with self.database.connect() as db:
-            prior = db.execute(
-                "SELECT request_fingerprint,request_json,run_id FROM host_agent_create_keys WHERE project_id=? AND actor_id=? AND identity_domain=? AND idempotency_key=?",
-                key,
-            ).fetchone()
-
-        from gw.agent_runtime.models import CreateRunRequest, NonEmptyText
-
-        if prior is not None:
-            request_model = CreateRunRequest.model_validate_json(prior["request_json"])
-            profile_id = request_model.config_snapshot_id.root
-            profile = self._load_profile(profile_id)
-            if profile is None:
-                raise CleanroomException(
-                    503,
-                    "AGENT_NOT_INTEGRATED",
-                    "已受理任务的配置快照不可恢复，未重复排队",
-                )
-            try:
-                selected_provider, selected_model = _decode_model_ref(profile.model_ref)
-            except (ValueError, TypeError, json.JSONDecodeError):
-                raise CleanroomException(
-                    503,
-                    "AGENT_NOT_INTEGRATED",
-                    "已受理任务的配置快照不可恢复，未重复排队",
-                ) from None
-            if (
-                request_model.project_id.root != project_id
-                or request_model.user_goal.root != user_goal
-                or request_model.mode is not selected_mode
-                or request_model.config_snapshot_id.root != config_snapshot_id
-                or request_model.idempotency_key.root != idempotency_key
-                or request_model.input_artifact_refs
-                or profile.mode is not selected_mode
-                or (provider_id is not None and provider_id != selected_provider)
-                or (model is not None and model != selected_model)
-            ):
-                from gw.agent_runtime.models import ErrorCode
-
-                raise DomainError(
-                    ErrorCode.IDEMPOTENCY_CONFLICT,
-                    "创建幂等键已用于不同请求",
-                    request_id=request_id,
-                )
-            request_fingerprint = self._create_request_fingerprint(
-                project_id=request_model.project_id.root,
-                user_goal=request_model.user_goal.root,
-                provider_id=selected_provider,
-                model=selected_model,
-                mode=request_model.mode,
-                config_snapshot_id=profile_id,
-                input_artifact_refs=[],
-                auth=auth,
-            )
-            legacy_fingerprint = self._legacy_create_request_fingerprint(
-                project_id=request_model.project_id.root,
-                user_goal=request_model.user_goal.root,
-                provider_id=selected_provider,
-                model=selected_model,
-                mode=request_model.mode,
-                auth=auth,
-            )
-            if prior["request_fingerprint"] not in {
-                request_fingerprint,
-                legacy_fingerprint,
-            }:
-                from gw.agent_runtime.models import ErrorCode
-
-                raise DomainError(
-                    ErrorCode.IDEMPOTENCY_CONFLICT,
-                    "创建幂等键已用于不同请求",
-                    request_id=request_id,
-                )
-        else:
-            summary = self.config_summary()
-            if not summary["ready"]:
-                raise CleanroomException(
-                    503, "AGENT_NOT_INTEGRATED", "没有可用的服务端模型配置，任务未排队"
-                )
-            selected_profile = next(
-                (
-                    item
-                    for item in summary["profiles"]
-                    if item["config_snapshot_id"] == config_snapshot_id
-                ),
-                None,
-            )
-            if selected_profile is None:
-                raise CleanroomException(
-                    400,
-                    "AGENT_CONFIG_PROFILE_UNAVAILABLE",
-                    "配置快照未知或已过期，任务未排队",
-                )
-            profile = self.persist_current_profile(config_snapshot_id, summary=summary)
-            if profile is None:
-                raise CleanroomException(
-                    400,
-                    "AGENT_CONFIG_PROFILE_UNAVAILABLE",
-                    "配置快照未知或已过期，任务未排队",
-                )
-            selected_provider = selected_profile["provider_id"]
-            selected_model = selected_profile["model"]
-            if (
-                selected_profile["mode"] != selected_mode.value
-                or (provider_id is not None and provider_id != selected_provider)
-                or (model is not None and model != selected_model)
-            ):
-                raise CleanroomException(
-                    400,
-                    "AGENT_CONFIG_PROFILE_MISMATCH",
-                    "所选配置快照与 provider、model 或 mode 不一致",
-                )
-
-            request_fingerprint = self._create_request_fingerprint(
-                project_id=project_id,
-                user_goal=user_goal,
-                provider_id=selected_provider,
-                model=selected_model,
-                mode=selected_mode,
-                config_snapshot_id=config_snapshot_id,
-                input_artifact_refs=input_artifact_refs,
-                auth=auth,
-            )
-            request_model = CreateRunRequest(
-                contract_version="1",
-                request_id=Identifier(request_id),
-                project_id=Identifier(project_id),
-                user_goal=NonEmptyText(user_goal),
-                input_artifact_refs=input_artifact_refs,
-                mode=selected_mode,
-                idempotency_key=Identifier(idempotency_key),
-                config_snapshot_id=Identifier(config_snapshot_id),
-            )
-            db = self.database.transaction()
-            try:
-                reserved_job_id = self._next_agent_job_id(db)
-                db.execute(
-                    "INSERT INTO host_agent_create_keys(project_id,actor_id,identity_domain,idempotency_key,request_fingerprint,request_json,run_id,job_id) "
-                    "VALUES(?,?,?,?,?,?,NULL,?) ON CONFLICT DO NOTHING",
-                    (
-                        *key,
-                        request_fingerprint,
-                        request_model.model_dump_json(),
-                        reserved_job_id,
-                    ),
-                )
-                current = db.execute(
-                    "SELECT request_fingerprint,request_json,job_id FROM host_agent_create_keys "
-                    "WHERE project_id=? AND actor_id=? AND identity_domain=? AND idempotency_key=?",
-                    key,
-                ).fetchone()
-                self.database.close_commit(db)
-            except Exception:
-                self.database.close_rollback(db)
-                raise
-            if current is None or not isinstance(current["job_id"], str):
-                raise CleanroomException(
-                    503, "AGENT_JOB_MAPPING_UNAVAILABLE", "任务稳定标识映射不可用"
-                )
-            if current["request_fingerprint"] != request_fingerprint:
-                from gw.agent_runtime.models import ErrorCode
-
-                raise DomainError(
-                    ErrorCode.IDEMPOTENCY_CONFLICT,
-                    "创建幂等键已用于不同请求",
-                    request_id=request_id,
-                )
-            request_model = CreateRunRequest.model_validate_json(
-                current["request_json"]
-            )
-            profile_id = request_model.config_snapshot_id.root
-            if self._load_profile(profile_id) is None:
-                raise CleanroomException(
-                    503, "AGENT_NOT_INTEGRATED", "服务端配置快照不可恢复，任务未排队"
-                )
-
-        # QIN-627 L5：数据位置切换窗口内不再创建新的 Agent 运行。
-        from gw.core.write_window import guard_write
-
-        guard_write()
-        run = await self.service.create_run(request_model)
-        self._write_binding(
-            run_id=run.run_id.root,
+        return await agent_run_service.create_run_locked(
+            self,
+            auth,
+            fingerprint,
             project_id=project_id,
-            auth=auth,
-            fingerprint=fingerprint,
-            profile_id=profile_id,
+            user_goal=user_goal,
+            provider_id=provider_id,
+            model=model,
+            mode=mode,
+            config_snapshot_id=config_snapshot_id,
+            input_artifact_refs=input_artifact_refs,
+            idempotency_key=idempotency_key,
+            request_id=request_id,
+            decode_model_ref=_decode_model_ref,
         )
-        db = self.database.transaction()
-        try:
-            db.execute(
-                "UPDATE host_agent_create_keys SET run_id=? WHERE project_id=? AND actor_id=? "
-                "AND identity_domain=? AND idempotency_key=? AND (run_id IS NULL OR run_id=?)",
-                (run.run_id.root, *key, run.run_id.root),
-            )
-            current = db.execute(
-                "SELECT run_id,job_id FROM host_agent_create_keys WHERE project_id=? AND actor_id=? "
-                "AND identity_domain=? AND idempotency_key=?",
-                key,
-            ).fetchone()
-            if (
-                current is None
-                or current["run_id"] != run.run_id.root
-                or not current["job_id"]
-            ):
-                raise CleanroomException(
-                    503, "AGENT_JOB_MAPPING_UNAVAILABLE", "任务稳定标识映射不可用"
-                )
-            self.database.close_commit(db)
-        except Exception:
-            self.database.close_rollback(db)
-            raise
-        return run
 
     def cost_ledger(self, run_id: str) -> dict[str, Any]:
         with self.database.connect() as db:
@@ -1974,7 +1384,7 @@ class AgentIntegration:
         }
 
     def get_episode_orchestration_binding(self, run_id: str) -> dict[str, Any] | None:
-        """读取 runtime.sqlite3 中记录的剧集托管绑定（供恢复与 QIN-774 任务中心消费）。"""
+        """读取 runtime.sqlite3 中记录的剧集托管绑定（供恢复与任务中心消费）。"""
         with self.database.connect() as db:
             row = db.execute(
                 "SELECT run_id,pipeline_id,project_id,mode,action,stage_range_json,"
@@ -2060,76 +1470,27 @@ class AgentIntegration:
         request_id: str | None = None,
     ) -> dict[str, Any]:
         """将剧集生成/送审/按意见修改收敛经 agent_runtime 创建并持久化至 runtime.sqlite3。"""
-        runtime_mode = Mode.automatic if mode == "cross_stage_auto" else Mode.approval
-        summary = self.config_summary()
-        if not summary.get("ready"):
-            raise CleanroomException(
-                503, "AGENT_NOT_INTEGRATED", "没有可用的服务端模型配置，剧集托管未排队"
-            )
-        profiles = summary.get("profiles") or []
-        selected = next(
-            (
-                item
-                for item in profiles
-                if item.get("mode") == runtime_mode.value
-                and (provider_id is None or item.get("provider_id") == provider_id)
-                and (model is None or item.get("model") == model)
-            ),
-            None,
+        from gw.api import agent_run_service
+
+        return await agent_run_service.create_episode_run(
+            self,
+            auth,
+            fingerprint,
+            project_id=project_id,
+            pipeline_id=pipeline_id,
+            mode=mode,
+            action=action,
+            stage_range=stage_range,
+            stop_gates=stop_gates,
+            orchestration_epoch=orchestration_epoch,
+            stage_snapshots=stage_snapshots,
+            user_goal=user_goal,
+            max_model_calls=max_model_calls,
+            provider_id=provider_id,
+            model=model,
+            idempotency_key=idempotency_key,
+            request_id=request_id,
         )
-        if selected is None:
-            selected = next(
-                (item for item in profiles if item.get("mode") == runtime_mode.value),
-                profiles[0] if profiles else None,
-            )
-        if selected is None:
-            raise CleanroomException(
-                503, "AGENT_NOT_INTEGRATED", "没有匹配模式的 Agent 配置快照"
-            )
-        resolved_mode = str(selected.get("mode") or runtime_mode.value)
-        resolved_idem = (
-            str(idempotency_key).strip()
-            if idempotency_key and str(idempotency_key).strip()
-            else f"ep:{pipeline_id}:e{orchestration_epoch}:{action}"
-        )
-        resolved_req_id = (
-            str(request_id).strip()
-            if request_id and str(request_id).strip()
-            else f"req:ep:{pipeline_id}:e{orchestration_epoch}"
-        )
-        async with self.run_lock:
-            run = await self._create_run_locked(
-                auth,
-                fingerprint,
-                project_id=project_id,
-                user_goal=user_goal or f"剧集 {pipeline_id} {action} ({','.join(stage_range)})",
-                provider_id=selected.get("provider_id"),
-                model=selected.get("model"),
-                mode=resolved_mode,
-                config_snapshot_id=str(selected["config_snapshot_id"]),
-                input_artifact_refs=[],
-                idempotency_key=resolved_idem,
-                request_id=resolved_req_id,
-            )
-            job_id = self.job_id_for_run(run.run_id.root)
-            self._upsert_episode_orchestration_binding(
-                run_id=run.run_id.root,
-                pipeline_id=pipeline_id,
-                project_id=project_id,
-                mode=mode,
-                action=action,
-                stage_range=stage_range,
-                stop_gates=stop_gates,
-                max_model_calls=max_model_calls,
-                orchestration_epoch=orchestration_epoch,
-                stage_snapshots=stage_snapshots,
-            )
-        return {
-            "run_id": run.run_id.root,
-            "job_id": job_id,
-            "run_status": run.status.value,
-            "run_version": run.version.root,
-        }
 
     async def pause_episode_run(
         self,
@@ -2304,355 +1665,12 @@ class AgentIntegration:
                 await self.repository.release_lease(lease)
 
     async def drive_episode_orchestration(self, run_id: str) -> dict[str, Any]:
-        """按 host_episode_orchestrations 驱动 S1～S6 阶段推进、门禁暂停、预算上限与桥接自动回写（QIN-763 M3）。"""
-        from gw.agent_episode.models import BACKBONE_TO_AGENT_STAGES
-        from gw.agent_runtime.models import (
-            InvocationLimits,
-            MessageRole,
-            ModelInvocationRequest,
-            ModelMessage,
+        """按 host_episode_orchestrations 驱动 S1～S6 阶段推进、门禁暂停、预算上限与桥接自动回写。"""
+        from gw.api import agent_orchestration_service
+
+        return await agent_orchestration_service.drive_episode_orchestration(
+            self, run_id
         )
-        from gw.episode_pipeline import repository as episode_repo
-
-        binding = self.get_episode_orchestration_binding(run_id)
-        if binding is None:
-            raise CleanroomException(404, "ORCHESTRATION_NOT_FOUND", "未找到剧集托管绑定")
-        pipeline_id = binding["pipeline_id"]
-        mode = binding["mode"]
-        action = binding["action"]
-        stage_range: list[str] = list(binding["stage_range"] or [])
-        stop_gates: set[str] = set(binding["stop_gates"] or [])
-        max_model_calls: int | None = binding["max_model_calls"]
-        epoch = int(binding["orchestration_epoch"])
-
-        orch = episode_repo.get_orchestration(pipeline_id)
-        if int(orch["orchestration_epoch"]) != epoch or orch["status"] not in {
-            "queued",
-            "running",
-        }:
-            if orch["status"] in {"paused", "waiting_review"}:
-                await self._sync_episode_runtime_run_state(
-                    run_id, target="paused", reason=f"orchestration_{orch['status']}"
-                )
-            elif orch["status"] == "completed":
-                await self._sync_episode_runtime_run_state(
-                    run_id, target="succeeded", reason="episode_orchestration_completed"
-                )
-            return {"status": orch["status"], "executed_stages": [], "stopped_reason": "not_running"}
-
-        start_stage = orch.get("current_stage") or (stage_range[0] if stage_range else "S1")
-        if start_stage in stage_range:
-            pending_stages = stage_range[stage_range.index(start_stage) :]
-        else:
-            pending_stages = list(stage_range)
-
-        calls_used = int(orch.get("model_calls_used") or 0)
-        executed_stages: list[str] = []
-        writebacks: list[dict[str, Any]] = []
-
-        async def _handle_model_failure(stage_code: str, exc: Exception) -> dict[str, Any]:
-            live_after = episode_repo.get_orchestration(pipeline_id)
-            if int(live_after["orchestration_epoch"]) != epoch or live_after["status"] not in {
-                "queued",
-                "running",
-            }:
-                if live_after["status"] in {"paused", "waiting_review"}:
-                    await self._sync_episode_runtime_run_state(
-                        run_id,
-                        target="paused",
-                        reason=f"orchestration_{live_after['status']}",
-                    )
-                elif live_after["status"] == "completed":
-                    await self._sync_episode_runtime_run_state(
-                        run_id,
-                        target="succeeded",
-                        reason="episode_orchestration_completed",
-                    )
-                return {
-                    "status": live_after["status"],
-                    "executed_stages": executed_stages,
-                    "writebacks": writebacks,
-                    "model_calls_used": calls_used,
-                    "stopped_reason": "epoch_or_state_changed",
-                }
-            paused_err = episode_repo.update_orchestration_state(
-                pipeline_id,
-                expected_epoch=epoch,
-                status="paused",
-                current_stage=stage_code,
-                model_calls_used=calls_used,
-                error={
-                    "code": "MODEL_INVOCATION_FAILED",
-                    "message": f"阶段 {stage_code} 模型调用失败（已暂停等待恢复或人工介入）：{type(exc).__name__}",
-                    "stage_code": stage_code,
-                },
-            )
-            await self._sync_episode_runtime_run_state(
-                run_id,
-                target="paused",
-                reason=f"MODEL_INVOCATION_FAILED:{stage_code}",
-            )
-            return {
-                "status": paused_err["status"],
-                "executed_stages": executed_stages,
-                "writebacks": writebacks,
-                "model_calls_used": calls_used,
-                "error": paused_err["error"],
-                "stopped_reason": "model_invocation_failed",
-            }
-
-        for stage_code in pending_stages:
-            live_orch = episode_repo.get_orchestration(pipeline_id)
-            if int(live_orch["orchestration_epoch"]) != epoch or live_orch["status"] not in {
-                "queued",
-                "running",
-            }:
-                return {
-                    "status": live_orch["status"],
-                    "executed_stages": executed_stages,
-                    "writebacks": writebacks,
-                    "stopped_reason": "epoch_or_state_changed",
-                }
-            if max_model_calls is not None and calls_used >= int(max_model_calls):
-                paused = episode_repo.update_orchestration_state(
-                    pipeline_id,
-                    expected_epoch=epoch,
-                    status="paused",
-                    current_stage=stage_code,
-                    model_calls_used=calls_used,
-                    error={
-                        "code": "MAX_MODEL_CALLS_REACHED",
-                        "message": f"达到本次托管模型调用上限 {max_model_calls}",
-                    },
-                )
-                await self._sync_episode_runtime_run_state(
-                    run_id,
-                    target="paused",
-                    reason=f"MAX_MODEL_CALLS_REACHED:{max_model_calls}",
-                )
-                return {
-                    "status": paused["status"],
-                    "executed_stages": executed_stages,
-                    "writebacks": writebacks,
-                    "model_calls_used": calls_used,
-                    "stopped_reason": "max_model_calls_reached",
-                }
-
-            snapshot = (
-                self.bridge._load_episode_backbone_snapshot(pipeline_id)
-                if self.bridge is not None
-                else {}
-            )
-            inv_req = ModelInvocationRequest(
-                invocation_id=f"ep:{run_id}:{stage_code}:{calls_used + 1}",
-                idempotency_key=f"ep:{run_id}:{stage_code}:e{epoch}:{calls_used + 1}",
-                model_ref=Identifier("episode-orchestrator"),
-                messages=[
-                    ModelMessage(
-                        role=MessageRole.user,
-                        content=json.dumps(
-                            {
-                                "pipeline_id": pipeline_id,
-                                "stage_code": stage_code,
-                                "mode": mode,
-                                "action": action,
-                                "episode_backbone_snapshot": snapshot,
-                            },
-                            ensure_ascii=False,
-                            sort_keys=True,
-                        ),
-                    )
-                ],
-                output_schema=None,
-                tools=[],
-                limits=InvocationLimits(max_output_tokens=1024, timeout_seconds=30),
-            )
-            try:
-                inv_res = await self.gateway.invoke(inv_req)
-            except Exception as exc:
-                return await _handle_model_failure(stage_code, exc)
-            calls_used += 1
-            produced_text = str(inv_res.content or "")
-            content_payload: dict[str, Any] = {
-                "text": produced_text,
-                "stage_code": stage_code,
-                "action": action,
-            }
-
-            agent_stages = BACKBONE_TO_AGENT_STAGES.get(stage_code)  # type: ignore[arg-type]
-            if agent_stages and self.bridge is not None:
-                wb = self.bridge.sync_stage_writeback(
-                    pipeline_id=pipeline_id,
-                    run_id=run_id,
-                    agent_stage=agent_stages[-1],
-                    content=content_payload,
-                    mode=mode,
-                    orchestration_epoch=epoch,
-                    summary=f"orchestration:{mode}:{action}:{stage_code}",
-                )
-                writebacks.append(wb)
-                if not wb.get("written"):
-                    return {
-                        "status": episode_repo.get_orchestration(pipeline_id)["status"],
-                        "executed_stages": executed_stages,
-                        "writebacks": writebacks,
-                        "model_calls_used": calls_used,
-                        "stopped_reason": wb.get("rejected_reason") or "writeback_rejected",
-                    }
-            else:
-                try:
-                    if mode == "copilot":
-                        draft_res = episode_repo.record_stage_draft(
-                            pipeline_id,
-                            stage_code,
-                            content=content_payload,
-                            diff_summary=f"copilot:{stage_code}",
-                            run_id=run_id,
-                            expected_epoch=epoch,
-                        )
-                        writebacks.append(
-                            {
-                                "written": True,
-                                "writeback_kind": "copilot_draft",
-                                "stage_code": stage_code,
-                                "draft_id": draft_res["draft"]["draft_id"],
-                            }
-                        )
-                    else:
-                        cur_ver = int(
-                            episode_repo.get_backbone_stage(pipeline_id, stage_code)[
-                                "stage"
-                            ]["version"]
-                        )
-                        commit_res = episode_repo.commit_stage_version(
-                            pipeline_id,
-                            stage_code,
-                            content=content_payload,
-                            expected_version=cur_ver,
-                            source="agent_writeback",
-                            summary=f"orchestration:{mode}:{action}:{stage_code}",
-                            run_id=run_id,
-                            allow_while_active=True,
-                            expected_epoch=epoch,
-                        )
-                        writebacks.append(
-                            {
-                                "written": True,
-                                "writeback_kind": "stage_commit",
-                                "stage_code": stage_code,
-                                "stage_version": commit_res["stage"]["version"],
-                            }
-                        )
-                except CleanroomException as exc:
-                    if exc.code in {"ORCHESTRATION_EPOCH_STALE", "VERSION_CONFLICT"}:
-                        live_after = episode_repo.get_orchestration(pipeline_id)
-                        if live_after["status"] in {"paused", "waiting_review"}:
-                            await self._sync_episode_runtime_run_state(
-                                run_id,
-                                target="paused",
-                                reason=f"writeback_fenced:{exc.code}",
-                            )
-                        return {
-                            "status": live_after["status"],
-                            "executed_stages": executed_stages,
-                            "writebacks": writebacks,
-                            "model_calls_used": calls_used,
-                            "stopped_reason": exc.code,
-                        }
-                    raise
-
-            executed_stages.append(stage_code)
-            episode_repo.update_orchestration_state(
-                pipeline_id,
-                expected_epoch=epoch,
-                current_stage=stage_code,
-                model_calls_used=calls_used,
-            )
-
-            if mode == "copilot":
-                waiting = episode_repo.update_orchestration_state(
-                    pipeline_id,
-                    expected_epoch=epoch,
-                    status="waiting_review",
-                    current_stage=stage_code,
-                    waiting_gate_stage=stage_code,
-                    model_calls_used=calls_used,
-                )
-                await self._sync_episode_runtime_run_state(
-                    run_id,
-                    target="paused",
-                    reason=f"copilot_draft_ready:{stage_code}",
-                )
-                return {
-                    "status": waiting["status"],
-                    "executed_stages": executed_stages,
-                    "writebacks": writebacks,
-                    "model_calls_used": calls_used,
-                    "stopped_reason": "copilot_draft_ready",
-                }
-
-            if mode == "stage_auto" or stage_code in stop_gates:
-                if max_model_calls is None or calls_used < int(max_model_calls):
-                    review_req = ModelInvocationRequest(
-                        invocation_id=f"ep:{run_id}:{stage_code}:review:{calls_used + 1}",
-                        idempotency_key=f"ep:{run_id}:{stage_code}:review:e{epoch}:{calls_used + 1}",
-                        model_ref=Identifier("episode-reviewer"),
-                        messages=[
-                            ModelMessage(
-                                role=MessageRole.user,
-                                content=f"review {stage_code}: {produced_text}",
-                            )
-                        ],
-                        output_schema=None,
-                        tools=[],
-                        limits=InvocationLimits(max_output_tokens=512, timeout_seconds=30),
-                    )
-                    try:
-                        await self.gateway.invoke(review_req)
-                    except Exception as exc:
-                        return await _handle_model_failure(stage_code, exc)
-                    calls_used += 1
-                waiting = episode_repo.update_orchestration_state(
-                    pipeline_id,
-                    expected_epoch=epoch,
-                    status="waiting_review",
-                    current_stage=stage_code,
-                    waiting_gate_stage=stage_code,
-                    model_calls_used=calls_used,
-                )
-                await self._sync_episode_runtime_run_state(
-                    run_id,
-                    target="paused",
-                    reason=f"stop_gate_reached:{stage_code}",
-                )
-                return {
-                    "status": waiting["status"],
-                    "waiting_gate_stage": waiting["waiting_gate_stage"],
-                    "executed_stages": executed_stages,
-                    "writebacks": writebacks,
-                    "model_calls_used": calls_used,
-                    "stopped_reason": "stop_gate_reached",
-                }
-
-        done = episode_repo.update_orchestration_state(
-            pipeline_id,
-            expected_epoch=epoch,
-            status="completed",
-            model_calls_used=calls_used,
-            clear_active=True,
-        )
-        await self._sync_episode_runtime_run_state(
-            run_id,
-            target="succeeded",
-            reason="episode_orchestration_completed",
-        )
-        return {
-            "status": done["status"],
-            "executed_stages": executed_stages,
-            "writebacks": writebacks,
-            "model_calls_used": calls_used,
-            "stopped_reason": "completed",
-        }
 
     async def get_episode_run_status(
         self,
@@ -2695,120 +1713,24 @@ def build_agent_integration(
     start_worker: bool = True,
 ) -> AgentIntegration:
     """Build the same-process service; tests inject a fake gateway and temp roots."""
-    paths = runtime_paths or resolve_runtime_paths()
-    runtime_db = database or SQLiteDatabase(
-        Path("agent/runtime.sqlite3"), trusted_root=paths.data_root
-    )
-    repo = SQLiteRunRepository(runtime_db)
-    artifacts = SQLiteArtifactRepository(runtime_db)
-    checkpoints = SQLiteCheckpointBackend(runtime_db)
-    model_gateway = gateway or HostChatModelGateway()
-    bridge = EpisodeRuntimeBridge(artifacts, repo, model_gateway)
+    import sys
 
-    async def capability_authorizer(_actor_id: Identifier, _permissions: Any) -> bool:
-        return True
+    from gw.api import agent_gateway_service
 
-    registry = CapabilityRegistry(authorizer=capability_authorizer)
-    registry.register_role(
-        RoleRegistration(name="writer", handler=bridge.write, stage_writer=True)
-    )
-    registry.register_role(RoleRegistration(name="reviewer", handler=bridge.review))
-    registry.register_role(
-        RoleRegistration(
-            name="orchestrator", handler=bridge.orchestrate, proposal_safe=True
-        )
-    )
-    resolved_gate_store = gate_store or GateStore(runtime_db)
-    services = (
-        pipeline_services
-        if pipeline_services is not None
-        else PipelineToolServices(
-            stage_candidate=_UnavailableStageCandidateService(),
-            gate_store=resolved_gate_store,
-        )
-    )
-    if services.gate_store is None:
-        services = replace(services, gate_store=resolved_gate_store)
-
-    def pipeline_gate_lookup(
-        run_id: str, *, stage_attempt_id: Identifier | None = None
-    ) -> GateState | None:
-        try:
-            run_identifier = Identifier(run_id)
-        except Exception:
-            return None
-        record = resolved_gate_store.resolve_active(
-            run_identifier,
-            GateKind.master_output,
-            stage_attempt_id=stage_attempt_id,
-        )
-        return record.state if record is not None else None
-
-    register_pipeline_tools(
-        registry, services=services, gate_lookup=pipeline_gate_lookup
-    )
-    project_service = projects or projects_service_module.default_projects_service
-    integration_ref: dict[str, AgentIntegration] = {}
-
-    async def execution_authorizer(
-        project_id: Identifier, actor_id: Identifier, run_id: Identifier | None = None
-    ) -> bool:
-        integration = integration_ref.get("value")
-        return bool(
-            integration
-            and await integration.authorize_background(project_id, actor_id, run_id)
-        )
-
-    policy = RuntimePolicy(
-        default_stage_score_weights={
-            stage.value: weights for stage, weights in STAGE_WEIGHTS.items()
-        },
-        registered_rule_version=Identifier(SCORING_RULE_VERSION),
-    )
-    def _resolve_budget_limit() -> int | None:
-        return resolve_effective_model_call_limit().value
-
-    budget = UnknownCostBudget(runtime_db, limit_resolver=_resolve_budget_limit)
-    dispatcher = _HostSafeInvocationDispatcher(repo, bridge, budget)
-    writeback_port = (
-        artifact_writeback
-        if artifact_writeback is not None
-        else _build_host_artifact_writeback(artifact_writeback_target_root_id)
-    )
-    from gw.agent_episode.exports import EpisodeArtifactExporter
-    from gw.agent_runtime.service import AgentRuntimeService
-
-    service = AgentRuntimeService(
-        repo,
-        artifacts,
-        registry,
-        policy=policy,
-        checkpoints=checkpoints,
-        invocation_dispatcher=dispatcher,
-        artifact_exporter=EpisodeArtifactExporter(),
-        gate_store=resolved_gate_store,
-        orchestrator_role="orchestrator",
-        execution_authorizer=execution_authorizer,
-        artifact_writeback=writeback_port,
-        budget_port=budget,
-    )
-    identity = HostIdentityProjectAdapter(project_service)
-    use_case = RuntimeAgentUseCase(service, identity, service.config_profiles)
-    integration = AgentIntegration(
-        database=runtime_db,
-        service=service,
-        use_case=use_case,
-        projects=project_service,
-        gateway=model_gateway,
-        model_resolver=model_resolver or chat_runtime.resolve_agent_model,
-        configuration_provider=configuration_provider
-        or chat_runtime.public_configuration,
-        model_call_limit_resolver=resolve_effective_model_call_limit,
+    return agent_gateway_service.build_integration_instance(
+        sys.modules[__name__],
+        gateway=gateway,
+        database=database,
+        runtime_paths=runtime_paths,
+        projects=projects,
+        model_resolver=model_resolver,
+        configuration_provider=configuration_provider,
+        pipeline_services=pipeline_services,
+        artifact_writeback=artifact_writeback,
+        artifact_writeback_target_root_id=artifact_writeback_target_root_id,
+        gate_store=gate_store,
         start_worker=start_worker,
     )
-    integration.bridge = bridge
-    integration_ref["value"] = integration
-    return integration
 
 
 async def start_agent_integration(app: Any) -> AgentIntegration:
