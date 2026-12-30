@@ -85,11 +85,11 @@ graph TD
 | 顺序 | 后续票建议范围 | 主要回归测试 |
 | --- | --- | --- |
 | 0. 固定 seam | 为页面启动、project context、消息兼容和源文件静态 harness 建立稳定测试入口；保留当前通过的断言 | `tests/frontend/workflow-assets.test.mjs`、`http-transport-asset-helpers.test.mjs`、`c5-context-error-states.test.mjs`、`test_c18_video_jump.mjs`；覆盖页面 module 启动及 classic consumer 的浏览器 smoke |
-| 1. 注册表数据控制器 | 先搬请求序列、分页/预取、缓存、索引轮询和对账；UI 仍由旧入口渲染 | `tests/contracts/assets/test_dir_t9_media_range_pagination.py`、`test_c11_filter_cursor.py`、`test_qin_370_asset_index_batching.py`；`tests/e2e/test_c10_asset_scale_browser.py`；project context Node 测试 |
+| 1. 注册表数据控制器 | 先搬请求序列、分页/预取、缓存、索引轮询和对账；UI 仍由旧入口渲染 | `tests/contracts/assets/test_dir_t9_media_range_pagination.py`、`test_c11_filter_cursor.py`、`test_asset_index_batching.py`；`tests/e2e/test_c10_asset_scale_browser.py`；project context Node 测试 |
 | 2. 注册表视图与交互 | 拆 grid/list/facets/选择条/结构视图；所有点击转为 controller intent | `tests/e2e/test_dir_t4_preview_browser.py`、`test_c10_asset_scale_browser.py`；回收/单文件操作使用 `test_dir_t6_single_file_operations.py`、`test_dir_t11_asset_recovery_browser.py` |
 | 3. 来源、看板与设置 | 看板/来源注册和目录、模板、缩略图/代理设置分开搬；保持路径、权限和 CAS 语义 | `tests/contracts/assets/test_dir_t1_registry_roots.py`、`test_dir_t6_single_file_operations.py`；目录/来源变更需跑 `test_dir_t9_local_assets_pagination_browser.py` 与 `test_dir_t11_asset_recovery_browser.py` |
-| 4. 资产库模式 | Local/Shared、Workflow、Prompt、Project/Canvas 每种状态/API 面独立成票，不合并为一个“library 大模块” | `tests/frontend/workflow-assets.test.mjs`、`c5-context-error-states.test.mjs`；`tests/contracts/assets/test_phase11_b4_asset_library.py`、`test_c5_asset_project_context.py`；local pagination browser test |
-| 5. 详情查看与媒体画布 | 先提取查看器和播放器接线，再拆媒体画布/批注；维持资产类型、版本和时间码 | `tests/frontend/test_c18_video_jump.mjs`、`tests/e2e/test_c18_video_jump_browser.py`、`test_dir_t4_preview_browser.py`；相关媒体契约 `tests/contracts/assets/test_phase11_b5_media.py` |
+| 4. 资产库模式 | Local/Shared、Workflow、Prompt、Project/Canvas 每种状态/API 面独立成票，不合并为一个“library 大模块” | `tests/frontend/workflow-assets.test.mjs`、`c5-context-error-states.test.mjs`；`tests/contracts/assets/test_asset_library_contract.py`、`test_c5_asset_project_context.py`；local pagination browser test |
+| 5. 详情查看与媒体画布 | 先提取查看器和播放器接线，再拆媒体画布/批注；维持资产类型、版本和时间码 | `tests/frontend/test_c18_video_jump.mjs`、`tests/e2e/test_c18_video_jump_browser.py`、`test_dir_t4_preview_browser.py`；相关媒体契约 `tests/contracts/assets/test_media.py` |
 | 6. 图像编辑器 | 独立迁移编辑器状态、绘制/图层和撤销等动作；先补当前缺少的行为级浏览器回归 | 为编辑器增加聚焦浏览器测试；Node 测试覆盖抽出的纯坐标/变换 helper；相关媒体契约回归 |
 | 7. facade 与兼容收口 | 各域稳定后缩小 `asset-manager.js`；classic review 与 shell/Coverflow bridge 的移除需单独列 AC 和确认没有剩余消费者 | 当前 Node manifest 全量、assets 相关 E2E、页面嵌入/目录设置两种入口；检查所有 window/global/event consumer |
 

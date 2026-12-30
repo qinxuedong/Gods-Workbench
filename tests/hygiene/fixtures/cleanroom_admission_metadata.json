@@ -269,7 +269,7 @@
       "admission": "accepted"
     },
     {
-      "path": "tests/contracts/assets/test_mvp1_t4a_bench_script.py",
+      "path": "tests/contracts/assets/test_bench_script.py",
       "classification": "curated_test_coverage",
       "authorization_basis": "MVP1_T4A_issue_343_2026-10-27",
       "admission": "accepted"
@@ -352,7 +352,7 @@
       "path": "docs/contracts/R1-TEXT-MEDIA-LOOP-CONTRACT.md",
       "classification": "frozen_interface_contract",
       "authorization_basis": "owner_approval_C7_P5_2026-10-17",
-      "sha256": "97ee98fd981e922ccecc9eb62acbc506866982ee74cff32b700ef5a1d78aae48",
+      "sha256": "225b5ddf1ca68530e9e4a497892180a9d26289dcb4f4c9e082b2d2c9a4b3a4f0",
       "admission": "accepted"
     },
     {
@@ -394,7 +394,7 @@
       "path": "docs/contracts/ASSET-REGISTRY-INTERFACE-CATALOG.yaml",
       "classification": "frozen_interface_contract",
       "authorization_basis": "cleanroom_frozen_input; GitHub_Issue_366_2026-10-28",
-      "sha256": "275826c9c7a0f63c0febc9fbe11a825e57ef546be31a3b3081d3ea3d711043c0",
+      "sha256": "4754d615e2e4368af95bc71902441159a13dc8f4130a20500172da037b8edea3",
       "admission": "accepted"
     },
     {
@@ -597,21 +597,21 @@
       "path": "docs/design/DESIGN-SYSTEM-GUIDE.md",
       "classification": "curated_design_system",
       "authorization_basis": "UI_buttons_user_decision_and_B0a_B1_B2_approval_2026-10-11",
-      "sha256": "069d85e14f6ea82a0a636155565419e5c07af94eea48af53daa78ad5d692941c",
+      "sha256": "0ceda196e5c009249d489b964a5b3e1926f7a574134c6b9c1451520e7b4f2638",
       "admission": "accepted"
     },
     {
       "path": "docs/fixtures/GOLDEN-FIXTURE-MANIFEST.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
-      "sha256": "66d2c955d067a4b75a3838dc2feeac87ab8487fa57afc00e52b6570b2e11e8b0",
+      "sha256": "1fb895ec1f98f00fdbcbbe0b95ffa01379cc3ee2209f39aa51e879b174313f66",
       "admission": "accepted"
     },
     {
       "path": "docs/fixtures/README.md",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
-      "sha256": "8e328df20415a8a787b908a8f78f349c71eb644671f6009598c4bb4fbcc5c284",
+      "sha256": "c9c751fd9d0cdec6053870c72a9d7a63fd158a8702524cdfeca026c57f9de354",
       "admission": "accepted"
     },
     {
@@ -755,140 +755,140 @@
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b1-boundary.json",
+      "path": "docs/fixtures/auth-boundary.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "197ab93675c801d5a3047874c204ed84a076a129f3dbe64ba0108021f26f9700",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b2-app-info.json",
+      "path": "docs/fixtures/platform-app-info.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "299ab235ec77fe89f03d564d0cf4db242d99c01fb50367e517158d63d59592a1",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b2-chat-not-integrated.json",
+      "path": "docs/fixtures/platform-chat-not-integrated.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "971c4ab7185108a506e75815596bae7b64ff30b250c318f41c7eebab7071f51f",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b2-cli-observation.json",
+      "path": "docs/fixtures/platform-cli-observation.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "792fe38ff9a4408a0a1373635cdba84cce6683d1190c8e6aff11136f3dbd1bfd",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b2-project-compat-list.json",
+      "path": "docs/fixtures/platform-project-compat-list.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "bcdea4c15953b35b75664728c0425a66a5229a1eba682c0dcd98ef9908ba3b80",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b3-empty-registry.json",
+      "path": "docs/fixtures/asset-registry-empty-registry.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "54894391de4f464ae46aeae21e799a78ddd12a530bfd5b9ec817d464fab916be",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b3-fail-closed.json",
+      "path": "docs/fixtures/asset-registry-fail-closed.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "3392a515fe05a1abd9e996b68da5eb643944fce48848f5ec98fd1341066a407e",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b3-route-matrix.json",
+      "path": "docs/fixtures/asset-registry-route-matrix.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "e7e37f045fd2b755a79cd088b71345f16af4622bad7edb608d33cac37a7e17b9",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b4-cleanroom-boundary.json",
+      "path": "docs/fixtures/asset-library-cleanroom-boundary.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "0b4f42f0346fc3bc6c3b37ea233174d6f670f3ae4533005c4f7d86b4e039c2ea",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b4-empty-state.json",
+      "path": "docs/fixtures/asset-library-empty-state.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "4460357af589112b139d3f42e6ce889160d0f06b764dd49de40fbdec3d4c8f84",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b4-fail-closed.json",
+      "path": "docs/fixtures/asset-library-fail-closed.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "abb32c269257dbfbfdd9fe575d30ff8dd36120b2f51d67b24a1f009221d2e0ee",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b4-route-matrix.json",
+      "path": "docs/fixtures/asset-library-route-matrix.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "905547d16a60da6f9fa01c2d934e672ecec4ef76c3bcab94b9c3aeb6ac6b7c87",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b5-async-policy.json",
+      "path": "docs/fixtures/media-async-policy.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "ee5d01390f80c3e89f398ccde13e3b7714ba80c6c0992eedf36818b2b7ad07be",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b5-fail-closed.json",
+      "path": "docs/fixtures/media-fail-closed.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "b33b0ee7529d523bce64ab1c2415e5f944f070e3eb1f7d00e0f81dce6b32c24c",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b5-media-boundary.json",
+      "path": "docs/fixtures/media-boundary.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "b830e79c0a5f8730986a3e36faa0cccf1f32eba19a42ee0664241e0f3930e366",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b6-boundary.json",
+      "path": "docs/fixtures/asset-review-boundary.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "561d29437a0fe3417aca039bd93cbd38f9e73d1bcb7db2d32f964d71d1b1995e",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b6-fail-closed.json",
+      "path": "docs/fixtures/asset-review-fail-closed.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "e33eb80123c78175a8e7e22a1e904b925e98da23387a77482092faedf99cf35f",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b7-boundary.json",
+      "path": "docs/fixtures/episode-boundary.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "86133e4fa7418b719087f8d31706d3bec14c3dd2563aaba810073da16458e95b",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b8-boundary.json",
+      "path": "docs/fixtures/prompt-items-boundary.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "0b84fcf179aa4f302e0d2b8edd6edb24154b3ac48f4d679f2732abea88a9f796",
       "admission": "accepted"
     },
     {
-      "path": "docs/fixtures/phase11-b9-boundary.json",
+      "path": "docs/fixtures/public-share-boundary.json",
       "classification": "golden_fixture",
       "authorization_basis": "cleanroom_frozen_input",
       "sha256": "08109ffa94bf9bb04c69891154b41580ac2a615650ba6b973572f62d71d2b786",
@@ -1031,32 +1031,32 @@
       "path": "docs/CI-SKIPPED-TEST-COVERAGE.md",
       "classification": "curated_test_coverage",
       "authorization_basis": "QIN-376_user_authorization_2026-10-25",
-      "sha256": "c5b9858fc1d1d91c0af1adf157e07a0d7147b0cd566704ed6f92bcfac6de549d",
+      "sha256": "a0f351d715cab112d2dd848edbe41effe9c31d6e4f518d601137689dd6af5409",
       "admission": "accepted"
     },
     {
       "path": "docs/architecture/asset-manager-js-split-plan.md",
       "classification": "curated_architecture_plan",
       "authorization_basis": "QIN-382_Cut_2026-10-25",
-      "sha256": "ecac1724a1a052ccc76a13c8c9ac487c28d6d8abea6d0d6919285ec3b511a36f",
+      "sha256": "f123bcbd7c4c6e73d5c71433723609fb1005876e18afaae11c64084108192bb5",
       "admission": "accepted"
     },
     {
-      "path": "tests/contracts/assets/test_mvp1_t4a_bench_script.py",
+      "path": "tests/contracts/assets/test_bench_script.py",
       "classification": "curated_test_coverage",
       "authorization_basis": "MVP1_T4A_issue_343_2026-10-27",
       "sha256": "b44d4c1250a0842c2b3711f81eb9be602e1ef502251dc4f3b80c5b28858d8a4f",
       "admission": "accepted"
     },
     {
-      "path": "tests/contracts/assets/test_mvp1_t9a_recycle_regression.py",
+      "path": "tests/contracts/assets/test_recycle_regression.py",
       "classification": "curated_test_coverage",
       "authorization_basis": "QIN-347_GitHub_Cut_2026-10-26",
       "sha256": "8c5a3972fffb01b29c85325dbeab30e401c2ff4089aa4ff2b6434f977b30cc5b",
       "admission": "accepted"
     },
     {
-      "path": "tests/contracts/assets/test_mvp2_t2_provenance.py",
+      "path": "tests/contracts/assets/test_provenance.py",
       "classification": "curated_test_coverage",
       "authorization_basis": "GitHub_Issue_366_2026-10-28",
       "sha256": "89464eda15dc6b1390c218eeebb29ee65376271bde6550e4752be1aab0d0b30e",
@@ -1065,13 +1065,13 @@
   ],
   "accepted_test_files": [
     {
-      "path": "tests/contracts/assets/test_mvp1_t9a_recycle_regression.py",
+      "path": "tests/contracts/assets/test_recycle_regression.py",
       "classification": "curated_test_coverage",
       "authorization_basis": "QIN-347_GitHub_Cut_2026-10-26",
       "admission": "accepted"
     },
     {
-      "path": "tests/contracts/assets/test_mvp2_t2_provenance.py",
+      "path": "tests/contracts/assets/test_provenance.py",
       "classification": "curated_test_coverage",
       "authorization_basis": "GitHub_Issue_366_2026-10-28",
       "admission": "accepted"
@@ -1079,64 +1079,64 @@
   ],
   "authorized_test_files": [
     {
-      "path": "tests/contracts/assets/test_mvp1_t0_alias_offline.py",
+      "path": "tests/contracts/assets/test_alias_offline.py",
       "authorization_basis": "MVP1-T0_Cut_2026-10-26",
       "sha256": "e2f8a36799f1ca060a815f3686613372ec9e7575ebe4b0af2aba713cd56d8c82"
     },
     {
-      "path": "tests/contracts/settings/test_mvp1_t0_mount_validation.py",
+      "path": "tests/contracts/settings/test_mount_validation.py",
       "authorization_basis": "MVP1-T0_Cut_2026-10-26",
       "sha256": "1fd2fea264ed289a018a6c029fa13fc6bfba445ead49f21eb2c31f4dd676f8cd"
     },
     {
-      "path": "tests/frontend/mvp1-t0-mount-errors.test.mjs",
+      "path": "tests/frontend/mount-errors.test.mjs",
       "authorization_basis": "MVP1-T0_Cut_2026-10-26",
       "sha256": "4f093feeb4ea1cb859d2f4882f606b8db67cf8619301f1557eed12e7c909768a"
     },
     {
-      "path": "tests/contracts/assets/test_mvp1_t2_ingest_resume.py",
+      "path": "tests/contracts/assets/test_ingest_resume.py",
       "authorization_basis": "MVP1-T2_Cut_2026-10-26",
-      "sha256": "7864756ff5005b2bdad12c0a6ddf4d4a129d4e6b411a93f3c9cbf18fb370c4cf"
+      "sha256": "14648f7d21d4094c90ca7274f49546dfa7559d479e273c0134710a5f79cfb753"
     },
     {
-      "path": "tests/contracts/assets/test_mvp1_t4_embedder_offline.py",
+      "path": "tests/contracts/assets/test_embedder_offline.py",
       "authorization_basis": "GitHub_Issue_334_QIN-418_2026-10-27",
       "sha256": "5ad494a842431497adeaaa75298071b659130b0883bc8caafa729698fc748d9e"
     },
     {
-      "path": "tests/contracts/assets/test_qin_431_restore_suffix_metadata.py",
+      "path": "tests/contracts/assets/test_restore_suffix_metadata.py",
       "authorization_basis": "QIN-431_Issue_354_2026-10-28",
-      "sha256": "17fb5c1e17172fae05d6b59423f8928f42a81477ae57108bad62e5f218b01ee1"
+      "sha256": "1f80c62621d63cad566c181e7af9cd4c2114741333b53f92708a00a76b563586"
     },
     {
-      "path": "tests/contracts/assets/test_mvp2_t2_provenance.py",
+      "path": "tests/contracts/assets/test_provenance.py",
       "authorization_basis": "GitHub_Issue_366_2026-10-28",
       "sha256": "89464eda15dc6b1390c218eeebb29ee65376271bde6550e4752be1aab0d0b30e"
     },
     {
-      "path": "tests/contracts/assets/test_mvp1_t5_governance.py",
+      "path": "tests/contracts/assets/test_governance.py",
       "authorization_basis": "MVP1-T5_Cut_2026-10-26",
-      "sha256": "0c91dca94e712bb487c1d18391b042022b93af358e1dfd13ed066a4ad9f2987a"
+      "sha256": "04cf0076e001bbe2f56df1ffd3a387d69172e0b522612719c02ee9c415bd3bf9"
     },
     {
-      "path": "tests/frontend/mvp1-t5-governance-list.test.mjs",
+      "path": "tests/frontend/governance-list.test.mjs",
       "authorization_basis": "MVP1-T5_Cut_2026-10-26",
       "sha256": "8fbc87543dca6c513216af14bcba494366986212b011872759af15240023bce3"
     },
     {
-      "path": "tests/contracts/agent/test_mvp2_t0_asset_search_tool.py",
+      "path": "tests/contracts/agent/test_asset_search_tool.py",
       "authorization_basis": "MVP2-T0_GitHub_Issue_364_2026-10-28",
       "sha256": "fe4010a6acbc46ca6ceef3379c15e7f38fab0eb812a2959927913da4eac634d5"
     },
     {
-      "path": "tests/contracts/agent/test_mvp2_t4_pipeline_tools.py",
+      "path": "tests/contracts/agent/test_pipeline_tools.py",
       "authorization_basis": "QIN-446_Issue_368_2026-10-28",
-      "sha256": "ebb4cb271ee420bfe5bc5c1db1a42d34dff1630f5029cdf4179d62b9d6af2a4e"
+      "sha256": "fd4409396f59caf71ad920f5e5b7111d0878f1de16e41b3bf0888a8df02dfadc"
     },
     {
-      "path": "tests/contracts/agent/test_mvp2_t5b_timeline_tool.py",
+      "path": "tests/contracts/agent/test_timeline_tool.py",
       "authorization_basis": "QIN-461_Issue_419_2026-10-28",
-      "sha256": "f8163bf024c50393006c0e8adb9fb5c84762a96b3fa05df38c85395e21a8f224"
+      "sha256": "22a20f53f602487bb1c2d720b540a78d692a17d834fa5e8fb40171e5d3ab4438"
     }
   ]
 }

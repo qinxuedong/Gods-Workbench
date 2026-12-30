@@ -18,7 +18,7 @@ FIXTURE_PATH = (
     Path(__file__).resolve().parents[1]
     / "contracts"
     / "auth"
-    / "test_phase9g_real_op_interop.py"
+    / "test_real_op_interop.py"
 )
 _SPEC = importlib.util.spec_from_file_location(
     "phase9g_real_op_fixture_under_test", FIXTURE_PATH

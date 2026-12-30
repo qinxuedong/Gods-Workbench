@@ -52,68 +52,8 @@ _ROOT_ALLOWLIST = frozenset(
     }
 )
 
-# 这些是 T2 母提交中已存在且保持原相对路径的违例路径；它们不是可复用模式。
-# 旧路径一旦移动，必须按新相对路径重新核定；删去或改名后应同步删除登记。
-_UNCHANGED_FROZEN_PATHS = frozenset(
-    {
-        "docs/fixtures/phase11-b1-boundary.json",
-        "docs/fixtures/phase11-b2-app-info.json",
-        "docs/fixtures/phase11-b2-chat-not-integrated.json",
-        "docs/fixtures/phase11-b2-cli-observation.json",
-        "docs/fixtures/phase11-b2-project-compat-list.json",
-        "docs/fixtures/phase11-b3-empty-registry.json",
-        "docs/fixtures/phase11-b3-fail-closed.json",
-        "docs/fixtures/phase11-b3-route-matrix.json",
-        "docs/fixtures/phase11-b4-cleanroom-boundary.json",
-        "docs/fixtures/phase11-b4-empty-state.json",
-        "docs/fixtures/phase11-b4-fail-closed.json",
-        "docs/fixtures/phase11-b4-route-matrix.json",
-        "docs/fixtures/phase11-b5-async-policy.json",
-        "docs/fixtures/phase11-b5-fail-closed.json",
-        "docs/fixtures/phase11-b5-media-boundary.json",
-        "docs/fixtures/phase11-b6-boundary.json",
-        "docs/fixtures/phase11-b6-fail-closed.json",
-        "docs/fixtures/phase11-b7-boundary.json",
-        "docs/fixtures/phase11-b8-boundary.json",
-        "docs/fixtures/phase11-b9-boundary.json",
-        "tests/contracts/auth/test_phase11_b1_auth.py",
-        "tests/contracts/settings/test_phase11_b2_platform.py",
-        "tests/contracts/assets/test_phase11_b3_asset_registry.py",
-        "tests/contracts/assets/test_phase11_b4_asset_library.py",
-        "tests/contracts/assets/test_phase11_b5_media.py",
-        "tests/contracts/assets/test_phase11_b6_review.py",
-        "tests/contracts/episodes/test_phase11_b7_episode.py",
-        "tests/contracts/prompts/test_phase11_b8_prompt_items.py",
-        "tests/contracts/assets/test_phase11_b9_public_share.py",
-        "tests/contracts/observability/test_phase12_audit_outbox.py",
-        "tests/contracts/observability/test_phase12_chat_metrics.py",
-        "tests/contracts/auth/test_phase12_cli_boundary.py",
-        "tests/contracts/auth/test_phase12_cli_login.py",
-        "tests/contracts/observability/test_phase12_coverage_matrix.py",
-        "tests/contracts/settings/test_phase12_home_provider_runtime.py",
-        "tests/contracts/assets/test_phase12_index_jobs.py",
-        "tests/contracts/assets/test_phase12_output_boundary.py",
-        "tests/contracts/assets/test_phase12_pdf.py",
-        "tests/contracts/observability/test_phase12_probe.py",
-        "tests/contracts/assets/test_phase12_share_closure.py",
-        "tests/contracts/assets/test_phase12_success_branches.py",
-        "tests/contracts/assets/test_phase12_success_paths.py",
-        "tests/contracts/observability/test_phase12_runtime_degradation.py",
-        "tests/contracts/god_canvas/test_phase6_quality_gates.py",
-        "tests/contracts/settings/test_phase7_frontend_icon_boot.py",
-        "tests/contracts/projects/test_phase7_projects_id_contract.py",
-        "tests/contracts/god_canvas/test_phase8_canvas_list_ingest_contract.py",
-        "tests/contracts/projects/test_phase8_frontend_backend_api_gap.py",
-        "tests/contracts/observability/test_phase9_degradation_runtime.py",
-        "tests/contracts/observability/test_phase9_frontend_degradation.py",
-        "tests/contracts/projects/test_unified_entry.py",
-        "tests/hygiene/test_phase6_deep_hygiene.py",
-        "tests/e2e/test_phase12_browser_gate.py",
-        # H02 工具名称沿用 Phase 12 协议编号；按完整路径放行，不放宽其他路径。
-        "tools/phase12_authenticated_browser.py",
-        "tools/phase12_coverage_matrix.py",
-    }
-)
+# 历史冻结命名违例白名单已清零，不再宽恕任何 phase/_bN/工单号路径。
+_UNCHANGED_FROZEN_PATHS: frozenset[str] = frozenset()
 
 # 历史批次路由豁免已清零，保留空集以禁止回流任何 _bN 或误植例外。
 _FROZEN_MIGRATED_PATH_EXCEPTIONS: frozenset[str] = frozenset()
@@ -625,7 +565,7 @@ def test_path_segments_reject_only_named_markers_and_use_exact_exceptions() -> N
         {"gw/prompt_registry/template.py", "tests/attempt/test_retry.py"}
     )
     assert _path_violations({"gw/api/routes_asset_library_b4.py"})
-    assert not _path_violations({"tests/contracts/auth/test_phase11_b1_auth.py"})
+    assert _path_violations({"tests/contracts/auth/test_phase11_b1_auth.py"})
     assert _path_violations({"gw/tmp/probe.py"})
     assert _path_violations({"gw/api/routes_asset_library_b5.py"})
     assert _path_violations({"tests/contracts/auth/test_phase11_b1_unregistered.py"})
@@ -791,12 +731,7 @@ def test_workflow_domain_carriers_do_not_declare_new_api_prefix_domains() -> Non
 # 1. 代码库工作树全路径严格纯 ASCII、无空格
 # 2. 前端控制器统一使用 *-controller.js 命名；历史遗留例外按白名单冻结
 # ---------------------------------------------------------------------------
-_FROZEN_LEGACY_CONTROLLER_PATHS = frozenset(
-    {
-        "web/js/controllers/agent-tasks.js",
-        "web/js/controllers/settings.js",
-    }
-)
+_FROZEN_LEGACY_CONTROLLER_PATHS: frozenset[str] = frozenset()
 
 
 def test_working_tree_paths_are_strictly_ascii_and_space_free() -> None:

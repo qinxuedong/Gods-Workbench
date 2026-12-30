@@ -57,7 +57,7 @@
 
 ## 5. 机器可读契约锚点（防漂移）
 
-以下锚点由 `tests/contracts/assets/test_qin_575_hash_contract.py` 解析，用于按文档字面量独立重算采样摘要。文档或实现任一侧漂移都会让契约测试变红；变更公式、常量或阈值时必须同时更新锚点与测试，并单独评估 QIN-562 全库取证结论。
+以下锚点由 `tests/contracts/assets/test_hash_contract.py` 解析，用于按文档字面量独立重算采样摘要。文档或实现任一侧漂移都会让契约测试变红；变更公式、常量或阈值时必须同时更新锚点与测试，并单独评估 QIN-562 全库取证结论。
 
 ```text
 QIN575_DIGEST=sha256

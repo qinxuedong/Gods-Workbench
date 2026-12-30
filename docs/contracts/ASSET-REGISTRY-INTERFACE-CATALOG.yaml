@@ -554,9 +554,9 @@ service_interfaces:
       - {code: PROVENANCE_NOT_FOUND, status: 404, when: "已登记但无来源链，不返回空链冒充可反查"}
     acceptance: "references 的 exists 只按注册表实际登记判定；响应不回显绝对路径"
 fixture_contract:
-  empty_registry: "docs/fixtures/phase11-b3-empty-registry.json"
-  fail_closed: "docs/fixtures/phase11-b3-fail-closed.json"
-  route_matrix: "docs/fixtures/phase11-b3-route-matrix.json"
+  empty_registry: "docs/fixtures/asset-registry-empty-registry.json"
+  fail_closed: "docs/fixtures/asset-registry-fail-closed.json"
+  route_matrix: "docs/fixtures/asset-registry-route-matrix.json"
 data_gaps:
   - "asset_registry_source_not_connected"
   - "media_storage_not_connected"

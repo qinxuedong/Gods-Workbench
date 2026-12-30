@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
-const source = readFileSync(new URL('../../web/js/controllers/agent-tasks.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../../web/js/controllers/agent-tasks-controller.js', import.meta.url), 'utf8');
 
 function makeNode(tagName = 'div') {
     const listeners = new Map();

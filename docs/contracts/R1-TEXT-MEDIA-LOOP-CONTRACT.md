@@ -297,8 +297,8 @@
    - Proof: `tests/contracts/agent/test_agent_integration.py`
    - 断言：项目存在性校验、六阶段状态流转、候选审核确认、`artifact_id` 精确绑定、跨租户 403 阻断。
 2. **C7-AC2（媒体闭环）**：
-   - Proof: `tests/contracts/media_double/test_c7_t2_media_production_loop.py`
+   - Proof: `tests/contracts/media_double/test_media_production_loop.py`
    - 断言：受控参数正确下发、持久任务稳定轮询、统一资产入库分配 `asset_id`、来源上下文（`project_id`/`canvas_id`）回跳链接生成。
 3. **C7-AC3（制片/分镜消费）**：
-   - Proof: `tests/frontend/c6-t9-storyboard-empty-state.test.mjs` 及 QIN-180/181 前端自动化测试
+   - Proof: `tests/frontend/storyboard-empty-state.test.mjs` 及 QIN-180/181 前端自动化测试
    - 断言：URL 优先上下文解析、真实项目数据绑定、无数据时展示 `data-gw-degradation="not_integrated"` 与 `0 个分镜`、无演示数据兜底。

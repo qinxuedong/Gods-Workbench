@@ -14,9 +14,7 @@ from gw.api.app import app
 ROOT = Path(__file__).resolve().parents[3]
 STATIC = ROOT / "web"
 
-# QIN-591：asset-manager.js 已物理拆分，源文本断言须读「主文件 + 延后域」聚合源。
-# 序列与 tests/frontend/asset-manager-aggregate.mjs 的 ASSET_MANAGER_FILES 保持一致
-# （按各域内容在原单体文件中的最小行号保序，非目录字典序）。
+# asset-manager.js 已物理拆分，源文本断言须按原单体文件最小行号保序读取主文件与延后域模块。
 ASSET_MANAGER_AGGREGATE_FILES = (
     "js/modules/asset-manager.js",
     "js/modules/asset-manager/state.js",

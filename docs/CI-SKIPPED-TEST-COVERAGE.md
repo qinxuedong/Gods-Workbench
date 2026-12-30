@@ -18,10 +18,10 @@
 
 | 数量 | 测试与能力 | 本次跳过原因 | 是否应纳入常规 CI 与建议 |
 | ---: | --- | --- | --- |
-| 1 | `tests/contracts/observability/test_phase12_probe.py`：Phase 12 本机探针执行 | 模块级开关 `GW_RUN_LOCAL_PHASE12_PROBE_TESTS=1` 未启用；探针脚本位于本地私有目录。 | 否。保持默认关闭；仅在准备好的本机环境显式运行。CI 已运行该模块中其余 12 项探针契约测试。 |
-| 1 | `tests/contracts/assets/test_phase12_output_boundary.py::test_output_symlink_cannot_reach_internal_state`：符号链接输出边界 | 当前 Windows 账户创建目录符号链接被系统拒绝（WinError 1314）。 | 应有等价覆盖。Linux CI 可覆盖符号链接语义；Windows 已有 Junction 边界测试，本次正常运行。无需提升开发机权限。 |
-| 3 | `tests/contracts/auth/test_phase9g_real_op_interop.py`：真实第三方 OIDC OP 登录、PKCE 篡改与 nonce 校验 | 未安装 `oidc-provider` 包；`GW_OIDC_PROVIDER_MODULE_DIR` 未配置。 | 不应阻塞常规 CI。若需要真实互操作验收，建立独立的依赖锁定集成任务；常规 CI 保持模拟/契约覆盖和默认关闭门禁。 |
-| 4 | `tests/contracts/auth/test_phase9i_real_idp_wiring.py`：真实 IdP discovery、endpoint 信任、PKCE 与运行时接线 | 未配置 `GW_REAL_IDP_ISSUER` 和 `GW_REAL_IDP_ENDPOINT_HOSTS`。 | 不应在普通 PR CI 注入真实 IdP。使用获准的临时 IdP 环境另行验收；常规 CI 保留配置校验与 fail-closed 契约。 |
+| 1 | `tests/contracts/observability/test_probe.py`：Phase 12 本机探针执行 | 模块级开关 `GW_RUN_LOCAL_PHASE12_PROBE_TESTS=1` 未启用；探针脚本位于本地私有目录。 | 否。保持默认关闭；仅在准备好的本机环境显式运行。CI 已运行该模块中其余 12 项探针契约测试。 |
+| 1 | `tests/contracts/assets/test_output_boundary.py::test_output_symlink_cannot_reach_internal_state`：符号链接输出边界 | 当前 Windows 账户创建目录符号链接被系统拒绝（WinError 1314）。 | 应有等价覆盖。Linux CI 可覆盖符号链接语义；Windows 已有 Junction 边界测试，本次正常运行。无需提升开发机权限。 |
+| 3 | `tests/contracts/auth/test_real_op_interop.py`：真实第三方 OIDC OP 登录、PKCE 篡改与 nonce 校验 | 未安装 `oidc-provider` 包；`GW_OIDC_PROVIDER_MODULE_DIR` 未配置。 | 不应阻塞常规 CI。若需要真实互操作验收，建立独立的依赖锁定集成任务；常规 CI 保持模拟/契约覆盖和默认关闭门禁。 |
+| 4 | `tests/contracts/auth/test_real_idp_wiring.py`：真实 IdP discovery、endpoint 信任、PKCE 与运行时接线 | 未配置 `GW_REAL_IDP_ISSUER` 和 `GW_REAL_IDP_ENDPOINT_HOSTS`。 | 不应在普通 PR CI 注入真实 IdP。使用获准的临时 IdP 环境另行验收；常规 CI 保留配置校验与 fail-closed 契约。 |
 | 45 | `tests/contracts/projects/test_c5_permission_matrix.py`：生成的 `canvas_list_all` 权限矩阵（`test_cell_canvas_list_all__{role}__{state}`） | 产品决策为 Permanently N/A：`GET /api/canvases` 必须提供 `project_id`，没有不带项目范围的全局画布列表端点。45 个矩阵 cell 在同一 skip 位置汇总。 | 否。这不是环境缺口或待补功能；不要把 45 项写成未测能力。后续若调整测试，改为覆盖已支持的项目范围列表，再移除永久 N/A cell。 |
 | 2 | `tests/contracts/settings/test_provider_persistence.py::test_linked_state_or_temp_file_is_rejected_before_access`：配置文件及临时文件符号链接保护 | 当前平台/账户拒绝创建目录符号链接。 | 应有等价覆盖。由支持符号链接的 Linux CI 验证；Windows 权限不足时保留明确 skip。 |
 | 1 | `tests/contracts/test_comfy_lifecycle.py::test_os_pidfd_identity_change_never_signals`：Linux pidfd 进程身份保护 | 测试明确仅验证 Linux `pidfd`；本次运行在 Windows。 | 是，应在 Linux CI lane 执行；Windows 不重复模拟 Linux 系统调用。 |
