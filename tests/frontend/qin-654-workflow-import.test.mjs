@@ -4,10 +4,13 @@ import {File as NodeFile} from 'node:buffer';
 import {runInNewContext} from 'node:vm';
 import test from 'node:test';
 
-const controller = readFileSync(new URL('../../web/js/controllers/workflow-controller.js', import.meta.url), 'utf8');
-const importHelpers = controller.slice(controller.indexOf('function workflowAssetImportPrincipalKey()'), controller.indexOf('window.WorkbenchWorkflow ='));
-const apiFetchSource = controller.slice(controller.indexOf('async function apiFetch('), controller.indexOf('function moveColumnFocusOnCollapse('));
-const uploadSource = controller.slice(controller.indexOf('async function handleUploadFile('), controller.indexOf('async function offerDefinitionResolution('));
+const controllerMod = readFileSync(new URL('../../web/js/controllers/workflow-controller.js', import.meta.url), 'utf8');
+const importMod = readFileSync(new URL('../../web/js/modules/workflow/workflow-import.js', import.meta.url), 'utf8');
+const normalizeMod = readFileSync(new URL('../../web/js/modules/workflow/workflow-normalize.js', import.meta.url), 'utf8');
+const comfyBridgeMod = readFileSync(new URL('../../web/js/modules/workflow/workflow-comfy-bridge.js', import.meta.url), 'utf8');
+const importHelpers = importMod.slice(importMod.indexOf('function workflowAssetImportPrincipalKey()'), importMod.indexOf('let workflowProjectSwitchInFlight = false;'));
+const apiFetchSource = normalizeMod.slice(normalizeMod.indexOf('async function apiFetch('), normalizeMod.indexOf('function renderReparseNotice('));
+const uploadSource = comfyBridgeMod.slice(comfyBridgeMod.indexOf('async function handleUploadFile('), comfyBridgeMod.indexOf('async function offerDefinitionResolution('));
 
 const PRINCIPAL_KEY = JSON.stringify(['local_account', 'qin-user']);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
@@ -151,8 +154,8 @@ test('QIN-654：提交网络结果未知时提示检查列表，消费 nonce 且
 });
 
 test('QIN-654：initWorkbench 在有效导入时跳过默认选择；失败回退，rebind 优先保留导入项', async () => {
-    const initSource = controller.slice(controller.indexOf('async function initWorkbench()'), controller.indexOf('// 结果未知任务：'));
-    const selectionSource = controller.slice(controller.indexOf('async function selectInitialWorkflow('), controller.indexOf('window.WorkbenchWorkflow ='));
+    const initSource = controllerMod.slice(controllerMod.indexOf('async function initWorkbench()'), controllerMod.indexOf('function clearEmptyWorkbenchView()'));
+    const selectionSource = importMod.slice(importMod.indexOf('async function selectInitialWorkflow('), importMod.indexOf('let workflowProjectSwitchInFlight = false;'));
     function makeInitHarness(importResult) {
         const root = {};
         const selected = [];

@@ -108,8 +108,8 @@ export const FROZEN_BASELINE_SELECTS = [
     "pattern": "data-move-project"
   },
   {
-    "file": "web/js/controllers/workflow-controller.js",
-    "line": 2308,
+    "file": "web/js/modules/workflow/workflow-editor.js",
+    "line": 60,
     "col": 13,
     "pattern": "data-widget-control"
   },

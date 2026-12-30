@@ -17,7 +17,19 @@ import { runInNewContext } from 'node:vm';
 const root = new URL('../../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
 const shellSource = read('web/js/core/workbench-shell.js');
-const controllerSource = read('web/js/controllers/workflow-controller.js');
+const controllerSource = [
+  'web/js/modules/workflow/workflow-state.js',
+  'web/js/modules/workflow/workflow-normalize.js',
+  'web/js/modules/workflow/workflow-catalog.js',
+  'web/js/modules/workflow/workflow-comfy-bridge.js',
+  'web/js/modules/workflow/workflow-editor.js',
+  'web/js/modules/workflow/workflow-media.js',
+  'web/js/modules/workflow/workflow-canvas.js',
+  'web/js/modules/workflow/workflow-runner.js',
+  'web/js/modules/workflow/workflow-import.js',
+  'web/js/modules/workflow/workflow-events.js',
+  'web/js/controllers/workflow-controller.js',
+].map(read).join('\n');
 const nodeFiles = read('tests/frontend/node-files.txt');
 
 function createShellHarness(states = []) {

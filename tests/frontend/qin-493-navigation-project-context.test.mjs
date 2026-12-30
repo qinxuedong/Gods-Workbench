@@ -567,7 +567,11 @@ test('QIN-493 第三轮返工 AC4：退役工坊页不再发起陈旧 405 探测
 
 const assetsSource = readFileSync('web/js/controllers/assets-controller.js', 'utf8');
 const collabSource = readFileSync('web/js/controllers/collab-controller.js', 'utf8');
-const workflowSource = readFileSync('web/js/controllers/workflow-controller.js', 'utf8');
+const workflowSource = [
+  'web/js/modules/workflow/workflow-state.js',
+  'web/js/modules/workflow/workflow-import.js',
+  'web/js/controllers/workflow-controller.js',
+].map(p => readFileSync(p, 'utf8')).join('\n');
 const canvasHtml = readFileSync('web/pages/canvas.html', 'utf8');
 
 function extractFunction(source, name) {

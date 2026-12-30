@@ -79,7 +79,6 @@
     "web/js/controllers/home-controller.js": 1882,
     "web/js/controllers/settings.js": 1278,
     "web/js/controllers/storyboard-controller.js": 1376,
-    "web/js/controllers/workflow-controller.js": 4935,
     "web/js/core/floating-dismissal.js": 785,
     "web/js/core/gw-native-select.js": 1203,
     "web/js/core/hardware-telemetry.js": 2203,

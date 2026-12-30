@@ -157,7 +157,6 @@
     "web/js/controllers/assets-controller.js": 22,
     "web/js/controllers/home-controller.js": 4,
     "web/js/controllers/settings.js": 6,
-    "web/js/controllers/workflow-controller.js": 11,
     "web/js/core/chat-confirm-modal.js": 1,
     "web/js/core/context-provider.js": 3,
     "web/js/core/gw-native-select.js": 1,
