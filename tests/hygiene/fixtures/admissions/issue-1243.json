@@ -5,6 +5,12 @@
   "files": [
     "tests/frontend/api-client.test.mjs",
     "tests/frontend/node-files.txt",
+    "tests/frontend/qin-583-cf-on-demand-probe.test.mjs",
+    "tests/frontend/qin-585-asset-first-paint.test.mjs",
+    "tests/frontend/qin-636-directory-settings-load.test.mjs",
+    "tests/frontend/qin-638-installer-data-location.test.mjs",
+    "tests/frontend/qin-657-video-descriptions.test.mjs",
+    "tests/frontend/workflow-workbench.test.mjs",
     "tests/hygiene/fixtures/admissions/issue-1243.json",
     "web/js/controllers/agent-tasks.js",
     "web/js/controllers/agents-controller.js",

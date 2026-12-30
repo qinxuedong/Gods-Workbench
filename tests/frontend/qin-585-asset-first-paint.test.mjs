@@ -277,6 +277,7 @@ function createHarness(){
         assetManagerHttp: {
             request(url){ return record('http', url); },
         },
+        apiClient: { fetch(url){ return record('fetch', url); } },
         fetch(url){ return record('fetch', url); },
         apiJsonResponse: response => response,
         assetManagerApi: {

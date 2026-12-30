@@ -6457,7 +6457,7 @@ function renderRegistryCard(item, index=0){
     const referenceCanvasId = boardReferenceCanvasSelection[activeTab] || '';
     const mediaAspectStyle = registryMediaAspectStyle(item);
     const transcriptMatch = item.transcript_search_match; const matchedSegment = transcriptMatch || (item.kind === 'video' ? findMatchedVideoSegment(item, registryQuery) : null);
-    if (item.kind === 'video' && !getCachedMediaPreviewPlayer()) {
+    if (item.kind === 'video' && typeof window !== 'undefined' && !(window.GW?.bridges?.MediaPreviewPlayer || window.MediaPreviewPlayer)) {
         ensureMediaPreviewPlayer();
     }
     const fps = Number(item.frame_rate || item.metadata?.frame_rate || 0);

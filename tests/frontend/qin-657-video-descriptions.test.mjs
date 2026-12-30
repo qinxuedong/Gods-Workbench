@@ -87,6 +87,7 @@ test('QIN-685: 未配置视觉模型时确认后跳到智能检索设置，不�
     document:{createElement:() => new Element()}, window,
     detailViewerState:{source:'registry'}, detailMediaCanvasPersistId:item => item.id,
     apiJsonResponse:async response => await response,
+    apiClient:{fetch:(...a) => ctx.fetch(...a)},
     fetch:async url => {
       if(url === '/api/asset-registry/video-descriptions/settings') { settingsRequests += 1; return {configured:false}; }
       jobRequests += 1;
@@ -197,6 +198,7 @@ test('统一资产任务完成后读取单条详情并渲染新摘要与标签',
     detailViewerState:state, detailViewerVideoItem:() => state.items[state.index], detailViewerItem:(source,id) => source === 'registry' && id === old.id ? old : null,
     detailMediaCanvasPersistId:item => item?.id || '', setStatus() {},
     fetch:async () => ({poll_hint:{url:'x'}}), apiJsonResponse:async value => await value,
+    apiClient:{fetch:(...a) => ctx.fetch(...a)},
     pollVideoDescriptionJob:async () => ({status:'succeeded', result:{generated:1}}),
     assetManagerApi:{getRegistryAsset:() => detail}, normalizeRegistryAsset:item => item,
     mergeRegistryAssetUpdate:item => { merged = item; state.items[0] = item; },

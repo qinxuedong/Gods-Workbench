@@ -1817,8 +1817,8 @@ window.WorkbenchProjects = (function () {
     setBusy(true);
     const submissionGen = (state.createSubmissionGen = (state.createSubmissionGen || 0) + 1);
 
-    try {
-      const res = await (typeof window !== 'undefined' && window.GW?.apiFetch ? window.GW.apiFetch : fetch)('/api/asset-registry/projects', {
+    try { const fetch = (typeof window !== 'undefined' && window.GW?.apiFetch) ? window.GW.apiFetch : globalThis.fetch;
+      const res = await fetch('/api/asset-registry/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
