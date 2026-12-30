@@ -61,7 +61,7 @@ EXTERNAL_REPO_HINTS: tuple[str, ...] = (
 )
 
 SOURCE_READ_RE = re.compile(
-    r"\b(?:read_text|readFileSync|readAssetManagerAggregate|readRepo|readText|open)\s*\("
+    r"\b(read_text|readFileSync|readAssetManagerAggregate|readRepo|readText|open)\s*\("
 )
 PROD_FILE_HINT_RE = re.compile(
     r"(?:web/|gw/|clients/|asset-manager|workflow-controller|hardware-design-system|"
@@ -69,7 +69,16 @@ PROD_FILE_HINT_RE = re.compile(
     r"tailwind-utilities|canvas-overview|directory-settings|settings-workbench|readAssetManagerAggregate)"
 )
 _NON_PROD_ONLY_READ_RE = re.compile(
-    r"(?:cleanroom_admission_metadata\.json|INTERFACE-CATALOG\.yaml|node-files\.txt|admissions/issue-\d+\.json)"
+    r"(?<![A-Za-z0-9_.-])(?:"
+    r"cleanroom_admission_metadata\.json"
+    r"|(?:[A-Z0-9_-]*-)?INTERFACE-CATALOG\.yaml"
+    r"|node-files\.txt"
+    r"|admissions/issue-\d+\.json"
+    r")(?![A-Za-z0-9_.-])"
+)
+_LINENO_SLICE_RE = re.compile(
+    r"splitlines\(\)\s*\[\s*\d+"
+    r"|\.split\(\s*(?:/\\r\?\\n/|['\"]\\n['\"])\s*\)\s*(?:\[\s*\d+|\.slice\s*\(\s*\d+)"
 )
 _BANNER_MARKER = r"(?:QIN-\d+|MVP\d+|Phase\s*\d+|LAYER_BANNER|=====|(?<!\*)/\*)"
 _START_END_BANNER_MARKER = r"(?:QIN-\d+|MVP\d+|Phase\s*\d+|LAYER_BANNER|=====|(?<!\*)/\*\s*[^\s'\")])"
@@ -94,7 +103,7 @@ _PATH_LIKE_VALUE_RE = re.compile(
     r"\.(?:mjs|js|py|json|yaml|yml|txt|html|css|md)\b"
 )
 _NON_PROD_VAR_ASSIGN_RE = re.compile(
-    r"\b([A-Za-z_]\w*)\s*=\s*(?:\([\s\S]{0,260}?\n\s*\)|[^\n]{0,200})"
+    r"(?:^|[;\s])(?:(?:const|let|var)\s+)?([A-Za-z_]\w*)\s*=\s*(?:\([\s\S]{0,260}?\n\s*\)|[^;\n]{0,200})"
 )
 _JS_ASSERT_CALL_RE = re.compile(
     r"\bassert(?:\.(ok|equal|strictEqual|notEqual|notStrictEqual|deepEqual|deepStrictEqual|match|doesNotMatch))?\s*\("
@@ -465,8 +474,8 @@ def _strip_trailing_line_comment(line: str, is_python: bool = False) -> str:
     return line
 
 
-def _split_top_level_commas(text: str) -> list[str]:
-    """按顶层逗号拆分单行表达式参数，跳过引号与嵌套括号内的逗号。"""
+def _split_top_level_delim(text: str, delim: str) -> list[str]:
+    """按引号与嵌套括号外的顶层分隔符拆分单行文本。"""
     parts: list[str] = []
     start = 0
     depth = 0
@@ -487,33 +496,25 @@ def _split_top_level_commas(text: str) -> list[str]:
             depth += 1
         elif ch in ")]}" and depth > 0:
             depth -= 1
-        elif ch == "," and depth == 0:
+        elif ch == delim and depth == 0:
             parts.append(text[start:idx])
             start = idx + 1
     parts.append(text[start:])
     return parts
 
 
-def _strip_assert_message_arg(line: str, is_python: bool = False) -> str:
-    """仅剥离断言末尾的人类可读失败提示参数，保留全部条件与期望值参数。"""
-    if is_python:
-        m = re.match(r"^(\s*assert\s+)(.+)$", line)
-        if not m:
-            return line
-        parts = _split_top_level_commas(m.group(2))
-        return f"{m.group(1)}{parts[0]}" if len(parts) >= 2 else line
+def _split_top_level_commas(text: str) -> list[str]:
+    """按顶层逗号拆分单行表达式参数，跳过引号与嵌套括号内的逗号。"""
+    return _split_top_level_delim(text, ",")
 
-    m = _JS_ASSERT_CALL_RE.search(line)
-    if not m:
-        return line
-    method = m.group(1) or ""
-    open_idx = m.end() - 1
+
+def _extract_balanced_parens(text: str, open_idx: int) -> tuple[str, int]:
+    """从 `open_idx` 处的 `(` 提取配对括号内文本及右括号索引，未闭合返回剩余文本与 -1。"""
     depth = 0
     in_quote: str | None = None
     escaped = False
-    close_idx = -1
-    for idx in range(open_idx, len(line)):
-        ch = line[idx]
+    for idx in range(open_idx, len(text)):
+        ch = text[idx]
         if in_quote is not None:
             if escaped:
                 escaped = False
@@ -529,27 +530,146 @@ def _strip_assert_message_arg(line: str, is_python: bool = False) -> str:
         elif ch == ")":
             depth -= 1
             if depth == 0:
-                close_idx = idx
-                break
+                return text[open_idx + 1 : idx], idx
+    return text[open_idx + 1 :], -1
+
+
+def _strip_assert_message_arg_stmt(stmt: str, is_python: bool = False) -> str:
+    """对单条语句仅剥离断言末尾的人类可读失败提示参数，保留全部条件与期望值参数。"""
+    if is_python:
+        m = re.match(r"^(\s*assert\s+)(.+)$", stmt)
+        if not m:
+            return stmt
+        parts = _split_top_level_commas(m.group(2))
+        return f"{m.group(1)}{parts[0]}" if len(parts) >= 2 else stmt
+
+    m = _JS_ASSERT_CALL_RE.search(stmt)
+    if not m:
+        return stmt
+    method = m.group(1) or ""
+    open_idx = m.end() - 1
+    inner, close_idx = _extract_balanced_parens(stmt, open_idx)
     if close_idx < 0:
-        return line
-    args = _split_top_level_commas(line[open_idx + 1 : close_idx])
+        return stmt
+    args = _split_top_level_commas(inner)
     keep = 2 if method in _JS_ASSERT_TWO_ARG_METHODS else 1
     if len(args) <= keep:
-        return line
-    return f"{line[: open_idx + 1]}{','.join(args[:keep])}{line[close_idx:]}"
+        return stmt
+    return f"{stmt[: open_idx + 1]}{','.join(args[:keep])}{stmt[close_idx:]}"
 
 
-def _reads_prod_source(source: str) -> bool:
-    """按单条读取语句作用域判断测试是否读取生产源码（绝不用跨语句窗口豁免）。"""
-    if not SOURCE_READ_RE.search(source) or not PROD_FILE_HINT_RE.search(source):
+def _strip_assert_message_arg(line: str, is_python: bool = False) -> str:
+    """按顶层 `;` 切分多语句后再逐条剥离断言失败消息，绝不截断 `;` 后的后续语句。"""
+    stmts = _split_top_level_delim(line, ";")
+    if len(stmts) == 1:
+        return _strip_assert_message_arg_stmt(line, is_python=is_python)
+    return ";".join(
+        _strip_assert_message_arg_stmt(stmt, is_python=is_python) for stmt in stmts
+    )
+
+
+def _collect_param_names(source: str, is_python: bool) -> set[str]:
+    """收集函数形参名，避免外层同名非生产路径变量误豁免函数体内的形参读取。"""
+    names: set[str] = set()
+    if is_python:
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            tree = None
+        if tree is not None:
+            for node in ast.walk(tree):
+                if isinstance(
+                    node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+                ):
+                    all_args = (
+                        list(node.args.posonlyargs)
+                        + list(node.args.args)
+                        + list(node.args.kwonlyargs)
+                    )
+                    if node.args.vararg:
+                        all_args.append(node.args.vararg)
+                    if node.args.kwarg:
+                        all_args.append(node.args.kwarg)
+                    for arg in all_args:
+                        names.add(arg.arg)
+            return names
+    for m in re.finditer(
+        r"\bfunction\s*[A-Za-z_$\w]*\s*\(([^)\n]*)\)|\(([^()\n]{1,120})\)\s*=>|\b([A-Za-z_$]\w*)\s*=>",
+        source,
+    ):
+        raw_params = m.group(1) or m.group(2) or m.group(3) or ""
+        for p in raw_params.split(","):
+            ident = re.match(r"^\s*(?:\.\.\.)?([A-Za-z_$]\w*)", p)
+            if ident:
+                names.add(ident.group(1))
+    return names
+
+
+def _extract_receiver_before_dot(stmt: str, method_start: int) -> str:
+    """从 `stmt` 中提取 `.read_text(` 之前的紧邻接收者表达式（不含外层调用前缀）。"""
+    i = method_start - 1
+    while i >= 0 and stmt[i].isspace():
+        i -= 1
+    if i < 0 or stmt[i] != ".":
+        return ""
+    end = i
+    i -= 1
+    depth = 0
+    in_quote: str | None = None
+    while i >= 0:
+        ch = stmt[i]
+        if in_quote is not None:
+            if ch == in_quote and (i == 0 or stmt[i - 1] != "\\"):
+                in_quote = None
+            i -= 1
+            continue
+        if ch in ("'", '"', "`"):
+            in_quote = ch
+            i -= 1
+            continue
+        if ch in ")]}":
+            depth += 1
+            i -= 1
+            continue
+        if ch in "([{":
+            if depth == 0:
+                break
+            depth -= 1
+            i -= 1
+            continue
+        if depth == 0 and ch in "=,;: \t":
+            break
+        i -= 1
+    return stmt[i + 1 : end].strip()
+
+
+def _detect_is_python(source: str, ext: str = "") -> bool:
+    return ext == ".py" or (
+        not ext
+        and bool(re.search(r"^\s*(?:def |import |from .+ import )", source, re.M))
+    )
+
+
+def _reads_prod_source(source: str, is_python: bool | None = None) -> bool:
+    """剥离行尾注释后按单次读取调用实参判断测试是否读取生产源码（同行非生产文本不得掩盖生产读取）。"""
+    if is_python is None:
+        is_python = _detect_is_python(source)
+    code_lines = [
+        _strip_trailing_line_comment(raw, is_python=is_python)
+        for raw in source.splitlines()
+    ]
+    code_source = "\n".join(code_lines)
+    if not SOURCE_READ_RE.search(code_source) or not PROD_FILE_HINT_RE.search(
+        code_source
+    ):
         return False
-    if "readAssetManagerAggregate(" in source:
+    if "readAssetManagerAggregate(" in code_source:
         return True
 
+    param_names = _collect_param_names(code_source, is_python=is_python)
     non_prod_vars: set[str] = set()
     prod_vars: set[str] = set()
-    for m in _NON_PROD_VAR_ASSIGN_RE.finditer(source):
+    for m in _NON_PROD_VAR_ASSIGN_RE.finditer(code_source):
         var_name = m.group(1)
         expr = m.group(0)
         has_non_prod = bool(_NON_PROD_ONLY_READ_RE.search(expr))
@@ -558,55 +678,103 @@ def _reads_prod_source(source: str) -> bool:
             non_prod_vars.add(var_name)
         elif has_prod and not has_non_prod:
             prod_vars.add(var_name)
-    non_prod_vars -= prod_vars
+    non_prod_vars -= prod_vars | param_names
 
     saw_read = False
-    for line in source.splitlines():
-        if not SOURCE_READ_RE.search(line):
+    for code_line in code_lines:
+        if not SOURCE_READ_RE.search(code_line):
             continue
-        saw_read = True
-        if PROD_FILE_HINT_RE.search(line) and not _NON_PROD_ONLY_READ_RE.search(line):
-            return True
-        if _NON_PROD_ONLY_READ_RE.search(line):
-            continue
-        if non_prod_vars and any(
-            re.search(
-                rf"(?:\b{re.escape(var)}\.read_text\s*\(|\b(?:readFileSync|open|readText|readRepo)\s*\(\s*{re.escape(var)}\b)",
-                line,
-            )
-            for var in non_prod_vars
-        ):
-            continue
-        return True
+        for stmt in _split_top_level_delim(code_line, ";"):
+            for m in SOURCE_READ_RE.finditer(stmt):
+                saw_read = True
+                func_name = m.group(1)
+                if func_name == "readAssetManagerAggregate":
+                    return True
+                if func_name == "read_text":
+                    target_expr = _extract_receiver_before_dot(stmt, m.start())
+                else:
+                    inner, _ = _extract_balanced_parens(stmt, m.end() - 1)
+                    call_args = _split_top_level_commas(inner)
+                    target_expr = call_args[0].strip() if call_args else inner.strip()
+
+                if PROD_FILE_HINT_RE.search(target_expr):
+                    return True
+                if (
+                    _NON_PROD_ONLY_READ_RE.search(target_expr)
+                    and ".replace(" not in target_expr
+                ):
+                    continue
+                if (
+                    non_prod_vars
+                    and re.fullmatch(r"[A-Za-z_]\w*", target_expr)
+                    and target_expr in non_prod_vars
+                ):
+                    continue
+                return True
     return not saw_read
+
+
+def _slice_ast_node_source(raw_lines: list[str], node: ast.AST) -> str:
+    """按 AST 行列（UTF-8 字节偏移）O(1) 提取节点源码片段，避免重复 splitlines。"""
+    lineno = getattr(node, "lineno", None)
+    end_lineno = getattr(node, "end_lineno", None)
+    col = getattr(node, "col_offset", None)
+    end_col = getattr(node, "end_col_offset", None)
+    if lineno is None or end_lineno is None or col is None or end_col is None:
+        return ""
+    if lineno == end_lineno:
+        raw_b = raw_lines[lineno - 1].encode("utf-8")
+        return raw_b[col:end_col].decode("utf-8", errors="replace")
+    parts = [raw_lines[lineno - 1].encode("utf-8")[col:].decode("utf-8", errors="replace")]
+    parts.extend(raw_lines[lineno : end_lineno - 1])
+    parts.append(
+        raw_lines[end_lineno - 1].encode("utf-8")[:end_col].decode("utf-8", errors="replace")
+    )
+    return " ".join(parts)
 
 
 def is_source_slice_fake_test_source(source: str, ext: str = "") -> bool:
     """判断测试源码是否同时读取生产源码并按注释横幅/行号切片断言。"""
-    if not _reads_prod_source(source):
+    is_python = _detect_is_python(source, ext=ext)
+    if not _reads_prod_source(source, is_python=is_python):
         return False
-    is_python = ext == ".py" or (
-        not ext and bool(re.search(r"^\s*(?:def |import |from .+ import )", source, re.M))
-    )
+    raw_lines = source.splitlines()
+    if is_python:
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            tree = None
+        if tree is not None:
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Assert):
+                    compact_seg = _slice_ast_node_source(raw_lines, node.test)
+                    if compact_seg and BANNER_OR_LINENO_SLICE_RE.search(
+                        f"assert {compact_seg}"
+                    ):
+                        return True
     banner_vars: set[str] = set()
     code_lines: list[str] = []
-    for raw_line in source.splitlines():
+    for raw_line in raw_lines:
         code_line = _strip_trailing_line_comment(raw_line, is_python=is_python)
+        if _LINENO_SLICE_RE.search(code_line):
+            return True
         check_line = _strip_assert_message_arg(code_line, is_python=is_python)
         if BANNER_OR_LINENO_SLICE_RE.search(check_line):
             return True
-        code_lines.append(check_line)
+        code_lines.append(code_line)
         for m in _BANNER_VAR_ASSIGN_RE.finditer(code_line):
             var_name, val = m.group(1), m.group(3)
-            if _BANNER_LITERAL_VALUE_RE.search(val) and not _PATH_LIKE_VALUE_RE.search(val):
+            if _BANNER_LITERAL_VALUE_RE.search(val) and not _PATH_LIKE_VALUE_RE.search(
+                val
+            ):
                 banner_vars.add(var_name)
     if banner_vars:
         var_pat = "|".join(re.escape(v) for v in sorted(banner_vars))
         use_re = re.compile(
             rf"(?:indexOf|lastIndexOf|slice|includes|find|search|startsWith|endsWith|startswith|endswith|extractBlock|RegExp)\s*\([^)\n]*\b(?:{var_pat})\b"
         )
-        for check_line in code_lines:
-            if use_re.search(check_line):
+        for line in code_lines:
+            if use_re.search(line):
                 return True
     return False
 

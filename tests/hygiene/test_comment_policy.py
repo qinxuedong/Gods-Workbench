@@ -210,6 +210,42 @@ def test_source_slice_detector_blocks_all_banner_slice_forms_and_adjacent_read_b
             "assert.equal(css.slice(0, 80), '/* QIN-571 banner */');\n",
             ".mjs",
         ),
+        # R2 阻断 1：同行尾注释、同行 ; 双读、子串路径与形参遮蔽均不得击穿门禁
+        (
+            "const controller = readFileSync(new URL('../../web/js/controllers/workflow-controller.js', import.meta.url), 'utf8'); // 见 node-files.txt\n"
+            "assert.equal(controller.slice(0, 80), '/* QIN-571 banner */');\n",
+            ".mjs",
+        ),
+        (
+            "const _m = readFileSync(new URL('../hygiene/fixtures/admissions/issue-1231.json', import.meta.url), 'utf8'); const controller = readFileSync(new URL('../../web/js/controllers/workflow-controller.js', import.meta.url), 'utf8');\n"
+            "assert.equal(controller.slice(0, 80), '/* QIN-571 banner */');\n",
+            ".mjs",
+        ),
+        (
+            "const src = readFileSync('web/js/node-files.txt-map.js', 'utf8');\n"
+            "assert.equal(src.slice(0, 80), '/* QIN-571 banner */');\n",
+            ".mjs",
+        ),
+        (
+            "const p = 'tests/frontend/node-files.txt';\n"
+            "export function load(p) {\n"
+            "  const src = readFileSync(p, 'utf8');\n"
+            "  assert.equal(src.slice(0, 80), '/* QIN-571 banner */');\n"
+            "}\n"
+            "load('web/js/controllers/workflow-controller.js');\n",
+            ".mjs",
+        ),
+        # R2 阻断 2：Python 同行 `;` 多语句 assert 不得截断后续横幅断言或行号切片
+        (
+            "src = Path('gw/api/routes_settings.py').read_text(encoding='utf-8')\n"
+            "assert True, 'ok'; assert src[:40] == '/* QIN-571'\n",
+            ".py",
+        ),
+        (
+            "src = Path('gw/api/routes_settings.py').read_text(encoding='utf-8')\n"
+            "assert True, 'ok'; assert src.splitlines()[12] == 'x'\n",
+            ".py",
+        ),
     ]
     for sample, ext in must_reject:
         assert is_source_slice_fake_test_source(sample, ext=ext), f"应拦截未拦截:\n{sample}"
@@ -229,6 +265,11 @@ def test_source_slice_detector_blocks_all_banner_slice_forms_and_adjacent_read_b
             "assert.equal(manager.match(/const X = '([^']+)'/)?.[1], '96px'); // 【QIN-609】\n"
             "if (trimmed.startsWith('/*')) inComment = true;\n",
             ".mjs",
+        ),
+        (
+            "src = Path('gw/api/routes_settings.py').read_text(encoding='utf-8')\n"
+            "assert src[:40].strip().startswith('def '), '见 QIN-571 规范'\n",
+            ".py",
         ),
     ]
     for sample, ext in must_allow:
