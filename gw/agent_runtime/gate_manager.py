@@ -322,10 +322,7 @@ class GateManagerMixin:
         return run, None
 
     async def _submit_gate_decision(
-        self,
-        *,
-        actor_id: Identifier,
-        request: GateDecisionRequest,
+        self, *, actor_id: Identifier, request: GateDecisionRequest
     ) -> GateDecisionResult:
         request_id = request.request_id
         target = self._validate_gate_decision_request(request)
