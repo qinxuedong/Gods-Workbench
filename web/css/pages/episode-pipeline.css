@@ -1832,7 +1832,7 @@ html body.gw-signal.gw-page--episode-pipeline #episodeStepNav .workflow-step { m
 /* QIN-801：S4 分镜设计主容器与大纲子卡统一消费双主题边框 token，消除未定义 border-outline 回落 Preflight 默认白边 */
 #stage-storyboard .storyboard-surface-card,
 #stage-storyboard .storyboard-outline-card {
-  border-color: var(--gw-border, var(--episode-line, var(--gw-border))) !important;
+  border-color: var(--episode-line, var(--gw-border)) !important;
 }
 #stage-storyboard .storyboard-outline-card:hover,
 #stage-storyboard .storyboard-outline-card:focus-within {
@@ -1840,7 +1840,7 @@ html body.gw-signal.gw-page--episode-pipeline #episodeStepNav .workflow-step { m
 }
 html[data-theme="light"] #stage-storyboard .storyboard-surface-card,
 html[data-theme="light"] #stage-storyboard .storyboard-outline-card {
-  border-color: var(--gw-border, var(--gw-border)) !important;
+  border-color: var(--gw-border) !important;
 }
 html[data-theme="light"] #stage-storyboard .storyboard-outline-card:hover,
 html[data-theme="light"] #stage-storyboard .storyboard-outline-card:focus-within {

@@ -1442,7 +1442,7 @@ test('QIN-765 AC2/UI: 抽屉注入样式遵守黑金浮窗作用域、主题变�
     assert.match(css, /var\(--gw-text-muted/);
     assert.match(css, /var\(--gw-warning/);
     // dark 沿用黑金语义变量回退值；light 在抽屉根节点局部对齐 --gw-* 变量，保证浅色主题对比度。
-    assert.match(css, /:where\(html\[data-theme="light"\],html\.theme-light,body\[data-theme="light"\],body\.theme-light\) \.gw-gad-root\{[^}]*--gw-surface-raised:#eeede8;[^}]*--gw-text:#2d302d;[^}]*--gw-accent:#9bd5c0;[^}]*\}/);
+    assert.match(css, /:where\(html\[data-theme="light"\],html\.theme-light,body\[data-theme="light"\],body\.theme-light\) \.gw-gad-root\{[^}]*--gw-surface-raised:#eeede8;[^}]*--gw-text:#2d302d;[^}]*--gw-accent:#0f666e;[^}]*\}/);
     assert.match(css, /\.gw-gad-panel\{[^}]*background:var\(--gw-surface-raised,#182532\);color:var\(--gw-text,#eef5f7\)/);
     assert.match(css, /\.gw-gad-orb-active\{[^}]*box-shadow:[^}]*outline:2px solid var\(--gw-warning,#f2c66d\)/);
     // 根节点单例复用，不重复创建。

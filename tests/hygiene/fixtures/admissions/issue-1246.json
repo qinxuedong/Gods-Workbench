@@ -3,7 +3,6 @@
   "issue": 1246,
   "authorization_basis": "GitHub Issue #1246 (QIN-859), 建立原生 CSS @layer 架构与唯一 --gw-* 明暗 Token 真源，下线 theme.css 与 --sf-*，新建 gw-primitives.css 并棘轮压降基线",
   "files": [
-    "docs/contracts/NATIVE-SELECT-COMPONENT-CONTRACT.md",
     "tests/frontend/css-layer-and-tokens.test.mjs",
     "tests/frontend/node-files.txt",
     "tests/frontend/qin-613-theme-preference-fix.test.mjs",

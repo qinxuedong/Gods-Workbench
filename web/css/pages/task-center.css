@@ -304,7 +304,7 @@ html body.gw-signal.gw-page--task-center .asset-volume-columns span:first-child,
 @media (max-width: 780px) {
 html body.gw-signal.gw-page--task-center .asset-volume-columns span:nth-child(2) { grid-column: 1; }
 }
-html body.gw-signal.gw-page--task-center :is(.longtask-trigger, .observability-tab, .asset-volume-more .btn, .observability-field input, .observability-field select, .text-button):focus-visible { outline: 2px solid var(--gw-focus-color, var(--gw-focus-color,var(--gw-accent))) !important;
+html body.gw-signal.gw-page--task-center :is(.longtask-trigger, .observability-tab, .asset-volume-more .btn, .observability-field input, .observability-field select, .text-button):focus-visible { outline: 2px solid var(--gw-focus-color, var(--gw-accent)) !important;
   outline-offset: 2px; }
 @media (forced-colors: active) {
 html body.gw-signal.gw-page--task-center :is(.longtask-panel, .asset-volume-panel, #longTaskProgress, .asset-volume-chart) { border-color: CanvasText !important;

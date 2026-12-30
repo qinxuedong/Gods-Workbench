@@ -346,6 +346,14 @@ html[data-theme="light"] body {
   --gw-shadow-float: 0 16px 34px rgb(47 50 47 / .16);
 }
 
+/* 暗色壳层表单控件兜底（自原 theme.css 迁入 index/settings，使用唯一 --gw-* 语义真源且零 !important） */
+html:not([data-theme="light"]).studio-theme-dark body:is(.gw-index-page, .gw-settings-page) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select),
+html:not([data-theme="light"]) body.studio-theme-dark:is(.gw-index-page, .gw-settings-page) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
+  background-color: var(--gw-control-bg);
+  border-color: color-mix(in srgb, var(--gw-line-strong) 55%, var(--gw-text-faint) 45%);
+  color: var(--gw-text);
+}
+
 /* 设置页浅色外观卡片与滑块开关可读性（自原 theme.css 迁入） */
 html[data-theme="light"] :is(.bay-inset, .prompt-source-row) {
   background: var(--gw-surface-overlay) !important;
@@ -358,21 +366,21 @@ html[data-theme="light"] :is(.bay-inset, .prompt-source-row) :is(h1, h2, h3, h4,
 html[data-theme="light"] :is(.bay-inset, .prompt-source-row) :is(p, span, .text-slate-400) {
   color: var(--gw-text-muted) !important;
 }
-html[data-theme="light"] :is(body.gw-page--settings, #view-settings) .hw-slide-toggle:not(.on):not([aria-pressed="true"]) {
+html[data-theme="light"] body.gw-settings-page .hw-slide-toggle:not(.on):not([aria-pressed="true"]):not([aria-checked="true"]) {
   background: rgb(229, 231, 235) !important;
   border-color: rgb(203, 213, 225) !important;
 }
-html[data-theme="light"] :is(body.gw-page--settings, #view-settings) .hw-slide-toggle:not(.on):not([aria-pressed="true"]) .hw-slide-peg {
+html[data-theme="light"] body.gw-settings-page .hw-slide-toggle:not(.on):not([aria-pressed="true"]):not([aria-checked="true"]) .hw-slide-peg {
   background: rgb(148, 163, 184) !important;
   box-shadow: 0 1px 3px rgb(0 0 0 / .2) !important;
 }
-html[data-theme="light"] :is(body.gw-page--settings, #view-settings) .hw-slide-toggle:is(.on, [aria-pressed="true"]) {
-  background: rgb(9, 10, 16) !important;
-  border-color: rgb(223 195 132 / .8) !important;
+html[data-theme="light"] body.gw-settings-page .hw-slide-toggle:is(.on, [aria-pressed="true"], [aria-checked="true"]) {
+  background: linear-gradient(180deg, rgb(117, 85, 28) 0%, rgb(150, 112, 48) 100%) !important;
+  border-color: rgb(117, 85, 28) !important;
 }
-html[data-theme="light"] :is(body.gw-page--settings, #view-settings) .hw-slide-toggle:is(.on, [aria-pressed="true"]) .hw-slide-peg {
-  background: var(--gw-keycap-gold) !important;
-  box-shadow: 0 0 10px rgb(223 195 132 / .9) !important;
+html[data-theme="light"] body.gw-settings-page .hw-slide-toggle:is(.on, [aria-pressed="true"], [aria-checked="true"]) .hw-slide-peg {
+  background: rgb(252, 251, 248) !important;
+  box-shadow: 0 1px 4px rgb(45 42 34 / .35) !important;
 }
 html[data-theme="light"] body section[data-panel="smart-search"] .gw-settings-panel-head h2 {
   color: var(--gw-settings-title-gold) !important;
