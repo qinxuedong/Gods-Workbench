@@ -5,7 +5,15 @@ import {runInNewContext} from 'node:vm';
 
 const source = readFileSync(new URL('../../web/js/modules/project-artifact-links.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../../web/pages/projects.html', import.meta.url), 'utf8');
-const controller = readFileSync(new URL('../../web/js/controllers/projects-controller.js', import.meta.url), 'utf8');
+const controller = [
+  '../../web/js/modules/projects/shared.js',
+  '../../web/js/modules/projects/render.js',
+  '../../web/js/modules/projects/create-modal.js',
+  '../../web/js/modules/projects/actions.js',
+  '../../web/js/modules/projects/global-trash.js',
+  '../../web/js/modules/projects/archive-io.js',
+  '../../web/js/controllers/projects-controller.js',
+].map(rel => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function makeDoc() {
     const byId = new Map();

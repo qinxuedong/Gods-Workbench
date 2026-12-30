@@ -8,7 +8,17 @@ import test from 'node:test';
 
 const read = path => fs.readFileSync(path, 'utf8');
 const canvasList = read('web/js/modules/canvas-list.js');
-const canvasWorkspace = read('web/js/modules/canvas-workspace.js');
+const canvasWorkspace = [
+  'web/js/modules/canvas-workspace/shared.js',
+  'web/js/modules/canvas-workspace/catalog-load.js',
+  'web/js/modules/canvas-workspace/wiring.js',
+  'web/js/modules/canvas-workspace/port-order.js',
+  'web/js/modules/canvas-workspace/persistence-jobs.js',
+  'web/js/modules/canvas-workspace/render.js',
+  'web/js/modules/canvas-workspace/interactions.js',
+  'web/js/modules/canvas-workspace/integrations.js',
+  'web/js/modules/canvas-workspace.js',
+].map(read).join('\n');
 const workflow = read('web/js/controllers/workflow-controller.js');
 const assetManager = read('web/js/modules/asset-manager.js');
 

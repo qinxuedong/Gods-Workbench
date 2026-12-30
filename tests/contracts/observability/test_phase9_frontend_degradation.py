@@ -709,6 +709,23 @@ def test_controllers_have_no_falsy_numeric_fallback():
     assert not offenders, f"存在 `||` 数值兜底（会把真实 0 吞掉）: {offenders}"
 
 
+def _read_projects_bundle() -> str:
+    projects_dir = STATIC_JS / "modules" / "projects"
+    parts = [
+        _read(projects_dir / name)
+        for name in (
+            "shared.js",
+            "render.js",
+            "create-modal.js",
+            "actions.js",
+            "global-trash.js",
+            "archive-io.js",
+        )
+    ]
+    parts.append(_read(CONTROLLERS_DIR / "projects-controller.js"))
+    return "\n".join(parts)
+
+
 def test_progress_helpers_preserve_zero():
     """进度解析 helper 必须用 Number.isFinite / ??，不得用 ||。"""
     home = _read(CONTROLLERS_DIR / "home-controller.js")
@@ -718,14 +735,14 @@ def test_progress_helpers_preserve_zero():
     assert "Number.isFinite" in region, "必须用 Number.isFinite 判定，而非真值判定"
     assert "||" not in region.replace("|| null", ""), "helper 内不得用 || 兜底"
 
-    pc = _read(CONTROLLERS_DIR / "projects-controller.js")
+    pc = _read_projects_bundle()
     assert "function rawNumber(" in pc, "必须有 rawNumber"
     assert "function progressMeta(" in pc, "必须有 progressMeta"
 
 
 def test_no_fake_scene_shot_counts():
     """不得把缺失的 scenes/shots 伪造成 24/72。"""
-    pc = _read(CONTROLLERS_DIR / "projects-controller.js")
+    pc = _read_projects_bundle()
     code = "\n".join(
         ln for ln in pc.splitlines() if not ln.strip().startswith(("//", "*", "/*"))
     )
@@ -765,7 +782,7 @@ def _extract_fn(source: str, name: str) -> str:
 @pytest.mark.skipif(_NODE is None, reason="需要 Node 执行行为级断言")
 def test_progress_zero_is_preserved_at_runtime(tmp_path):
     home_src = _read(CONTROLLERS_DIR / "home-controller.js")
-    pc_src = _read(CONTROLLERS_DIR / "projects-controller.js")
+    pc_src = _read_projects_bundle()
 
     script = "\n".join(
         [
@@ -942,7 +959,7 @@ def test_asset_pool_size_is_marked_not_integrated():
 
 def test_nodes_count_zero_is_preserved():
     """画布节点数为真实 0 时不得被 falsy 回退成 12（R6-12 同类缺陷）。"""
-    js = _read(CONTROLLERS_DIR / "projects-controller.js")
+    js = _read_projects_bundle()
     assert "nodes_count ||" not in js, "不得用 `|| 数字` 吞掉真实 0（节点规模）"
     assert "rawNumber(c.nodes_count)" in js, "节点规模必须走 Number.isFinite 口径"
 
@@ -1336,7 +1353,7 @@ def test_workbench_project_dispatch_status_is_driven_by_real_create():
     segment = html.split('id="projectDispatchStatus"')[1][:200]
     assert "已接入" not in segment, "状态位初始不得断言已接入"
     assert "待命" in segment or "读取中" in segment, "状态位初值应为待命/读取中"
-    js = _read(CONTROLLERS_DIR / "projects-controller.js")
+    js = _read_projects_bundle()
     assert "function setDispatchStatus" in js, "必须由控制器按真实结果写状态位"
     assert "/api/asset-registry/projects" in js, "必须消费真实立项端点"
     create_anchor = js.find("const res = await fetch('/api/asset-registry/projects'")
@@ -1441,7 +1458,7 @@ def test_workbench_aura_bus_status_is_driven_by_read_only_chat_configuration():
 
 def test_workbench_project_card_compute_and_asset_cells_are_real():
     """项目卡「算力集群 / 资产规模」必须由真实端点驱动，不得静态写死未接入。"""
-    js = _read(CONTROLLERS_DIR / "projects-controller.js")
+    js = _read_projects_bundle()
     assert "data-gw-gpu-cluster" in js, "算力集群格必须可被真实 GPU 遥测驱动"
     assert "data-gw-asset-scale" in js, "资产规模格必须可被真实素材端点驱动"
     assert "syncAssetScale" in js, "必须实现真实资产规模同步"
@@ -1455,7 +1472,7 @@ def test_workbench_project_card_readouts_run_after_render():
     回归背景：`syncAssetScale()` 原先只在 `init()` 里调用一次，早于 `load() -> render()`
     重建卡片 innerHTML；浏览器实测「资产规模」格永远停留在静态初值「未接入」（假降级）。
     """
-    js = _read(CONTROLLERS_DIR / "projects-controller.js")
+    js = _read_projects_bundle()
     render_anchor = js.find("function render()")
     assert render_anchor != -1, "必须存在 render()"
     render_body = js[render_anchor : js.find("function selectProject", render_anchor)]

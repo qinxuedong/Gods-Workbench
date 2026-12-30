@@ -85,7 +85,7 @@ def test_projects_controller_render_path_consumes_project_id():
 
     崩溃点：`S${(p.id.slice(-1) || '1')}`（`p` 为项目对象，`p.id` 为 undefined 时 `.slice` 抛 TypeError）。
     """
-    js = _read(CONTROLLER_JS)
+    js = _read(REPO_ROOT / "web" / "js" / "modules" / "projects" / "render.js") + "\n" + _read(CONTROLLER_JS)
     assert re.search(r"p\.id\.slice\(", js), (
         "渲染路径应存在 `p.id.slice(...)` 取值（本缺陷的崩溃点）；"
         "若渲染改用了其他字段，请同步复核摄取归一化口径。"

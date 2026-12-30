@@ -423,15 +423,15 @@
       ? `本地草稿未入库（当前展示 ${draftAssetsCount} 项本地草稿${backendAssetsCount ? `，后端已存 ${backendAssetsCount} 项未改动` : ''}）：`
       : '本地草稿未入库：';
     const localDraftBanner = (!activeExtraction && data?.assetsLocalDraftOnly)
-      ? `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border" data-assets-local-draft-banner style="background: var(--sf-surface, #0e1015); border-color: var(--sf-line, rgba(223,195,132,0.45)); color: var(--sf-text, #f1f5f9);">
+      ? `<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border" data-assets-local-draft-banner style="background: var(--gw-surface-card, #0e1015); border-color: var(--gw-border, rgba(223,195,132,0.45)); color: var(--gw-text, #f1f5f9);">
           <span class="font-body gw-type-body-sm" style="color: inherit;">${esc(localDraftSummary)}${esc(LEGACY_STAGE_LOCKED_MSG)}</span>
         </div>`
       : '';
     const extractionBanner = activeExtraction
-      ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-progress style="background: var(--sf-surface, #0e1015); border-color: var(--sf-line, rgba(223,195,132,0.35)); color: var(--sf-text, #f1f5f9);">
+      ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-progress style="background: var(--gw-surface-card, #0e1015); border-color: var(--gw-border, rgba(223,195,132,0.35)); color: var(--gw-text, #f1f5f9);">
           <span class="font-mono gw-type-body-sm" style="color: inherit;">正在串行提取${esc(activeExtraction.currentKind || '资产')}（${activeExtraction.stepIndex || 1}/${activeExtraction.totalSteps || 3}）…</span>
         </div>`
-      : `${localDraftBanner}${state.assetExtractionError ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-error style="background: var(--sf-surface, #0e1015); border-color: rgba(239,68,68,0.45); color: var(--sf-text, #f1f5f9);">
+      : `${localDraftBanner}${state.assetExtractionError ? `<div class="flex items-center justify-between gap-3 px-3 py-2 rounded-lg border" data-asset-extraction-error style="background: var(--gw-surface-card, #0e1015); border-color: rgba(239,68,68,0.45); color: var(--gw-text, #f1f5f9);">
           <span class="font-body gw-type-body-sm" style="color: inherit;">${esc(state.assetExtractionError)}</span>
         </div>` : ''}`;
     return {activeExtraction, extracting, textModel, hasTextModel, textModelDisplay, promptLink, s2MetaText, extractionBanner};

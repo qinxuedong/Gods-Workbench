@@ -760,9 +760,9 @@ test('P1-2 & P1-3 回归：素材库热盒真实批量打标接线、多选非�
 });
 
 test('P1-4 & P2-2 回归：画布热盒读取 nodeRuntimeStates、脏态先保存再跳转与单选禁用打组', async () => {
-  const canvasSrc = readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace.js'), 'utf8');
+  const canvasSrc = readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace/integrations.js'), 'utf8');
   const start = canvasSrc.indexOf('(function registerCanvasSpaceHotbox()');
-  const end = canvasSrc.indexOf('  if (document.readyState === \'loading\')', start);
+  const end = canvasSrc.lastIndexOf('  };');
   assert.ok(start > 0 && end > start, '应能定位 registerCanvasSpaceHotbox 代码块');
   const iifeCode = canvasSrc.slice(start, end);
 
@@ -886,7 +886,7 @@ test('R2 P1-1 回归：热盒 open 态消费所有非导航按键，严禁 Delet
   assert.deepEqual(leakedKeys, [], '热盒打开期间严禁任何非导航键穿透到底层画布快捷键');
 
   // 确认画布 onKeyDown 防线二源码存在 GWSpaceHotbox open 态守卫
-  const canvasSrc = readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace.js'), 'utf8');
+  const canvasSrc = readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace/interactions.js'), 'utf8');
   assert.match(canvasSrc, /if\s*\(\s*global\.GWSpaceHotbox\?\.getState\?\.\(\)\s*===\s*'open'\s*\)\s*return;/);
 
   win.GWSpaceHotbox.close();

@@ -14,10 +14,15 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 
-const source = readFileSync(
-  new URL('../../web/js/controllers/projects-controller.js', import.meta.url),
-  'utf8'
-);
+const source = [
+  '../../web/js/modules/projects/shared.js',
+  '../../web/js/modules/projects/render.js',
+  '../../web/js/modules/projects/create-modal.js',
+  '../../web/js/modules/projects/actions.js',
+  '../../web/js/modules/projects/global-trash.js',
+  '../../web/js/modules/projects/archive-io.js',
+  '../../web/js/controllers/projects-controller.js',
+].map(rel => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function parseAssetScaleNodes(html) {
   const nodes = [];

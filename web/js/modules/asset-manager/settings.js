@@ -230,8 +230,8 @@ import {
 import { GW_DEFERRED } from './state.js';
 
 function signalFlowAccentColor(){
-    const color = getComputedStyle(document.documentElement).getPropertyValue('--sf-cyan').trim();
-    return /^#[0-9a-f]{6}$/i.test(color) ? color : SIGNAL_FLOW_ACCENT_FALLBACK;
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--gw-info').trim(), m = raw.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    return /^#[0-9a-f]{6}$/i.test(raw) ? raw : (m ? `#${m.slice(1, 4).map(v => Number(v).toString(16).padStart(2, '0')).join('')}` : SIGNAL_FLOW_ACCENT_FALLBACK);
 }
 function writeLocalCaptionSettings(){
     try {

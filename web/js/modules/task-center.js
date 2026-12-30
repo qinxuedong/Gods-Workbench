@@ -164,8 +164,8 @@
     other: 'taskCenter.assetType.other',
   });
   const BUILT_IN_ASSET_TYPE_COLORS = Object.freeze({
-    image: 'var(--asset-type-image, #20a35a)', video: 'var(--asset-type-video, #2878d0)', audio: 'var(--sf-amber, #f59e0b)',
-    font: 'var(--asset-type-font, #f05a32)', model: 'var(--sf-coral, #ff6b6b)',
+    image: 'var(--asset-type-image, #20a35a)', video: 'var(--asset-type-video, #2878d0)', audio: 'var(--gw-warning, #f59e0b)',
+    font: 'var(--asset-type-font, #f05a32)', model: 'var(--gw-error, #ff6b6b)',
     document: 'color-mix(in srgb, var(--asset-type-text, #e3a51a) 72%, var(--ink) 28%)',
     workflow: 'color-mix(in srgb, var(--asset-type-other, #7654b8) 72%, var(--ink) 28%)',
     project_file: 'color-mix(in srgb, var(--asset-type-font, #f05a32) 72%, var(--ink) 28%)',
@@ -239,7 +239,7 @@
     if (!color) color = ensureUnknownAssetTypeColor(value);
     // Blend extension colors with the active theme text color so labels and
     // borders remain readable in both light and dark themes.
-    return ` style="--asset-type-color:color-mix(in srgb, ${color} 78%, var(--sf-text, var(--ink)) 22%) !important"`;
+    return ` style="--asset-type-color:color-mix(in srgb, ${color} 78%, var(--gw-text, var(--ink)) 22%) !important"`;
   }
 
   function sourceLabel(source) {
