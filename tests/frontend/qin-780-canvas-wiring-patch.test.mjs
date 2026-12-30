@@ -455,6 +455,14 @@ function createDomHost(fetchImpl) {
     'web/js/modules/canvas-gate-node.js',
     'web/js/modules/canvas-node-cards.js',
     'web/js/modules/canvas-node-menu.js',
+    'web/js/modules/canvas-workspace/shared.js',
+    'web/js/modules/canvas-workspace/catalog-load.js',
+    'web/js/modules/canvas-workspace/wiring.js',
+    'web/js/modules/canvas-workspace/port-order.js',
+    'web/js/modules/canvas-workspace/persistence-jobs.js',
+    'web/js/modules/canvas-workspace/render.js',
+    'web/js/modules/canvas-workspace/interactions.js',
+    'web/js/modules/canvas-workspace/integrations.js',
     'web/js/modules/canvas-workspace.js',
   ];
   for (const rel of scripts) {
@@ -1224,7 +1232,7 @@ test('AC10：卡片可向负坐标自由拖动、顺序拖动具备指针捕获�
   assert.ok(lane.position.x < 8 && lane.position.y < 8, '泳道包围盒左上角应允许负坐标');
 
   // 3) 顺序列表拖动加固：popover 标记 popover/self，且 startPortOrderDrag 支持指针捕获与行级监听
-  const workspaceSrc = readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace.js'), 'utf8');
+  const workspaceSrc = ['web/js/modules/canvas-workspace/port-order.js', 'web/js/modules/canvas-workspace.js'].map(rel => readFileSync(path.join(ROOT, rel), 'utf8')).join('\n');
   assert.match(workspaceSrc, /data-floating-content', 'self'/);
   assert.match(workspaceSrc, /data-floating-kind', 'popover'/);
   assert.match(workspaceSrc, /setPointerCapture\(drag\.pointerId\)/);
@@ -1310,7 +1318,7 @@ test('AC11：顺序列表同名来源可区分、拖动具备浮起幽灵与让�
   assert.equal(firstRow.classList.contains('is-dragging'), false, '松手后应清理占位态');
   host.window.dispatchEvent(new host.MiniEvent('keydown', { key: 'Escape' }));
 
-  const workspaceSrc = readFileSync(path.join(ROOT, 'web/js/modules/canvas-workspace.js'), 'utf8');
+  const workspaceSrc = ['web/js/modules/canvas-workspace/port-order.js', 'web/js/modules/canvas-workspace.js'].map(rel => readFileSync(path.join(ROOT, rel), 'utf8')).join('\n');
   assert.match(workspaceSrc, /createPortOrderGhost\(drag, e\)/);
   assert.match(workspaceSrc, /gw-canvas-port-order-ghost/);
   assert.match(workspaceSrc, /animatePortOrderShift\(nextRows, beforeTops, dragged\)/);

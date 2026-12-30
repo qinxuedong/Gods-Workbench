@@ -1,0 +1,29 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1239,
+  "authorization_basis": "GitHub Issue #1239 (QIN-852), 拆解 gw/asset_registry/index_jobs.py 为 17 个无环深模块与兼容门面",
+  "files": [
+    "gw/asset_registry/index_jobs.py",
+    "gw/asset_registry/index_state_store.py",
+    "gw/asset_registry/index_concurrency.py",
+    "gw/asset_registry/enrich_state.py",
+    "gw/asset_registry/scan_scheduler.py",
+    "gw/asset_registry/index_roots.py",
+    "gw/asset_registry/root_facets.py",
+    "gw/asset_registry/index_media_reuse.py",
+    "gw/asset_registry/index_scan_walk.py",
+    "gw/asset_registry/index_commit_items.py",
+    "gw/asset_registry/scan_commit.py",
+    "gw/asset_registry/index_enrich_commit.py",
+    "gw/asset_registry/enrich_runner.py",
+    "gw/asset_registry/index_ai_tasks.py",
+    "gw/asset_registry/index_lifecycle.py",
+    "gw/asset_registry/index_operations.py",
+    "gw/asset_registry/index_submit.py",
+    "gw/asset_registry/index_attempt_runner.py",
+    "tests/hygiene/fixtures/code_health_baseline.json",
+    "tests/hygiene/fixtures/comment_debt_baseline.json",
+    "tests/hygiene/fixtures/admissions/issue-1239.json"
+  ],
+  "notes": "QIN-852 将 gw/asset_registry/index_jobs.py 拆解为 17 个无环深模块并收缩为兼容门面，同步摘牌代码健康与注释债务基线。"
+}

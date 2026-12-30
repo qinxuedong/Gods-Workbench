@@ -22,18 +22,20 @@ const apiSettingsHtml = fs.readFileSync(
   path.join(REPO_ROOT, 'web/embeds/api-settings.html'),
   'utf8',
 );
-const apiSettingsJs = fs.readFileSync(
-  path.join(REPO_ROOT, 'web/js/modules/api-settings.js'),
-  'utf8',
-);
+const apiSettingsScriptPaths = [
+  ...apiSettingsHtml.matchAll(/<script\s+src="\/static\/(js\/modules\/api-settings(?:\/[^"?]+)?\.js)(?:\?[^"]*)?"><\/script>/g),
+].map(m => `web/${m[1]}`);
+const apiSettingsScripts = apiSettingsScriptPaths.map(rel => ({
+  filename: rel,
+  source: fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8'),
+}));
 const apiSettingsCss = fs.readFileSync(
   path.join(REPO_ROOT, 'web/css/pages/api-settings.css'),
   'utf8',
 );
-const productionControllerJs = fs.readFileSync(
-  path.join(REPO_ROOT, 'web/js/controllers/production-controller.js'),
-  'utf8',
-);
+import { readProductionControllerBundle } from './production-bundle-harness.mjs';
+
+const productionControllerJs = readProductionControllerBundle(REPO_ROOT);
 
 function createClassList(initial = []) {
   const set = new Set(initial);
@@ -246,7 +248,9 @@ function bootApiSettingsRuntime(fetchImpl) {
   windowMock.globalThis = windowMock;
 
   const context = vm.createContext(windowMock);
-  vm.runInContext(apiSettingsJs, context, { filename: 'api-settings.js' });
+  for (const script of apiSettingsScripts) {
+    vm.runInContext(script.source, context, { filename: script.filename });
+  }
   return { context, byId, pageRoot, windowMock };
 }
 

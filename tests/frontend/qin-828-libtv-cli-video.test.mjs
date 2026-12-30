@@ -23,6 +23,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {
+  runEpisodePipelineBundle,
+  runProductionControllerBundle,
+} from './production-bundle-harness.mjs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -283,8 +287,13 @@ function createApiSettingsHarness({ fetchImpl } = {}) {
   sandbox.self = sandbox;
 
   const context = vm.createContext(sandbox);
-  const apiJs = readText('web/js/modules/api-settings.js');
-  vm.runInContext(apiJs, context, { filename: 'web/js/modules/api-settings.js' });
+  const apiHtml = readText('web/embeds/api-settings.html');
+  const apiScriptPaths = [
+    ...apiHtml.matchAll(/<script\s+src="\/static\/(js\/modules\/api-settings(?:\/[^"?]+)?\.js)(?:\?[^"]*)?"><\/script>/g),
+  ].map(m => `web/${m[1]}`);
+  for (const rel of apiScriptPaths) {
+    vm.runInContext(readText(rel), context, { filename: rel });
+  }
 
   return {
     context,
@@ -430,8 +439,8 @@ function createProductionHarness({ search = '?project_id=proj-828&pipeline_id=pi
   sandbox.window = sandbox;
 
   const context = vm.createContext(sandbox);
-  vm.runInContext(readText('web/js/modules/episode-pipeline.js'), context, { filename: 'episode-pipeline.js' });
-  vm.runInContext(readText('web/js/controllers/production-controller.js'), context, { filename: 'production-controller.js' });
+  runEpisodePipelineBundle(context);
+  runProductionControllerBundle(context);
   return {
     api: sandbox.WorkbenchProduction,
     elements,

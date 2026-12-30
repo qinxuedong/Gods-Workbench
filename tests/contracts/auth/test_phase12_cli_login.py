@@ -452,7 +452,11 @@ def test_old_generation_callback_cannot_overwrite_current_state_and_windows_hide
 def test_frontend_has_confirmation_serial_poll_and_page_leave_cleanup():
     root = Path(__file__).resolve().parents[3]
     html = (root / "web/embeds/api-settings.html").read_text(encoding="utf-8")
-    script = (root / "web/js/modules/api-settings.js").read_text(encoding="utf-8")
+    api_dir = root / "web/js/modules/api-settings"
+    script = "\n".join(
+        [p.read_text(encoding="utf-8") for p in sorted(api_dir.glob("*.js"))]
+        + [(root / "web/js/modules/api-settings.js").read_text(encoding="utf-8")]
+    )
     assert "服务器本机共享账户" in html
     assert "jimengSharedActionConfirmed('登录')" in script
     assert "jimengSharedActionConfirmed('退出登录')" in script

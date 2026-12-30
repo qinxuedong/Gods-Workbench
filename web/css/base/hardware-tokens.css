@@ -1,179 +1,235 @@
-/* 黑金硬件共享变量：字体、尺寸与颜色；布局/控件由页面样式负责。 */
-:root {
-  /* 资产类型色：唯一共享定义。 */
-  --asset-type-image: #20a35a;
-  --asset-type-video: #2878d0;
-  --asset-type-audio: #24a38a;
-  --asset-type-font: #f5d7b0;
-  --asset-type-model: #ff6b6b;
-  --asset-type-text: #bd8bf0;
-  --asset-type-document: #80c2c2;
-  --asset-type-workflow: #9381bb;
-  --asset-type-project_file: #c98675;
-  --asset-type-other: #98bfff;
+@layer gw-reset, gw-tokens, gw-primitives, gw-components, gw-pages, gw-utilities;
 
+/* 黑金硬件共享变量与全局级联层序：字体、尺寸与双主题唯一语义色板。 */
+@layer gw-reset {
+  html,
+  body {
+    overscroll-behavior: auto;
+  }
 
-  /* ========================================================================= */
-  /* 字体族体系 (Font Families) - 角色分工，中文回退思源黑体 */
-  /* ========================================================================= */
-  --gw-font-display: "Source Han Sans CN", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --gw-font-body: "Source Han Sans CN", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --gw-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Source Han Sans CN", monospace;
+  html.studio-theme-dark,
+  html.studio-theme-dark body,
+  body.studio-theme-dark {
+    color-scheme: dark;
+    background-color: var(--gw-surface-bg);
+    color: var(--gw-text);
+  }
 
-  /* ========================================================================= */
-  /* 10 阶标准排版字阶 (Typography Scale: 48px ~ 9px) */
-  /* ========================================================================= */
-  --gw-type-display-lg: 48px;
-  --gw-type-headline-lg: 32px;
-  --gw-type-headline-md: 16px;
-  --gw-type-headline-sm: 14px;
-  --gw-type-body-lg: 16px;
-  --gw-type-body-md: 14px;
-  --gw-type-body-sm: 12px;
-  --gw-type-label-lg: 13px;
-  --gw-type-label-md: 11px;
-  --gw-type-button-md: 12px;
-  --gw-type-button-sm: 11px;
-  --gw-type-button-xs: 9.5px;
-  --gw-type-count-lg: 16.5px; /* QIN-594: 树节点/列表放大计数字阶 (11px -> 16.5px) */
-  --gw-danger-cap: #8c0000;
-  --gw-danger-well: #500000;
-  --gw-button-disabled-bg: #1a1d24;
-  --gw-button-disabled-text: #a3acb9;
-  --gw-button-disabled-border: #3a404c;
-  --gw-button-disabled-gold-bg: #211d15;
-  --gw-button-disabled-gold-text: #c9b88f;
-  --gw-button-disabled-gold-border: #5a4b2c;
-  --gw-button-disabled-danger-bg: #241619;
-  --gw-button-disabled-danger-text: #d4a9a9;
-  --gw-button-disabled-danger-border: #5c3034;
-  --gw-engraved-text: #171107;
-  --gw-type-label-sm: var(--gw-type-body-sm); /* 废弃9px，兼容映射12px */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--gw-scrollbar-thumb) transparent;
+  }
 
-  /* ========================================================================= */
-  /* 字距微调 (Tracking Compensation: 暗底防模糊防粘连) */
-  /* ========================================================================= */
-  --gw-tracking-tight: 0;
-  --gw-tracking-headline: 0;
-  --gw-tracking-normal: 0;
-  --gw-tracking-headline-md: 0;
-  --gw-tracking-latin-label: 0.08em;
-  --gw-tracking-label-lg: 0;
-  --gw-tracking-label-md: 0;
-  --gw-tracking-label-sm: 0;
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: transparent;
+  }
 
-  /* ========================================================================= */
-  /* 行高系统 (Line Height) */
-  /* ========================================================================= */
-  --gw-leading-display-lg: 56px;
-  --gw-leading-headline-lg: 40px;
-  --gw-leading-headline-md: 24px;
-  --gw-leading-headline-sm: 22px;
-  --gw-leading-body-lg: 24px;
-  --gw-leading-body-md: 22px;
-  --gw-leading-body-sm: 18px;
-  --gw-leading-label-lg: 18px;
-  --gw-leading-label-md: 16px;
-  --gw-leading-label-sm: 18px;
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
 
-  /* ========================================================================= */
-  /* 字重系统 (Font Weights) */
-  /* ========================================================================= */
-  --gw-weight-regular: 400;
-  --gw-weight-medium: 500;
-  --gw-weight-semibold: 700; /* 仅准入400/500/700，避免合成600 */
-  --gw-weight-bold: 700;
+  *::-webkit-scrollbar-thumb {
+    min-height: 36px;
+    background-color: var(--gw-scrollbar-thumb);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 999px;
+  }
 
-  --font-display: var(--gw-font-display);
-  --font-sans: var(--gw-font-body);
-  --font-mono: var(--gw-font-mono);
-  --gw-icon-size-xs: 8px;
-  --gw-icon-size-title: 20px;
-  --gw-icon-size-section: 18px;
-  --gw-type-metric-md: 20px;
-  --gw-type-metric-sm: 18px;
-  --gw-icon-size-sm: 12px;
-  --gw-icon-size-md: 16px;
-  --gw-icon-size-lg: 24px;
-  --gw-icon-size-xl: 32px;
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--gw-scrollbar-thumb-hover);
+  }
 
-  /* 向下平滑兼容旧变量，存量页面不受破坏 */
-  --gw-type-title: var(--gw-type-headline-md);   /* 16px */
-  --gw-type-section: var(--gw-type-headline-sm); /* 14px */
-  --gw-type-body: var(--gw-type-body-md);         /* 14px */
-  --gw-type-meta: var(--gw-type-body-sm);         /* 12px */
-  --gw-space-outer: 24px;
-  --gw-space-section: 32px;
-  --gw-row-height: 56px;
-  --gw-zebra-2: rgba(255, 255, 255, 0.02);
-
-      /* 图1 (media_1788857338517.jpg) 精确采样香槟金质感色谱 - 纯正高级香槟钛金，绝非刺眼高饱和黄色 */
-      --gold-flare: #fae2c8;
-      --gold-light: #eddab3;
-      --gold-primary: #dfc384;
-      --gold-medium: #c9ad6e;
-      --gold-bronze: #947a57;
-      --gold-shadow: #6f654c;
-      --gold-dim: rgba(223, 195, 132, 0.16);
-      --gold-glow: rgba(223, 195, 132, 0.35);
-      /* 键帽材质不随主题语义强调色变化。 */
-      --gw-keycap-gold: #dfc384;
-      --gw-keycap-flare: #fae2c8;
-
-      /* 深黑曜石沉稳基底 */
-      --chassis-bg: #090a0d;
-      --panel-dark: #101217;
-      --card-start: #171920;
-      --card-end: #0f1115;
-    
-  --gw-text: #e5e7eb;
-  --gw-text-muted: #aeb6c3;
-  --gw-border: #343841;
-  --gw-control-bg: #0f1115;
-  --gw-success: #86efac;
-  --gw-warning: #dfc384;
-  --gw-error: #fda4af;
-
-  /* ========================================================================= */
-  /* 表面与控件 token (Surface & Control Tokens) —— UI 治理专项共享层 */
-  /* 以黑金硬件系统现值为规范值；sf/theme 的取值映射属改值，另行授权。 */
-  /* ========================================================================= */
-  --gw-surface-bg: var(--chassis-bg);      /* #090a0d 站点基底 */
-  --gw-surface-panel: var(--panel-dark);   /* #101217 面板 */
-  --gw-surface-card: var(--card-start);    /* #171920 卡片渐变起 */
-  --gw-surface-card-end: var(--card-end);  /* #0f1115 卡片渐变止 */
-
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 }
 
-/* 共享继承基线：不使用*字号覆盖，用户字体预览与创作内容保持独立。 */
-body, body.gw-shell { font-family: var(--gw-font-body); font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-regular); letter-spacing: var(--gw-tracking-normal); }
-button, input, select, textarea { font-family: inherit; font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); }
-.font-sans, .font-body { font-family: var(--gw-font-body) !important; }
-.font-display { font-family: var(--gw-font-display) !important; }
-.font-mono, [data-mono="true"], code, pre, time, .font-telemetry, .gw-telemetry-value { font-family: var(--gw-font-mono) !important; font-variant-numeric: tabular-nums; }
-.gw-type-display-lg, [data-type="display-lg"] { font-size: var(--gw-type-display-lg); line-height: var(--gw-leading-display-lg); font-weight: var(--gw-weight-semibold); letter-spacing: var(--gw-tracking-tight); }
-.gw-type-headline-lg, [data-type="headline-lg"] { font-size: var(--gw-type-headline-lg); line-height: var(--gw-leading-headline-lg); font-weight: var(--gw-weight-semibold); letter-spacing: var(--gw-tracking-headline); }
-.gw-type-headline-md, [data-type="headline-md"] { font-size: var(--gw-type-headline-md); line-height: var(--gw-leading-headline-md); font-weight: var(--gw-weight-semibold); letter-spacing: var(--gw-tracking-headline-md); }
-.gw-type-headline-sm, [data-type="headline-sm"] { font-size: var(--gw-type-headline-sm); line-height: var(--gw-leading-headline-sm); font-weight: var(--gw-weight-medium); letter-spacing: var(--gw-tracking-normal); }
-.gw-type-body-lg, [data-type="body-lg"] { font-size: var(--gw-type-body-lg); line-height: var(--gw-leading-body-lg); font-weight: var(--gw-weight-regular); letter-spacing: var(--gw-tracking-normal); }
-.gw-type-body-md, [data-type="body-md"] { font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-regular); letter-spacing: var(--gw-tracking-normal); }
-.gw-type-body-sm, [data-type="body-sm"] { font-size: var(--gw-type-body-sm); line-height: var(--gw-leading-body-sm); font-weight: var(--gw-weight-regular); letter-spacing: var(--gw-tracking-normal); }
-.gw-type-label-lg, [data-type="label-lg"] { font-size: var(--gw-type-label-lg); line-height: var(--gw-leading-label-lg); font-weight: var(--gw-weight-medium); letter-spacing: var(--gw-tracking-normal); }
-.gw-type-label-md, [data-type="label-md"] { font-size: var(--gw-type-label-md); line-height: var(--gw-leading-label-md); font-weight: var(--gw-weight-medium); letter-spacing: var(--gw-tracking-normal); }
-.gw-type-label-sm, [data-type="label-sm"] { font-size: var(--gw-type-label-sm); line-height: var(--gw-leading-label-sm); font-weight: var(--gw-weight-medium); letter-spacing: var(--gw-tracking-normal); }
-[data-gw-latin-label="true"] { letter-spacing: var(--gw-tracking-latin-label); text-transform: uppercase; }
+@layer gw-tokens {
+  :root {
+    /* 资产类型色：唯一共享定义。 */
+    --asset-type-image: #20a35a;
+    --asset-type-video: #2878d0;
+    --asset-type-audio: #24a38a;
+    --asset-type-font: #f5d7b0;
+    --asset-type-model: #ff6b6b;
+    --asset-type-text: #bd8bf0;
+    --asset-type-document: #80c2c2;
+    --asset-type-workflow: #9381bb;
+    --asset-type-project_file: #c98675;
+    --asset-type-other: #98bfff;
 
-/* 显式页面角色优先于旧栏目标签映射，栏目utility保持500。 */
-.gw-type-title, [data-type="title"] { font-size:var(--gw-type-title); line-height:var(--gw-leading-headline-md); font-weight:var(--gw-weight-bold); }
-.gw-type-section, [data-type="section"] { font-size:var(--gw-type-section); line-height:var(--gw-leading-headline-sm); font-weight:var(--gw-weight-medium); }
+    /* 字体族体系：中文回退思源黑体 */
+    --gw-font-display: "Source Han Sans CN", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --gw-font-body: "Source Han Sans CN", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --gw-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Source Han Sans CN", monospace;
 
-/* 独立iframe也具有辅助语义；显式状态/计数字重不由辅助class抹除。 */
-small, [data-type="meta"], [data-type="caption"] { font-size:var(--gw-type-body-sm); line-height:var(--gw-leading-body-sm); font-weight:var(--gw-weight-regular); }
-.gw-type-body-sm.font-bold { font-weight:var(--gw-weight-bold); }
-.gw-type-body-sm.font-medium { font-weight:var(--gw-weight-medium); }
+    /* 10 阶标准排版字阶 (48px ~ 9.5px) */
+    --gw-type-display-lg: 48px;
+    --gw-type-headline-lg: 32px;
+    --gw-type-headline-md: 16px;
+    --gw-type-headline-sm: 14px;
+    --gw-type-body-lg: 16px;
+    --gw-type-body-md: 14px;
+    --gw-type-body-sm: 12px;
+    --gw-type-label-lg: 13px;
+    --gw-type-label-md: 11px;
+    --gw-type-button-md: 12px;
+    --gw-type-button-sm: 11px;
+    --gw-type-button-xs: 9.5px;
+    --gw-type-count-lg: 16.5px;
+    --gw-danger-cap: #8c0000;
+    --gw-danger-well: #500000;
+    --gw-button-disabled-bg: #1a1d24;
+    --gw-button-disabled-text: #a3acb9;
+    --gw-button-disabled-border: #3a404c;
+    --gw-button-disabled-gold-bg: #211d15;
+    --gw-button-disabled-gold-text: #c9b88f;
+    --gw-button-disabled-gold-border: #5a4b2c;
+    --gw-button-disabled-danger-bg: #241619;
+    --gw-button-disabled-danger-text: #d4a9a9;
+    --gw-button-disabled-danger-border: #5c3034;
+    --gw-engraved-text: #171107;
+    --gw-type-label-sm: var(--gw-type-body-sm);
 
-/* QIN-772 GW-UI-THM-01 start */
-/* 表面层级：暖灰铝底盘 -> 浅铝面板 -> 雾白卡片 -> 纯白浮层；凹槽略深于卡片以保留嵌套层次 */
+    /* 字距与行高 */
+    --gw-tracking-tight: 0;
+    --gw-tracking-headline: 0;
+    --gw-tracking-normal: 0;
+    --gw-tracking-headline-md: 0;
+    --gw-tracking-latin-label: 0.08em;
+    --gw-tracking-label-lg: 0;
+    --gw-tracking-label-md: 0;
+    --gw-tracking-label-sm: 0;
+
+    --gw-leading-display-lg: 56px;
+    --gw-leading-headline-lg: 40px;
+    --gw-leading-headline-md: 24px;
+    --gw-leading-headline-sm: 22px;
+    --gw-leading-body-lg: 24px;
+    --gw-leading-body-md: 22px;
+    --gw-leading-body-sm: 18px;
+    --gw-leading-label-lg: 18px;
+    --gw-leading-label-md: 16px;
+    --gw-leading-label-sm: 18px;
+
+    /* 字重体系：仅准入 400/500/700，避免合成 600 */
+    --gw-weight-regular: 400;
+    --gw-weight-medium: 500;
+    --gw-weight-semibold: 700;
+    --gw-weight-bold: 700;
+
+    --font-display: var(--gw-font-display);
+    --font-sans: var(--gw-font-body);
+    --font-mono: var(--gw-font-mono);
+    --gw-icon-size-xs: 8px;
+    --gw-icon-size-title: 20px;
+    --gw-icon-size-section: 18px;
+    --gw-type-metric-md: 20px;
+    --gw-type-metric-sm: 18px;
+    --gw-icon-size-sm: 12px;
+    --gw-icon-size-md: 16px;
+    --gw-icon-size-lg: 24px;
+    --gw-icon-size-xl: 32px;
+
+    /* 语义间距、圆角与动效 */
+    --gw-type-title: var(--gw-type-headline-md);
+    --gw-type-section: var(--gw-type-headline-sm);
+    --gw-type-body: var(--gw-type-body-md);
+    --gw-type-meta: var(--gw-type-body-sm);
+    --gw-space-xs: 6px;
+    --gw-space-sm: 12px;
+    --gw-space-md: 16px;
+    --gw-space-lg: 24px;
+    --gw-space-outer: 24px;
+    --gw-space-section: 32px;
+    --gw-row-height: 56px;
+    --gw-context-header-height: 86px;
+    --gw-radius-panel: 8px;
+    --gw-radius-control: 6px;
+    --gw-radius-tight: 4px;
+    --gw-ease: cubic-bezier(.3, 0, 0, 1);
+    --gw-shadow-float: 0 18px 48px rgba(0, 0, 0, .42);
+    --gw-zebra-2: rgba(255, 255, 255, 0.02);
+    --gw-scrollbar-thumb: rgba(148, 163, 184, .56);
+    --gw-scrollbar-thumb-hover: rgba(148, 163, 184, .82);
+
+    /* 香槟钛金色谱与键帽材质 */
+    --gold-flare: #fae2c8;
+    --gold-light: #eddab3;
+    --gold-primary: #dfc384;
+    --gold-medium: #c9ad6e;
+    --gold-bronze: #947a57;
+    --gold-shadow: #6f654c;
+    --gold-dim: rgba(223, 195, 132, 0.16);
+    --gold-glow: rgba(223, 195, 132, 0.35);
+    --gw-keycap-gold: #dfc384;
+    --gw-keycap-flare: #fae2c8;
+
+    /* 深黑曜石基底与语义色板 */
+    --chassis-bg: #090a0d;
+    --panel-dark: #101217;
+    --card-start: #171920;
+    --card-end: #0f1115;
+
+    --gw-surface-bg: var(--chassis-bg);
+    --gw-surface-panel: var(--panel-dark);
+    --gw-surface-card: var(--card-start);
+    --gw-surface-card-end: var(--card-end);
+    --gw-surface-raised: #1a1d24;
+    --gw-inset-surface: #0d0f14;
+    --gw-control-bg: #0f1115;
+    --gw-surface-overlay: #161920;
+
+    --gw-text: #e5e7eb;
+    --gw-text-muted: #aeb6c3;
+    --gw-text-faint: #858e9c;
+    --gw-border: #343841;
+    --gw-line-strong: #4a505d;
+    --gw-border-gold: rgba(223, 195, 132, 0.35);
+    --gw-focus-color: var(--gold-primary);
+
+    --gw-accent: var(--gold-primary);
+    --gw-accent-hover: var(--gold-flare);
+    --gw-accent-soft: var(--gold-dim);
+    --gw-accent-soft-subtle: rgba(223, 195, 132, 0.1);
+    --gw-accent-ink: var(--gw-engraved-text);
+
+    --gw-success: #86efac;
+    --gw-warning: #dfc384;
+    --gw-warning-ink: #fae2c8;
+    --gw-error: #fda4af;
+    --gw-danger: #fda4af;
+    --gw-indigo: #9aa7ff;
+  }
+
+  /* 共享继承基线：不使用 * 字号覆盖，用户字体预览与创作内容保持独立。 */
+  body, body.gw-shell { font-family: var(--gw-font-body); font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-regular); letter-spacing: var(--gw-tracking-normal); }
+  button, input, select, textarea { font-family: inherit; font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); }
+  .font-sans, .font-body { font-family: var(--gw-font-body) !important; }
+  .font-display { font-family: var(--gw-font-display) !important; }
+  .font-mono, [data-mono="true"], code, pre, time, .font-telemetry, .gw-telemetry-value { font-family: var(--gw-font-mono) !important; font-variant-numeric: tabular-nums; }
+  .gw-type-display-lg, [data-type="display-lg"] { font-size: var(--gw-type-display-lg); line-height: var(--gw-leading-display-lg); font-weight: var(--gw-weight-semibold); letter-spacing: var(--gw-tracking-tight); }
+  .gw-type-headline-lg, [data-type="headline-lg"] { font-size: var(--gw-type-headline-lg); line-height: var(--gw-leading-headline-lg); font-weight: var(--gw-weight-semibold); letter-spacing: var(--gw-tracking-headline); }
+  .gw-type-headline-md, [data-type="headline-md"] { font-size: var(--gw-type-headline-md); line-height: var(--gw-leading-headline-md); font-weight: var(--gw-weight-semibold); letter-spacing: var(--gw-tracking-headline-md); }
+  .gw-type-headline-sm, [data-type="headline-sm"] { font-size: var(--gw-type-headline-sm); line-height: var(--gw-leading-headline-sm); font-weight: var(--gw-weight-medium); letter-spacing: var(--gw-tracking-normal); }
+  .gw-type-body-lg, [data-type="body-lg"] { font-size: var(--gw-type-body-lg); line-height: var(--gw-leading-body-lg); font-weight: var(--gw-weight-regular); letter-spacing: var(--gw-tracking-normal); }
+  .gw-type-body-md, [data-type="body-md"] { font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-regular); letter-spacing: var(--gw-tracking-normal); }
+  .gw-type-body-sm, [data-type="body-sm"] { font-size: var(--gw-type-body-sm); line-height: var(--gw-leading-body-sm); font-weight: var(--gw-weight-regular); letter-spacing: var(--gw-tracking-normal); }
+  .gw-type-label-lg, [data-type="label-lg"] { font-size: var(--gw-type-label-lg); line-height: var(--gw-leading-label-lg); font-weight: var(--gw-weight-medium); letter-spacing: var(--gw-tracking-normal); }
+  .gw-type-label-md, [data-type="label-md"] { font-size: var(--gw-type-label-md); line-height: var(--gw-leading-label-md); font-weight: var(--gw-weight-medium); letter-spacing: var(--gw-tracking-normal); }
+  .gw-type-label-sm, [data-type="label-sm"] { font-size: var(--gw-type-label-sm); line-height: var(--gw-leading-label-sm); font-weight: var(--gw-weight-medium); letter-spacing: var(--gw-tracking-normal); }
+  [data-gw-latin-label="true"] { letter-spacing: var(--gw-tracking-latin-label); text-transform: uppercase; }
+  .gw-type-title, [data-type="title"] { font-size:var(--gw-type-title); line-height:var(--gw-leading-headline-md); font-weight:var(--gw-weight-bold); }
+  .gw-type-section, [data-type="section"] { font-size:var(--gw-type-section); line-height:var(--gw-leading-headline-sm); font-weight:var(--gw-weight-medium); }
+  small, [data-type="meta"], [data-type="caption"] { font-size:var(--gw-type-body-sm); line-height:var(--gw-leading-body-sm); font-weight:var(--gw-weight-regular); }
+  .gw-type-body-sm.font-bold { font-weight:var(--gw-weight-bold); }
+  .gw-type-body-sm.font-medium { font-weight:var(--gw-weight-medium); }
+}
+
+/* 浅色主题唯一语义真源：过渡期保持未分层，避免被未分层页面 CSS 与 Tailwind 暗色工具类反杀。 */
 html[data-theme="light"] {
   color-scheme: light;
 }
@@ -193,6 +249,7 @@ html[data-theme="light"] body {
   --card-end: rgb(246, 245, 241) !important;
   --gw-surface-card: rgb(252, 251, 248) !important;
   --gw-surface-card-end: rgb(246, 245, 241) !important;
+  --gw-surface-raised: rgb(255, 255, 255) !important;
   --card-solid: rgb(252, 251, 248) !important;
   --card: rgb(252, 251, 248) !important;
   --gw-inset-surface: rgb(234, 232, 226) !important;
@@ -220,7 +277,10 @@ html[data-theme="light"] body {
   --line-2: rgb(158, 154, 144) !important;
   --stage-border: rgb(158, 154, 144) !important;
   --line-strong: rgb(158, 154, 144) !important;
+  --gw-border-gold: rgb(117 85 28 / .35);
   --gw-zebra-2: rgb(30 32 36 / .035) !important;
+  --gw-scrollbar-thumb: rgb(100 116 139 / .48);
+  --gw-scrollbar-thumb-hover: rgb(71 85 105 / .72);
 
   --gold-primary: rgb(117, 85, 28) !important;
   --gold-light: var(--gold-primary) !important;
@@ -232,6 +292,11 @@ html[data-theme="light"] body {
   --accent: rgb(117, 85, 28) !important;
   --accent-soft: rgb(117 85 28 / .12) !important;
   --accent-line: rgb(117 85 28 / .35) !important;
+  --gw-accent: rgb(117, 85, 28);
+  --gw-accent-hover: rgb(96, 70, 22);
+  --gw-accent-soft: rgb(117 85 28 / .12);
+  --gw-accent-soft-subtle: rgb(117 85 28 / .08);
+  --gw-accent-ink: rgb(255, 255, 255);
   --gw-keycap-gold: rgb(212, 181, 108);
   --gw-keycap-flare: rgb(238, 222, 182);
   --gw-keycap-edge: rgb(184, 147, 84);
@@ -251,6 +316,7 @@ html[data-theme="light"] body {
   --gw-success-bg: rgb(231, 245, 237);
   --gw-success-border: rgb(143, 195, 164);
   --gw-warning: rgb(138, 90, 0);
+  --gw-warning-ink: rgb(96, 70, 22);
   --gw-warning-bg: rgb(250, 241, 220);
   --gw-warning-border: rgb(206, 172, 104);
   --gw-error: rgb(180, 35, 24);
@@ -262,6 +328,7 @@ html[data-theme="light"] body {
   --gw-focus-color: rgb(117, 85, 28);
   --gw-info: rgb(15, 102, 110);
   --gw-info-bg: rgb(227, 243, 244);
+  --gw-indigo: rgb(89, 101, 167);
 
   --gw-settings-container-background: rgb(252, 251, 248);
   --gw-settings-card-background: rgb(252, 251, 248);
@@ -271,42 +338,50 @@ html[data-theme="light"] body {
   --gw-settings-field-text: rgb(30, 32, 36);
   --gw-settings-field-border: rgb(198, 196, 188);
 
-  /* 内联亮字语义回退：暗色下变量未定义回退原色，浅色下压深 */
   --gw-strong-ink: rgb(30, 32, 36);
   --gw-bright-ink-soft: rgb(75, 80, 88);
   --gw-settings-title-gold: rgb(117, 85, 28);
-
-  /* 旧变量别名桥接（全部直写值避免循环引用） */
-  --sf-bg: rgb(234, 232, 226) !important;
-  --sf-surface: rgb(252, 251, 248) !important;
-  --sf-surface-2: rgb(229, 227, 220) !important;
-  --sf-surface-3: rgb(243, 242, 238) !important;
-  --sf-sidebar: rgb(243, 242, 238) !important;
-  --sf-content: rgb(252, 251, 248) !important;
-  --sf-raised: rgb(255, 255, 255) !important;
-  --sf-panel: rgb(243, 242, 238) !important;
-  --sf-card: rgb(252, 251, 248) !important;
-  --sf-bg-panel: rgb(243, 242, 238) !important;
-  --sf-bg-deep: rgb(234, 232, 226) !important;
-  --sf-text: rgb(30, 32, 36) !important;
-  --sf-text-strong: rgb(30, 32, 36) !important;
-  --sf-muted: rgb(75, 80, 88) !important;
-  --sf-text-muted: rgb(75, 80, 88) !important;
-  --sf-faint: rgb(94, 99, 108) !important;
-  --sf-text-faint: rgb(94, 99, 108) !important;
-  --sf-line: rgb(198, 196, 188) !important;
-  --sf-line-strong: rgb(158, 154, 144) !important;
-  --sf-border: rgb(198, 196, 188) !important;
-  --sf-amber: rgb(117, 85, 28) !important;
-  --sf-amber-ink: rgb(96, 70, 22) !important;
-  --sf-gold: rgb(117, 85, 28) !important;
   --gw-shadow-panel: 0 6px 18px rgb(45 42 34 / .09), inset 0 1px 0 rgb(255 255 255 / .85);
   --gw-shadow-key: 0 2px 4px rgb(45 42 34 / .16), inset 0 1px 0 rgb(255 255 255 / .7);
+  --gw-shadow-float: 0 16px 34px rgb(47 50 47 / .16);
 }
-/* QIN-772 GW-UI-THM-01 end */
 
-/* QIN-772 settings smart-search inline bridge start */
+/* 暗色壳层表单控件兜底（自原 theme.css 迁入 index/settings，使用唯一 --gw-* 语义真源且零 !important） */
+html:not([data-theme="light"]).studio-theme-dark body:is(.gw-index-page, .gw-settings-page) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select),
+html:not([data-theme="light"]) body.studio-theme-dark:is(.gw-index-page, .gw-settings-page) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
+  background-color: var(--gw-control-bg);
+  border-color: color-mix(in srgb, var(--gw-line-strong) 55%, var(--gw-text-faint) 45%);
+  color: var(--gw-text);
+}
+
+/* 设置页浅色外观卡片与滑块开关可读性（自原 theme.css 迁入） */
+html[data-theme="light"] :is(.bay-inset, .prompt-source-row) {
+  background: var(--gw-surface-overlay) !important;
+  border-color: rgb(30 32 36 / .12) !important;
+  box-shadow: 0 1px 4px rgb(30 32 36 / .06) !important;
+}
+html[data-theme="light"] :is(.bay-inset, .prompt-source-row) :is(h1, h2, h3, h4, strong, .gw-type-section, .text-slate-200) {
+  color: var(--gw-text) !important;
+}
+html[data-theme="light"] :is(.bay-inset, .prompt-source-row) :is(p, span, .text-slate-400) {
+  color: var(--gw-text-muted) !important;
+}
+html[data-theme="light"] body.gw-settings-page .hw-slide-toggle:not(.on):not([aria-pressed="true"]):not([aria-checked="true"]) {
+  background: rgb(229, 231, 235) !important;
+  border-color: rgb(203, 213, 225) !important;
+}
+html[data-theme="light"] body.gw-settings-page .hw-slide-toggle:not(.on):not([aria-pressed="true"]):not([aria-checked="true"]) .hw-slide-peg {
+  background: rgb(148, 163, 184) !important;
+  box-shadow: 0 1px 3px rgb(0 0 0 / .2) !important;
+}
+html[data-theme="light"] body.gw-settings-page .hw-slide-toggle:is(.on, [aria-pressed="true"], [aria-checked="true"]) {
+  background: linear-gradient(180deg, rgb(117, 85, 28) 0%, rgb(150, 112, 48) 100%) !important;
+  border-color: rgb(117, 85, 28) !important;
+}
+html[data-theme="light"] body.gw-settings-page .hw-slide-toggle:is(.on, [aria-pressed="true"], [aria-checked="true"]) .hw-slide-peg {
+  background: rgb(252, 251, 248) !important;
+  box-shadow: 0 1px 4px rgb(45 42 34 / .35) !important;
+}
 html[data-theme="light"] body section[data-panel="smart-search"] .gw-settings-panel-head h2 {
   color: var(--gw-settings-title-gold) !important;
 }
-/* QIN-772 settings smart-search inline bridge end */

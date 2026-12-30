@@ -25,7 +25,7 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 export const FROZEN_BASELINE_SELECTS = [
   {
     "file": "web/pages/collab.html",
-    "line": 306,
+    "line": 307,
     "col": 15,
     "pattern": "collabTeamSelect"
   },
@@ -61,19 +61,19 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/pages/projects.html",
-    "line": 836,
+    "line": 837,
     "col": 13,
     "pattern": "w-full"
   },
   {
     "file": "web/pages/projects.html",
-    "line": 1007,
+    "line": 1008,
     "col": 13,
     "pattern": "w-full"
   },
   {
     "file": "web/pages/projects.html",
-    "line": 1015,
+    "line": 1016,
     "col": 13,
     "pattern": "w-full"
   },
@@ -91,13 +91,13 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/pages/workflow.html",
-    "line": 262,
+    "line": 263,
     "col": 13,
     "pattern": "selectNewFolderIcon"
   },
   {
     "file": "web/pages/workflow.html",
-    "line": 328,
+    "line": 329,
     "col": 17,
     "pattern": "selectedNodeSelect"
   },
@@ -114,14 +114,14 @@ export const FROZEN_BASELINE_SELECTS = [
     "pattern": "data-widget-control"
   },
   {
-    "file": "web/js/modules/api-settings.js",
-    "line": 2675,
+    "file": "web/js/modules/api-settings/api-settings-model-list.js",
+    "line": 12,
     "col": 13,
     "pattern": "model-protocol-select"
   },
   {
-    "file": "web/js/modules/api-settings.js",
-    "line": 2890,
+    "file": "web/js/modules/api-settings/api-settings-provider-actions.js",
+    "line": 31,
     "col": 21,
     "pattern": "onchange=\"updateMsLora(${index"
   },
@@ -306,62 +306,62 @@ export const FROZEN_BASELINE_SELECTS = [
     "pattern": "ws-create-project"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 165,
+    "file": "web/js/modules/episode-pipeline/episode-state.js",
+    "line": 181,
     "col": 465,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 424,
+    "file": "web/js/modules/episode-pipeline/episode-script-view.js",
+    "line": 206,
     "col": 15,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 457,
+    "file": "web/js/modules/episode-pipeline/episode-script-view.js",
+    "line": 239,
     "col": 15,
     "pattern": "data-script-mode"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1004,
+    "file": "web/js/modules/episode-pipeline/episode-assets-view.js",
+    "line": 333,
     "col": 17,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1133,
+    "file": "web/js/modules/episode-pipeline/episode-storyboard-cards.js",
+    "line": 38,
     "col": 7,
     "pattern": "data-stage-model"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1803,
+    "file": "web/js/modules/episode-pipeline/episode-video-view.js",
+    "line": 167,
     "col": 665,
     "pattern": "data-pipeline-select"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 1873,
+    "file": "web/js/modules/episode-pipeline/episode-video-view.js",
+    "line": 237,
     "col": 15,
     "pattern": "w-full"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 2750,
+    "file": "web/js/modules/episode-pipeline/episode-video-context.js",
+    "line": 246,
     "col": 18,
     "pattern": "data-video-context-canvas"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 2751,
+    "file": "web/js/modules/episode-pipeline/episode-video-context.js",
+    "line": 247,
     "col": 18,
     "pattern": "data-video-context-entity"
   },
   {
-    "file": "web/js/modules/episode-pipeline.js",
-    "line": 3082,
+    "file": "web/js/modules/episode-pipeline/episode-assets-actions.js",
+    "line": 420,
     "col": 1254,
     "pattern": "data-asset-detail-field"
   }
@@ -507,81 +507,6 @@ export function validateCssColors(cssContent, sourceDesc = 'CSS') {
  * 细化到具体文件、hex 值与选择器特征，绝不整条规则跳过，任何新增 hex 一票否决。
  */
 export const FROZEN_BASELINE_SELECT_COLORS = [
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#0c0d10",
-    "selector": "html.studio-theme-dark body .bg-gray-100, html.studio-theme-"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#25262b",
-    "selector": "html.studio-theme-dark body .bg-gray-100, html.studio-theme-"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#e8e8ea",
-    "selector": "html.studio-theme-dark body input, html.studio-theme-dark bo"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#566174",
-    "selector": "html.studio-theme-dark body .masonry-item:hover, html.studio"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#111722",
-    "selector": "html.studio-theme-dark body .shell .tool-btn, html.studio-th"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#9aa6b8",
-    "selector": "html.studio-theme-dark body .shell .tool-btn, html.studio-th"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#171d29",
-    "selector": "html.studio-theme-dark body .shell .tool-btn:hover, html.stu"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#566174",
-    "selector": "html.studio-theme-dark body .shell .tool-btn:hover, html.stu"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#e5e9f0",
-    "selector": "html.studio-theme-dark body .shell .tool-btn:hover, html.stu"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#0c0d10",
-    "selector": "html.studio-theme-dark body input, html.studio-theme-dark bo"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#32343a",
-    "selector": "html.studio-theme-dark body input, html.studio-theme-dark bo"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#e8e8ea",
-    "selector": "html.studio-theme-dark body input, html.studio-theme-dark bo"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#111722",
-    "selector": "html.studio-theme-dark body .model-pill, html.studio-theme-d"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#334155",
-    "selector": "html.studio-theme-dark body .model-pill, html.studio-theme-d"
-  },
-  {
-    "file": "web/css/base/theme.css",
-    "hex": "#e5e9f0",
-    "selector": "html.studio-theme-dark body .model-pill, html.studio-theme-d"
-  },
   {
     "file": "web/css/pages/asset-manager.css",
     "hex": "#141720",
@@ -1132,8 +1057,8 @@ describe('QIN-631 原生公共下拉组件最小试点契约测试', () => {
   });
 
   test('AC5 & 必改1反证: “同一行追加未授权裸 select”必须被真实扫描器拦截（阻断1反证闭环）', () => {
-    // 构造模拟内容：在第 306 行合法基线后追加同一行的未授权裸 select
-    const padding = '\n'.repeat(305);
+    // 构造模拟内容：在第 307 行合法基线后追加同一行的未授权裸 select
+    const padding = '\n'.repeat(306);
     const hackedSameLineContent = `${padding}<select id="collabTeamSelect" class="block w-full mt-1"></select><select id="sneakySameLineSelect" class="bg-black/50"></select>`;
 
     const instances = extractSelectInstancesFromContent(hackedSameLineContent, 'web/pages/collab.html');

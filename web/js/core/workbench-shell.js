@@ -83,23 +83,23 @@
 
   async function loadProjectsController() {
     if (window.WorkbenchProjects) return;
-    const existing = [...document.scripts].find(script => script.src.includes('/static/js/controllers/projects-controller.js'));
-    if (existing) {
+    const scripts = [
+      '/static/js/modules/projects/shared.js', '/static/js/modules/projects/render.js',
+      '/static/js/modules/projects/create-modal.js', '/static/js/modules/projects/actions.js',
+      '/static/js/modules/projects/global-trash.js', '/static/js/modules/projects/archive-io.js',
+      '/static/js/controllers/projects-controller.js'
+    ];
+    for (const src of scripts) {
+      const cur = [...document.scripts].find(s => s.src.includes(src));
+      if (cur && cur.dataset.gwLoading !== '1') continue;
       await new Promise(resolve => {
-        if (window.WorkbenchProjects) return resolve();
-        existing.addEventListener('load', resolve, {once: true});
-        existing.addEventListener('error', resolve, {once: true});
+        const el = cur || Object.assign(document.createElement('script'), {src});
+        el.dataset.gwGlobalTrashController = '1'; el.dataset.gwLoading = '1';
+        const done = () => { delete el.dataset.gwLoading; resolve(); };
+        el.addEventListener('load', done, {once: true}); el.addEventListener('error', done, {once: true});
+        if (!cur) document.body.appendChild(el);
       });
-      return;
     }
-    await new Promise(resolve => {
-      const script = document.createElement('script');
-      script.src = '/static/js/controllers/projects-controller.js?v=qin-526';
-      script.dataset.gwGlobalTrashController = '1';
-      script.onload = resolve;
-      script.onerror = resolve;
-      document.body.appendChild(script);
-    });
   }
 
   async function ensureGlobalTrashDrawer() {

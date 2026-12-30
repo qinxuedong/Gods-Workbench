@@ -9,6 +9,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { spawn, spawnSync } from 'node:child_process';
+import {
+  readEpisodePipelineBundle,
+  readProductionControllerBundle,
+} from './production-bundle-harness.mjs';
 
 const ROOT = process.cwd();
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -392,7 +396,10 @@ test('AC1/AC5/AC6 静态门禁：旧浮窗 DOM/CSS 与 9 处原生 alert 已清�
   assert.doesNotMatch(workflowHtml, /id="toastBanner"/);
   assert.doesNotMatch(assetsHtml, /class="asset-organize-toast"/);
 
-  const projectsCtrl = read('web/js/controllers/projects-controller.js');
+  const projectsCtrl = [
+    'web/js/modules/projects/shared.js',
+    'web/js/controllers/projects-controller.js',
+  ].map(read).join('\n');
   assert.match(projectsCtrl, /window\.GWTopbarStatus/);
   assert.match(projectsCtrl, /bus\.announce\(text, \{ phase: 'done', tone, durationMs: 3600 \}\)/);
   assert.match(projectsCtrl, /\bshowToast\s*[,}]/, '保留 projects-controller.js 的 showToast 导出');
@@ -419,7 +426,7 @@ test('AC1/AC5/AC6 静态门禁：旧浮窗 DOM/CSS 与 9 处原生 alert 已清�
   assert.doesNotMatch(shellJs, /gwComfyNotice/);
   assert.doesNotMatch(shellJs, /typeof window\.showToast === ['"]function['"]/);
 
-  const prodCtrl = read('web/js/controllers/production-controller.js');
+  const prodCtrl = readProductionControllerBundle();
   const sbCtrl = read('web/js/controllers/storyboard-controller.js');
   const collabCtrl = read('web/js/controllers/collab-controller.js');
   const homeCtrl = read('web/js/controllers/home-controller.js');
@@ -627,7 +634,7 @@ test('AC5/B3 真实运行：context-hotkeys 就绪顶栏 priority:low、旧 L3 �
 });
 
 test('AC2/B1/B3 真实运行：episode-pipeline.js toast() 实测 error=true danger/6200ms、正常 5200ms、progress 识别与独立页兜底', () => {
-  const epSrc = read('web/js/modules/episode-pipeline.js');
+  const epSrc = readEpisodePipelineBundle();
   const resolveSrc = extractFunctionSource(epSrc, 'resolveReadyTopbarBus');
   const toastSrc = extractFunctionSource(epSrc, 'toast');
 
@@ -793,7 +800,7 @@ test('AC3/B1/B4 真实运行：assets-controller showShellOrganizeToast（纯撤
 
 test('AC1/AC4/B3 真实运行：projects-controller / task-center / governance 顶栏桥接与 403/409/500 失败态 danger 播报', () => {
   // 1. projects-controller.js showToast 真实运行
-  const projSrc = read('web/js/controllers/projects-controller.js');
+  const projSrc = read('web/js/modules/projects/shared.js');
   const projToastSrc = extractFunctionSource(projSrc, 'showToast');
   const projCalls = [];
   const projWin = {

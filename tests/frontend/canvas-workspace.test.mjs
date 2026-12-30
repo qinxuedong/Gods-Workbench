@@ -11,7 +11,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const WORKSPACE_JS_PATH = path.resolve('web/js/modules/canvas-workspace.js');
+const WORKSPACE_JS_PATHS = [
+  'web/js/modules/canvas-workspace/shared.js',
+  'web/js/modules/canvas-workspace/catalog-load.js',
+  'web/js/modules/canvas-workspace/wiring.js',
+  'web/js/modules/canvas-workspace/port-order.js',
+  'web/js/modules/canvas-workspace/persistence-jobs.js',
+  'web/js/modules/canvas-workspace/render.js',
+  'web/js/modules/canvas-workspace/interactions.js',
+  'web/js/modules/canvas-workspace/integrations.js',
+  'web/js/modules/canvas-workspace.js',
+].map(p => path.resolve(p));
+const readWorkspaceJs = () => WORKSPACE_JS_PATHS.map(p => fs.readFileSync(p, 'utf-8')).join('\n');
 const WORKFLOW_MODULE_PATHS = [
   'web/js/modules/workflow/workflow-state.js',
   'web/js/modules/workflow/workflow-normalize.js',
@@ -30,7 +41,7 @@ const WORKSPACE_CSS_PATH = path.resolve('web/css/pages/canvas-workspace.css');
 const WORKFLOW_CSS_PATH = path.resolve('web/css/pages/workflow-workbench.css');
 
 test('画布工作台与工作流 PORT_COLORS 调色板完全对齐', () => {
-  const wsJs = fs.readFileSync(WORKSPACE_JS_PATH, 'utf-8');
+  const wsJs = readWorkspaceJs();
   const wfJs = readWorkflowBundle();
 
   const expectedColors = {
@@ -51,7 +62,7 @@ test('画布工作台与工作流 PORT_COLORS 调色板完全对齐', () => {
 });
 
 test('画布工作台与工作流 6 级同色同心锁相纺锤流光步长完全对齐', () => {
-  const wsJs = fs.readFileSync(WORKSPACE_JS_PATH, 'utf-8');
+  const wsJs = readWorkspaceJs();
   const wfJs = readWorkflowBundle();
 
   const expectedSteps = [
@@ -111,7 +122,7 @@ test('canvas-list 浮窗严格符合 GW-UI-FW-01 与模态规范', () => {
 
 test('C17 Gate 节点模块注册黑金门控契约并完成分支求值', () => {
   const gateJs = fs.readFileSync(path.resolve('web/js/modules/canvas-gate-node.js'), 'utf-8');
-  const wsJs = fs.readFileSync(WORKSPACE_JS_PATH, 'utf-8');
+  const wsJs = readWorkspaceJs();
   const gateModule = {};
 
   new Function('window', gateJs)(gateModule);
