@@ -725,4 +725,8 @@
   .registry-lut-conflict-modal .asset-modal {
         max-width: min(460px, calc(100vw - 32px));
     }
+  @media (forced-colors: active) {
+        body.gw-signal.gw-page--asset-manager .registry-stat-meter > span { background: Highlight; }
+        body.gw-signal.gw-page--asset-manager .registry-content .registry-card { border: 1px solid CanvasText; }
+    }
 }

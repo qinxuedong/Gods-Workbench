@@ -4,24 +4,23 @@
 @import url("./hardware-controls.css");
 @import url("./light-theme-surfaces.css");
 @import url("./light-theme-overrides.css");
-@import url("./light-theme-controls.css");
 
-/* 最小受控非入层保护：对抗未入层工具类与白名单外样式表的 !important 覆盖 */
+/* 最小受控非入层保护（共 5 处 !important）：对抗未入层 Tailwind 工具类与白名单外样式表覆盖，待后续 Tailwind 迁出清理 */
 @media (max-width: 900px) {
   body.gw-shell {
-    padding-inline: 8px !important; /* Why: 窄屏下压过未入层 Tailwind .px-5 工具类，保障主框架可用宽度 */
+    padding-inline: 8px !important; /* Why: 对抗未入层 Tailwind 工具类 .px-5 (padding-inline: 1.25rem)，保障 724 窄屏主框架可用宽度，待后续 Tailwind 迁出清理 */
   }
 }
 html[data-theme="light"] body.canvas-overview-page {
-  background-image: none !important; /* Why: 清除画布总览页在亮色模式下残留的暗色径向背景渐变 */
+  background-image: none !important; /* Why: 对抗白名单外 canvas-overview.css 的 body.canvas-overview-page 暗色径向背景渐变，待后续 Tailwind 迁出清理 */
 }
 html[data-theme="light"] body .project-card-item.active {
-  background: linear-gradient(135deg, rgba(176, 122, 20, 0.12) 0%, rgba(255, 254, 250, 0.98) 100%) !important; /* Why: 覆盖白名单外项目页内联样式中 .project-card-item.active 的暗色渐变 !important */
-  box-shadow: 0 8px 20px rgba(45, 42, 34, 0.12), 0 0 0 1px rgba(176, 122, 20, 0.25) !important; /* Why: 同步收敛项目选中卡片在亮底上的投影对比 */
+  background: linear-gradient(135deg, rgba(176, 122, 20, 0.12) 0%, rgba(255, 254, 250, 0.98) 100%) !important; /* Why: 对抗白名单外项目页内联 <style> 中 .project-card-item.active 的暗色渐变 !important，待后续 Tailwind 迁出清理 */
+  box-shadow: 0 8px 20px rgba(45, 42, 34, 0.12), 0 0 0 1px rgba(176, 122, 20, 0.25) !important; /* Why: 对抗白名单外项目页内联 <style> 中 .project-card-item.active 的暗色投影 !important，待后续 Tailwind 迁出清理 */
 }
 html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"],
 html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"]:hover,
 html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"]:focus-visible,
 html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"] > svg {
-  color: rgb(176, 122, 20) !important; /* Why: 置于 assets.html 加载的共享外壳样式中，对抗侧栏统一文字色覆盖并保障亮色树展开箭头琥珀金可见 */
+  color: rgb(176, 122, 20) !important; /* Why: 对抗白名单外 assets.html 侧栏内联 <style> 与 side-bus-unified.css 统一文字色覆盖，保障亮色树展开箭头琥珀金可见，待后续 Tailwind 迁出清理 */
 }

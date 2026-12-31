@@ -3,14 +3,14 @@
 @import url("./workflow-workbench-panels.css");
 @import url("./light-theme-workflow-workbench.css");
 
-/* 最小受控非入层保护：对抗节点属性面板由脚本动态写入的内联暗色 style="color:..." */
+/* 最小受控非入层保护（共 2 处 !important）：对抗节点属性面板脚本动态写入的内联 style="color:..."，待后续 Tailwind 迁出清理 */
 html[data-theme="light"] body .workflow-workbench [style*="color:rgba(255,255,255,0.65)"],
 html[data-theme="light"] body .workflow-workbench [style*="color: rgba(255, 255, 255, 0.65)"],
 html[data-theme="light"] body .workflow-workbench [style*="color:rgba(255,255,255,0.55)"],
 html[data-theme="light"] body .workflow-workbench [style*="color: rgba(255, 255, 255, 0.55)"] {
-  color: var(--gw-text-muted) !important; /* Why: 脚本内联写入浅白文字色，需在亮色模式下强制翻转为深色次级文字以保证对比度 */
+  color: var(--gw-text-muted) !important; /* Why: 对抗 workflow 节点属性面板脚本动态写入的内联 style="color:rgba(255,255,255,0.65/0.55)"，保障亮色对比度，待后续 Tailwind 迁出清理 */
 }
 html[data-theme="light"] body .workflow-workbench [style*="color:var(--primary)"],
 html[data-theme="light"] body .workflow-workbench [style*="color: var(--primary)"] {
-  color: var(--gold-primary) !important; /* Why: 覆盖内联 --primary 在亮底下的低对比度 */
+  color: var(--gold-primary) !important; /* Why: 对抗 workflow 节点属性面板脚本动态写入的内联 style="color:var(--primary)" 在亮底下的低对比度，待后续 Tailwind 迁出清理 */
 }

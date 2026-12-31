@@ -427,14 +427,15 @@ test('QIN-645：公共层承接暗色与明色两套语义变量', () => {
   // 暗色块：非首页路由继承唯一 --gw-* 暗色语义真源。
   assert.match(
     block,
-    /body\.gw-signal[^{]*:not\(\.gw-page--home\):not\(\[data-theme="light"\]\):not\(\.theme-light\)[^{]*\{[^}]*background:\s*var\(--gw-surface-bg\)/s,
-    '缺少暗色语义变量实值块',
+    /body\.gw-signal:where\(\.gw-legacy-signal\):not\(:where\(\.gw-shell\)\)\s*\{[^}]*background:\s*var\(--gw-surface-bg\)[^}]*color:\s*var\(--gw-text\)/s,
+    '缺少暗色语义变量实值与前景取值',
   );
-  assert.match(block, /color:\s*var\(--gw-text\)/, '缺少暗色前景取值');
   // 明色块：整套变量切浅色，且带 color-scheme。
-  assert.match(block, /html body\.gw-signal[^{]*\[data-theme="light"\]/, '缺少明色变量块');
-  assert.match(block, /--page:\s*var\(--gw-surface-bg\)/, '缺少明色背景映射');
-  assert.match(block, /color-scheme:\s*light/, '明色缺少 color-scheme');
+  assert.match(
+    block,
+    /html body\.gw-signal[^{]*\[data-theme="light"\][^{]*\{[^}]*color-scheme:\s*light;[^}]*--page:\s*var\(--gw-surface-bg\)/s,
+    '缺少明色变量块与背景映射/color-scheme',
+  );
 });
 
 test('QIN-645：公共层承接控件基础层', () => {

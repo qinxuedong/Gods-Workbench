@@ -2,20 +2,17 @@
 @import url("./episode-pipeline-stages.css");
 @import url("./episode-pipeline-controls.css");
 
-/* 最小受控非入层保护：压过未入层 Tailwind Preflight 默认边框色 */
+/* 最小受控非入层保护（共 2 处 !important）：对抗未入层 Tailwind Preflight (*,::before,::after { border-color: #e5e7eb })，待后续 Tailwind 迁出清理 */
 #stage-storyboard .storyboard-surface-card,
 #stage-storyboard .storyboard-outline-card {
-  border-color: var(--episode-line, var(--gw-border)) !important; /* Why: 对抗未入层 Tailwind Preflight border-color 覆盖 */
+  border-color: var(--storyboard-card-border, var(--episode-line, var(--gw-border))) !important; /* Why: 对抗未入层 Tailwind Preflight (*,::before,::after { border-color: #e5e7eb })，待后续 Tailwind 迁出清理 */
 }
 #stage-storyboard .storyboard-outline-card:hover,
 #stage-storyboard .storyboard-outline-card:focus-within {
-  border-color: var(--gold-glow, var(--accent-line, var(--episode-line))) !important; /* Why: 保障悬停/聚焦态边框压过 Tailwind Preflight */
+  border-color: var(--storyboard-card-border-hover, var(--gold-glow, var(--accent-line, var(--episode-line)))) !important; /* Why: 保障悬停/聚焦态边框压过未入层 Tailwind Preflight (*,::before,::after { border-color: #e5e7eb })，待后续 Tailwind 迁出清理 */
 }
 html[data-theme="light"] #stage-storyboard .storyboard-surface-card,
 html[data-theme="light"] #stage-storyboard .storyboard-outline-card {
-  border-color: var(--gw-border) !important; /* Why: 亮色模式下同步压过未入层 Tailwind Preflight 边框 */
-}
-html[data-theme="light"] #stage-storyboard .storyboard-outline-card:hover,
-html[data-theme="light"] #stage-storyboard .storyboard-outline-card:focus-within {
-  border-color: var(--gold-glow, var(--gw-line-strong, var(--gw-border))) !important; /* Why: 亮色模式下悬停/聚焦态边框压过 Tailwind Preflight */
+  --storyboard-card-border: var(--gw-border);
+  --storyboard-card-border-hover: var(--gold-glow, var(--gw-line-strong, var(--gw-border)));
 }

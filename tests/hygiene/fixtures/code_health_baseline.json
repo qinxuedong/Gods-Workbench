@@ -278,7 +278,7 @@
     "tools/prores_proxy_spike.py::main": 105,
     "tools/sync_linear_relations.py::sync_relations": 81
   },
-  "css_important_total": 1530,
+  "css_important_total": 1528,
   "css_important_files": {
     "web/css/base/hardware-buttons.css": 159,
     "web/css/base/hardware-design-system.css": 5,
@@ -301,7 +301,7 @@
     "web/css/pages/canvas-workspace.css": 24,
     "web/css/pages/context-tree-animations.css": 4,
     "web/css/pages/directory-settings.css": 22,
-    "web/css/pages/episode-pipeline.css": 4,
+    "web/css/pages/episode-pipeline.css": 2,
     "web/css/pages/governance.css": 121,
     "web/css/pages/project-date-range.css": 21,
     "web/css/pages/projects.css": 19,

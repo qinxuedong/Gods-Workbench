@@ -99,17 +99,17 @@ assert.match(js, /toggleRegistrySelectMenu\(/, '点击胶囊应由自绘菜单�
 assert.doesNotMatch(js, /showPicker/, '不得再调起原生选择菜单');
 assert.match(
   managerCss,
-  /\.registry-toolbar-select \{[\s\S]*?border: 1px solid var\(--vault-line\);[\s\S]*?border-radius: 7px;[\s\S]*?background: linear-gradient\(180deg,var\(--vault-top\),var\(--vault-bottom\)\);/,
+  /\.registry-toolbar \.registry-toolbar-select \{[^}]*border: 1px solid var\(--vault-line\);[^}]*border-radius: 7px;[^}]*background: linear-gradient\(180deg,var\(--vault-top\),var\(--vault-bottom\)\);/,
   '胶囊应与工具栏其它按钮同用扁平底板（与概览卡材质对调）'
 );
 assert.match(
   managerCss,
-  /\.registry-toolbar-select \.registry-select-trigger \{[\s\S]*?border: 0;[\s\S]*?background: transparent;/,
+  /\.registry-toolbar-select \.registry-select-trigger \{[^}]*border: 0;[^}]*background: transparent;/,
   '触发器必须去框透明，视觉上并入胶囊'
 );
 assert.match(
   managerCss,
-  /\.registry-toolbar-select \.registry-select-menu \{[\s\S]*?border-radius: 10px;/,
+  /\.registry-toolbar-select \.registry-select-menu \{[^}]*border-radius: 10px;/,
   '下拉菜单必须为圆角'
 );
 assert.match(
@@ -119,7 +119,7 @@ assert.match(
 );
 assert.match(
   managerCss,
-  /:is\(\.registry-select-trigger,\.registry-select-option\):is\(:focus,:focus-visible\) \{[\s\S]*?outline: none;/,
+  /:is\(\.registry-select-trigger,\.registry-select-option\):is\(:focus,:focus-visible\) \{[^}]*outline: none;/,
   '触发器与选项不得出现焦点方框'
 );
 assert.doesNotMatch(managerCss, /registry-select-caret/, '三角箭头样式必须移除');

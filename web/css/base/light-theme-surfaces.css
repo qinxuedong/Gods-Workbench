@@ -16,10 +16,7 @@ html[data-theme="light"] body.gw-signal {
   background-image: none;
   color: var(--gw-text);
 }
-html[data-theme="light"] body .main-canvas-bg {
-  background-color: var(--gw-surface-card);
-  background-image: none;
-}
+html[data-theme="light"] body .main-canvas-bg { background-color: var(--gw-surface-card); background-image: none; }
 
 /* 顶栏主控台：浅铝阳极面板 + 内凹浅槽 + 深色刻字 */
 html[data-theme="light"] body .topbar-master-deck {
@@ -47,21 +44,12 @@ html[data-theme="light"] body .topbar-master-deck .hw-bay-inset {
 }
 html[data-theme="light"] body .topbar-master-deck .uv-top-module,
 html[data-theme="light"] body .topbar-master-deck .uv-trapezoid-mount,
-html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing {
-  background-color: var(--gw-inset-surface);
-  border-color: var(--gw-border);
-}
-html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing svg [fill$="0b0d13"] {
-  fill: rgb(229, 227, 220);
-}
+html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing { background-color: var(--gw-inset-surface); border-color: var(--gw-border); }
+html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing svg [fill$="0b0d13"] { fill: rgb(229, 227, 220); }
 html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing svg [fill$="dfc384"],
 html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing svg [fill$="eddab3"],
-html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing svg [fill$="fae2c8"] {
-  fill: rgb(117, 85, 28);
-}
-html[data-theme="light"] body .topbar-master-deck .uv-hub-percent {
-  color: var(--gold-primary);
-}
+html[data-theme="light"] body .topbar-master-deck .trapezoid-uv-housing svg [fill$="fae2c8"] { fill: rgb(117, 85, 28); }
+html[data-theme="light"] body .topbar-master-deck .uv-hub-percent { color: var(--gold-primary); }
 html[data-theme="light"] body .topbar-master-deck .uv-bottom-hub {
   background: linear-gradient(180deg, rgb(248, 247, 243) 0%, rgb(230, 228, 221) 100%);
   border-color: var(--gw-border);
@@ -70,12 +58,8 @@ html[data-theme="light"] body .topbar-master-deck .uv-bottom-hub {
 }
 html[data-theme="light"] body .topbar-master-deck .clock-main,
 html[data-theme="light"] body .topbar-master-deck .pill-capsule-value,
-html[data-theme="light"] body .topbar-master-deck time {
-  color: var(--gw-text);
-}
-html[data-theme="light"] body .topbar-master-deck .chassis-label {
-  color: var(--gw-text-muted);
-}
+html[data-theme="light"] body .topbar-master-deck time { color: var(--gw-text); }
+html[data-theme="light"] body .topbar-master-deck .chassis-label { color: var(--gw-text-muted); }
 
 /* 左侧总线与侧栏树卡（压过公共层高特异度卡片规则与页面 ID 规则） */
 html[data-theme="light"] body .gw-side-bus-unified,
@@ -108,17 +92,11 @@ html[data-theme="light"] body #assetVaultSidebar .asset-shell-nav-button:is(:hov
 }
 html[data-theme="light"] body #assetVaultSidebar #assetCategories .tree-node-card :is(span, strong, small),
 html[data-theme="light"] body aside .tree-node-card :is(span, strong, small),
-html[data-theme="light"] body #assetVaultSidebar .asset-shell-nav-button .asset-shell-nav-label {
-  color: var(--gw-text);
-}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-nav-button .asset-shell-nav-label { color: var(--gw-text); }
 html[data-theme="light"] body aside :is(.tree-node-card, .asset-shell-nav-button) :is(.text-slate-400, .asset-shell-nav-count, small),
-html[data-theme="light"] body aside .asset-shell-twisty {
-  color: var(--gw-text-muted);
-}
+html[data-theme="light"] body aside .asset-shell-twisty { color: var(--gw-text-muted); }
 
-html[data-theme="light"] body #assetVaultSidebar .asset-shell-nav-button:not(.has-tree-toggle)::before {
-  background: rgb(176, 122, 20);
-}
+html[data-theme="light"] body #assetVaultSidebar .asset-shell-nav-button:not(.has-tree-toggle)::before { background: rgb(176, 122, 20); }
 
 /* 卡片、内槽、凹槽面板 */
 html[data-theme="light"] body .champagne-card,
@@ -144,17 +122,11 @@ html[data-theme="light"] body .gw-inset {
   color: var(--gw-text);
 }
 html[data-theme="light"] body .bay-inset :is(h1, h2, h3, h4, strong, th),
-html[data-theme="light"] body .champagne-card :is(h1, h2, h3, h4, strong) {
-  color: var(--gw-text);
-}
+html[data-theme="light"] body .champagne-card :is(h1, h2, h3, h4, strong) { color: var(--gw-text); }
 html[data-theme="light"] body .bay-inset :is(p, span, small, label, .text-slate-400),
-html[data-theme="light"] body .champagne-card .gw-muted {
-  color: var(--gw-text-muted);
-}
+html[data-theme="light"] body .champagne-card .gw-muted { color: var(--gw-text-muted); }
 html[data-theme="light"] body .gw-signal.gw-legacy-signal .champagne-card,
-html[data-theme="light"] body.gw-legacy-signal .champagne-card {
-  background: var(--gw-surface-card);
-}
+html[data-theme="light"] body.gw-legacy-signal .champagne-card { background: var(--gw-surface-card); }
 
 /* 输入凹槽（原生 select 保留系统箭头背景图） */
 html[data-theme="light"] body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]),
@@ -171,10 +143,7 @@ html[data-theme="light"] body select {
   border-color: var(--gw-border);
   box-shadow: inset 0 1px 2px rgb(45 42 34 / .1);
 }
-html[data-theme="light"] body select option {
-  background-color: var(--gw-surface-overlay);
-  color: var(--gw-text);
-}
+html[data-theme="light"] body select option { background-color: var(--gw-surface-overlay); color: var(--gw-text); }
 html[data-theme="light"] body input:not([type="checkbox"]):not([type="radio"]):focus-visible,
 html[data-theme="light"] body textarea:focus-visible,
 html[data-theme="light"] body select:focus-visible {
@@ -182,10 +151,7 @@ html[data-theme="light"] body select:focus-visible {
   outline-offset: 1px;
   border-color: var(--gold-primary);
 }
-html[data-theme="light"] body ::placeholder {
-  color: var(--gw-text-muted);
-  opacity: 1;
-}
+html[data-theme="light"] body ::placeholder { color: var(--gw-text-muted); opacity: 1; }
 html[data-theme="light"] body input:disabled,
 html[data-theme="light"] body textarea:disabled,
 html[data-theme="light"] body select:disabled {
@@ -195,19 +161,13 @@ html[data-theme="light"] body select:disabled {
 }
 
 /* 表格与列表 */
-html[data-theme="light"] body table {
-  color: var(--gw-text);
-  border-color: var(--gw-border);
-}
+html[data-theme="light"] body table { color: var(--gw-text); border-color: var(--gw-border); }
 html[data-theme="light"] body thead th {
   background-color: var(--gw-surface-panel);
   color: var(--gw-text-muted);
   border-color: var(--gw-border);
 }
-html[data-theme="light"] body tbody td {
-  border-color: var(--gw-border);
-  color: var(--gw-text);
-}
+html[data-theme="light"] body tbody td { border-color: var(--gw-border); color: var(--gw-text); }
 html[data-theme="light"] body tbody tr:nth-child(even) {
   background-color: rgb(30 32 36 / .03);
 }
@@ -229,19 +189,12 @@ html[data-theme="light"] body [role="menu"] {
   border-color: var(--gw-border);
 }
 html[data-theme="light"] body .hw-modal-dialog :is(h1, h2, h3, h4, .modal-title, strong),
-html[data-theme="light"] body .hw-drawer-panel :is(h1, h2, h3, h4, strong) {
-  color: var(--gw-text);
-}
+html[data-theme="light"] body .hw-drawer-panel :is(h1, h2, h3, h4, strong) { color: var(--gw-text); }
 html[data-theme="light"] body [role="option"],
-html[data-theme="light"] body [role="menuitem"] {
-  color: var(--gw-text);
-}
+html[data-theme="light"] body [role="menuitem"] { color: var(--gw-text); }
 html[data-theme="light"] body [role="option"][aria-selected="true"],
 html[data-theme="light"] body [role="option"]:hover,
-html[data-theme="light"] body [role="menuitem"]:hover {
-  background-color: rgb(241, 232, 210);
-  color: var(--gw-text);
-}
+html[data-theme="light"] body [role="menuitem"]:hover { background-color: rgb(241, 232, 210); color: var(--gw-text); }
 
 /* 模态遮罩：浅铝主题下保留半透明压暗遮罩（模态遮罩豁免） */
 html[data-theme="light"] body .hw-modal-backdrop,
@@ -265,29 +218,19 @@ html[data-theme="light"] body .gw-project-calendar-shell {
   background-image: none;
   color: var(--gw-text);
 }
-html[data-theme="light"] body .gw-project-calendar-head {
-  border-bottom-color: var(--gw-border);
-}
+html[data-theme="light"] body .gw-project-calendar-head { border-bottom-color: var(--gw-border); }
 html[data-theme="light"] body .gw-project-calendar-kicker,
 html[data-theme="light"] body .gw-calendar-axis,
-html[data-theme="light"] body .gw-calendar-unscheduled h3 {
-  color: var(--gold-primary);
-}
+html[data-theme="light"] body .gw-calendar-unscheduled h3 { color: var(--gold-primary); }
 html[data-theme="light"] body .gw-project-calendar-head h2,
-html[data-theme="light"] body .gw-calendar-row > strong {
-  color: var(--gw-text);
-}
+html[data-theme="light"] body .gw-calendar-row > strong { color: var(--gw-text); }
 html[data-theme="light"] body .gw-project-calendar-head p,
 html[data-theme="light"] body .gw-calendar-axis > div,
 html[data-theme="light"] body .gw-calendar-loading,
 html[data-theme="light"] body .gw-calendar-empty,
 html[data-theme="light"] body .gw-calendar-unscheduled button small,
-html[data-theme="light"] body .gw-project-calendar-foot {
-  color: var(--gw-text-muted);
-}
-html[data-theme="light"] body .gw-calendar-empty strong {
-  color: var(--gold-primary);
-}
+html[data-theme="light"] body .gw-project-calendar-foot { color: var(--gw-text-muted); }
+html[data-theme="light"] body .gw-calendar-empty strong { color: var(--gold-primary); }
 html[data-theme="light"] body .gw-project-calendar-close,
 html[data-theme="light"] body .gw-calendar-empty button,
 html[data-theme="light"] body .gw-calendar-unscheduled button {
@@ -319,15 +262,9 @@ html[data-theme="light"] body .gw-calendar-bar-gold {
   border-color: rgb(158, 122, 52);
   color: rgb(23, 17, 7);
 }
-html[data-theme="light"] body .gw-calendar-now {
-  background: var(--gw-error);
-}
-html[data-theme="light"] body .gw-calendar-now b {
-  color: var(--gw-error);
-}
-html[data-theme="light"] body .gw-calendar-unscheduled {
-  border-top-color: var(--gw-border);
-}
+html[data-theme="light"] body .gw-calendar-now { background: var(--gw-error); }
+html[data-theme="light"] body .gw-calendar-now b { color: var(--gw-error); }
+html[data-theme="light"] body .gw-calendar-unscheduled { border-top-color: var(--gw-border); }
 
 /* 空态、加载态、错误与警告横幅、Toast */
 html[data-theme="light"] body .gw-empty,
@@ -466,9 +403,7 @@ html[data-theme="light"] body [class~="bg-white/[0.06]"]
   background-color: var(--gw-inset-surface);
   background-image: none;
 }
-html[data-theme="light"] body [class~="bg-white"] {
-  background-color: var(--gw-surface-overlay);
-}
+html[data-theme="light"] body [class~="bg-white"] { background-color: var(--gw-surface-overlay); }
 
 /* 工具类映射：灰白文字 */
 html[data-theme="light"] body [class~="text-white"],
@@ -621,35 +556,23 @@ html[data-theme="light"] body [class~="border-neutral-700"]
 }
 
 /* 侧栏总线金条在浅底上改古铜，防止浅金线条消失在白底上 */
-html[data-theme="light"] body aside [class~="bg-[ dfc384]"] {
-  background-color: var(--gold-primary);
-}
+html[data-theme="light"] body aside [class~="bg-[ dfc384]"] { background-color: var(--gold-primary); }
 html[data-theme="light"] body .tree-node-card :is(h3, h4),
-html[data-theme="light"] body .asset-shell-section-title {
-  color: var(--gw-text);
-}
+html[data-theme="light"] body .asset-shell-section-title { color: var(--gw-text); }
 
 /* 内联浅色文字兜底（动态注入的硬编码白字同样收敛） */
-html[data-theme="light"] body [style*="color:"][style*="ffffff"] {
-  color: var(--gw-text);
-}
+html[data-theme="light"] body [style*="color:"][style*="ffffff"] { color: var(--gw-text); }
 
 /* 树卡内层文字：压过 .topbar-master-deck ~ * .tree-node-card.active * 的浅金强制继承 */
 html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card :is(span, div, strong, small, p, h3, h4, i),
-html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card.active :is(span, div, strong, small, p, h3, h4, i) {
-  color: var(--gw-text);
-}
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card.active :is(span, div, strong, small, p, h3, h4, i) { color: var(--gw-text); }
 html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card [id$="Count"],
 html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card [id$="Badge"],
-html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card .count-badge {
-  color: var(--gold-primary);
-}
+html[data-theme="light"] body .topbar-master-deck ~ * .tree-node-card .count-badge { color: var(--gold-primary); }
 
 /* 侧栏通用分组标题 */
 html[data-theme="light"] body .gw-side-bus-group-heading,
-html[data-theme="light"] body .asset-shell-nav-group-heading {
-  color: var(--gold-primary);
-}
+html[data-theme="light"] body .asset-shell-nav-group-heading { color: var(--gold-primary); }
 
 /* 带透明度修饰的亮色工具类文字 */
 html[data-theme="light"] body [class~="text-cyan-400/80"],
@@ -685,17 +608,12 @@ html[data-theme="light"] body .hw-knob-center-inset {
 }
 html[data-theme="light"] body .hw-knob-indicator,
 html[data-theme="light"] body .knob-pointer,
-html[data-theme="light"] body .hw-master-dial-housing .pointer {
-  background-color: var(--gold-primary);
-}
+html[data-theme="light"] body .hw-master-dial-housing .pointer { background-color: var(--gold-primary); }
 html[data-theme="light"] body .hw-fader-track-horizontal {
   background: var(--gw-control-bg);
   box-shadow: inset 0 1px 2px rgb(45 42 34 / .25);
 }
-html[data-theme="light"] body .card-connector-pin {
-  background: var(--gold-primary);
-  border-color: var(--gold-primary);
-}
+html[data-theme="light"] body .card-connector-pin { background: var(--gold-primary); border-color: var(--gold-primary); }
 
 /* 回收站计数等小灰徽章 */
 html[data-theme="light"] body .ws-trash-badge {
@@ -703,6 +621,138 @@ html[data-theme="light"] body .ws-trash-badge {
   color: var(--gw-text);
   border-color: var(--gw-border);
 }
-html[data-theme="light"] body .hw-knob-center-inset {
+html[data-theme="light"] body .hw-knob-center-inset { color: var(--gw-text); }
+
+/* 过渡期跨页浅色主题控件、表单、浮层与菜单覆盖（待 Tailwind 迁移后入层） */
+
+html[data-theme="light"] body .production-toast,
+html[data-theme="light"] body .ws-status {
+  background: var(--gw-surface-overlay);
   color: var(--gw-text);
+  border-color: var(--gw-border);
+  box-shadow: 0 6px 20px rgb(45 42 34 / .16);
+}
+html[data-theme="light"] body .production-toast.error,
+html[data-theme="light"] body .ws-status.error {
+  background: var(--gw-error-bg);
+  color: var(--gw-error);
+  border-color: var(--gw-error-border);
+}
+html[data-theme="light"] body .observability-notice,
+html[data-theme="light"] body #observabilityNotice {
+  background: var(--gw-warning-bg);
+  color: var(--gw-warning);
+  border-color: var(--gw-warning-border);
+}
+html[data-theme="light"] body #accountModalDialog {
+  box-shadow: 0 16px 40px rgb(45 42 34 / .18);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body .hw-avatar-keycap-status { border-color: var(--gw-surface-card); }
+html[data-theme="light"] body #sceneCatalogDeck,
+html[data-theme="light"] body .icon-box,
+html[data-theme="light"] body .sidebar-bottom-dock,
+html[data-theme="light"] body .canvas-toolbar,
+html[data-theme="light"] body .actuator-pane,
+html[data-theme="light"] body #capsuleRunway,
+html[data-theme="light"] body #workflowTreeList { border-color: var(--gw-border); }
+html[data-theme="light"] body .icon-box { background: var(--gw-control-bg); }
+html[data-theme="light"] body .actuator-pane,
+html[data-theme="light"] body #capsuleRunway,
+html[data-theme="light"] body #workflowTreeList {
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .12);
+}
+html[data-theme="light"] body #centerActuatorRack,
+html[data-theme="light"] body #envDiffDrawer,
+html[data-theme="light"] body .right-canvas-bay { box-shadow: var(--gw-shadow-panel); border-color: var(--gw-border); }
+
+/* 通用 ARIA 菜单与浮层在浅色下使用纸感浮层底与深字 */
+html[data-theme="light"] body [role="menu"]:not(.topbar-master-deck [role="menu"]),
+html[data-theme="light"] body .gw-dropdown-popover,
+html[data-theme="light"] body .gw-select-dropdown {
+  background: var(--gw-surface-overlay);
+  background-image: none;
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+  box-shadow: 0 8px 24px rgb(45 42 34 / .14);
+}
+
+/* 高对比古铜焦点环（普通逗号选择器） */
+html[data-theme="light"] body .hw-btn:focus-visible,
+html[data-theme="light"] body .hw-segmented-btn:focus-visible,
+html[data-theme="light"] body .btn-segmented-item:focus-visible,
+html[data-theme="light"] body .tree-node-card:focus-visible,
+html[data-theme="light"] body .pill-capsule-inactive:focus-visible,
+html[data-theme="light"] body .gw-side-bus-title:focus-visible { outline: 2px solid var(--gw-focus-color); outline-offset: 2px; }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-now {
+  background: transparent;
+  box-shadow: none;
+  width: 0;
+  border-left: 1px solid var(--gw-error);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-now b { color: var(--gw-error); background: transparent; }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-grid {
+  background-color: transparent;
+  background-image: repeating-linear-gradient(90deg, rgb(216, 214, 207) 0, rgb(216, 214, 207) 1px, transparent 1px, transparent 12.5%);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-axis { color: var(--gold-primary); }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-axis > div, .gw-calendar-axis span { color: var(--gw-text-muted); }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-loading, .gw-calendar-empty { color: var(--gw-text-muted); background: transparent; }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-empty strong { color: var(--gw-gold-strong, #75551c); color: var(--gold-primary); }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-kicker { color: var(--gold-primary); }
+html[data-theme="light"] body #gwProjectCalendarDialog h2 { color: var(--gw-text); }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-head p { color: var(--gw-text-muted); }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-foot { color: var(--gw-text-muted); }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-project-calendar-shell, .gw-project-calendar-body { background: var(--gw-surface-overlay); color: var(--gw-text); }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-row { background: transparent; color: var(--gw-text); }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-row > strong { color: var(--gw-text); }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-ivory {
+  background: linear-gradient(180deg, rgb(255, 255, 255) 0%, rgb(238, 237, 232) 100%);
+  color: var(--gw-text);
+  border-color: var(--line-2);
+  box-shadow: 0 2px 6px rgb(45 42 34 / .10);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-obsidian {
+  background: linear-gradient(180deg, rgb(243, 242, 238) 0%, rgb(229, 227, 220) 100%);
+  color: var(--gw-text);
+  border-color: var(--line-2);
+  box-shadow: 0 2px 6px rgb(45 42 34 / .10);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-emerald {
+  background: var(--gw-success-bg);
+  color: var(--gw-success);
+  border-color: var(--gw-success-border);
+  box-shadow: 0 2px 6px rgb(31 107 67 / .12);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-bar-gold {
+  background: linear-gradient(180deg, var(--gw-keycap-flake, #f5d486) 0%, var(--gw-keycap-flare) 20%, var(--gw-keycap-gold) 100%);
+  color: var(--gw-engraved-text);
+  border-color: var(--gw-keycap-edge);
+  box-shadow: 0 2px 6px rgb(45 42 34 / .12);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled {
+  background: transparent;
+  border-color: var(--gw-border);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled h3 { color: var(--gold-primary); }
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled button {
+  background: var(--gw-surface-card);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body #gwProjectCalendarDialog .gw-calendar-unscheduled button small { color: var(--gw-text-muted); }
+html[data-theme="light"] body .proj-card-hardware,
+html[data-theme="light"] body .topbar-master-deck ~ * .proj-card-hardware,
+html[data-theme="light"] body .project-hardware-card,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-hardware-card,
+html[data-theme="light"] body .project-card-item,
+html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item,
+html[data-theme="light"] body .champagne-card,
+html[data-theme="light"] body .topbar-master-deck ~ * .champagne-card {
+  background: linear-gradient(180deg, rgb(252, 251, 248) 0%, rgb(246, 245, 241) 100%);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+  box-shadow: 0 2px 6px rgb(45 42 34 / .07);
 }

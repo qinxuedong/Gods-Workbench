@@ -1,6 +1,5 @@
-/* 素材详情图像预览与缩放对比 */
 @layer gw-pages {
-  .asset-detail-media-canvas-help { position:absolute; z-index:3; left:14px; top:14px; bottom:auto; width:max-content; max-width:calc(100% - 28px); box-sizing:border-box; min-height:30px; padding:2px 5px; border:1px solid rgba(255,255,255,.2); background:rgba(24,29,26,.9); color:#b8c1ba; display:flex; align-items:center; gap:8px; font-size: var(--gw-type-label-md); font-weight:800; pointer-events:none; }
+.asset-detail-media-canvas-help { position:absolute; z-index:3; left:14px; top:14px; bottom:auto; width:max-content; max-width:calc(100% - 28px); box-sizing:border-box; min-height:30px; padding:2px 5px; border:1px solid rgba(255,255,255,.2); background:rgba(24,29,26,.9); color:#b8c1ba; display:flex; align-items:center; gap:8px; font-size: var(--gw-type-label-md); font-weight:800; pointer-events:none; }
   .asset-file-icon.preview-unavailable small { color:var(--faint); font-size: var(--gw-type-label-md); font-weight:700; }
   .detail-media-zoomable { cursor:zoom-in; }
   .asset-lightbox-open { overflow:hidden; }
@@ -324,12 +323,8 @@
   .asset-image-editor-eraser-cursor{position:absolute;z-index:5;border:2px solid #fff;border-radius:50%;box-sizing:border-box;transform:translate(-50%,-50%);pointer-events:none;filter:drop-shadow(0 0 1px #000)}
   /* === Gods-Workbench Reference Canvas Black-Gold Design Enhancements === */
   /* 1. Fullscreen compact mode for reference canvas */
-  .asset-detail-viewer-page.is-media-canvas-mode {
-        grid-template-rows: minmax(0, 1fr);
-    }
-  .asset-detail-viewer-page.is-media-canvas-mode > .asset-detail-viewer-head {
-        display: none;
-    }
+  .asset-detail-viewer-page.is-media-canvas-mode { grid-template-rows: minmax(0, 1fr); }
+  .asset-detail-viewer-page.is-media-canvas-mode > .asset-detail-viewer-head { display: none; }
   .asset-detail-media-canvas-filename {
         min-width: 0;
         max-width: 260px;
@@ -341,9 +336,7 @@
         text-overflow: ellipsis;
         border-left: 1px solid rgba(223, 195, 132, 0.2);
     }
-  .asset-detail-media-canvas-filename strong {
-        font-weight: 700;
-    }
+  .asset-detail-media-canvas-filename strong { font-weight: 700; }
   /* 4. Canvas help bar floating black-gold status pill */
   .asset-detail-media-canvas-help {
         position: absolute;
@@ -367,19 +360,13 @@
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
         pointer-events: none;
     }
-  .asset-detail-media-canvas-help-toggle {
-        pointer-events: auto;
-    }
-  .asset-detail-media-canvas-help-hints {
-        display: none;
-    }
+  .asset-detail-media-canvas-help-toggle { pointer-events: auto; }
+  .asset-detail-media-canvas-help-hints { display: none; }
   .asset-detail-media-canvas-help.is-expanded .asset-detail-media-canvas-help-hints {
         display: flex;
         pointer-events: auto;
     }
-  .asset-detail-media-canvas-help:not(.is-expanded) b[data-detail-media-canvas-scale] {
-        pointer-events: auto;
-    }
+  .asset-detail-media-canvas-help:not(.is-expanded) b[data-detail-media-canvas-scale] { pointer-events: auto; }
   .asset-detail-media-canvas-help span + span {
         padding-left: 8px;
         border-left: 1px solid rgba(223, 195, 132, 0.15);
@@ -426,9 +413,7 @@
         box-shadow: 0 0 6px rgba(223, 195, 132, 0.8);
     }
   /* 6. Embedded Coverflow preview layout */
-  .asset-detail-media-canvas-shell.gw-coverflow-embedded-host {
-        grid-template-rows: auto minmax(0, 1fr) 260px;
-    }
+  .asset-detail-media-canvas-shell.gw-coverflow-embedded-host { grid-template-rows: auto minmax(0, 1fr) 260px; }
   .asset-detail-media-canvas-shell.gw-coverflow-embedded-host > .gw-coverflow--embedded {
         grid-row: 3;
         height: 260px;
@@ -516,13 +501,9 @@
         font-weight:800;
         letter-spacing:.08em;
     }
-  .asset-detail-media-sidebar-detail .asset-detail-facts > div:first-child {
-        padding-top:4px;
-    }
+  .asset-detail-media-sidebar-detail .asset-detail-facts > div:first-child { padding-top:4px; }
   /* 详情事实列表：统一单行紧凑高度、文字贴近底线、左右底部对齐 */
-  .asset-detail-media-sidebar-detail .asset-detail-facts {
-        padding:4px 0 8px;
-    }
+  .asset-detail-media-sidebar-detail .asset-detail-facts { padding:4px 0 8px; }
   .asset-detail-media-sidebar-detail .asset-detail-facts > div {
         min-height:32px;
         padding:8px 0 6px;
@@ -535,12 +516,8 @@
         overflow:hidden;
         text-overflow:ellipsis;
     }
-  .asset-detail-media-sidebar-detail .asset-detail-path-row {
-        align-items:end;
-    }
-  .asset-detail-media-sidebar-detail .asset-detail-path {
-        align-items:flex-end;
-    }
+  .asset-detail-media-sidebar-detail .asset-detail-path-row { align-items:end; }
+  .asset-detail-media-sidebar-detail .asset-detail-path { align-items:flex-end; }
   .asset-detail-media-sidebar-detail .asset-detail-path span {
         white-space:nowrap;
         overflow:hidden;
@@ -552,18 +529,10 @@
         margin-bottom:1px;
     }
   /* 画布模式顶部工具栏横跨全宽，右侧栏展开/折叠不影响顶部按钮布局，也不留顶部黑洞 */
-  .asset-detail-viewer-page.is-media-canvas-mode {
-        grid-template-rows:auto minmax(0,1fr);
-    }
-  .asset-detail-viewer-page.is-media-canvas-mode .asset-detail-media-canvas-shell {
-        grid-template-rows:minmax(0,1fr);
-    }
-  .asset-detail-viewer-page.is-media-canvas-mode .asset-detail-media-canvas-shell.gw-coverflow-embedded-host {
-        grid-template-rows:minmax(0,1fr) 260px;
-    }
-  .asset-detail-viewer-page.is-media-canvas-mode .asset-detail-media-canvas-shell.gw-coverflow-embedded-host > .gw-coverflow--embedded {
-        grid-row:2;
-    }
+  .asset-detail-viewer-page.is-media-canvas-mode { grid-template-rows:auto minmax(0,1fr); }
+  .asset-detail-viewer-page.is-media-canvas-mode .asset-detail-media-canvas-shell { grid-template-rows:minmax(0,1fr); }
+  .asset-detail-viewer-page.is-media-canvas-mode .asset-detail-media-canvas-shell.gw-coverflow-embedded-host { grid-template-rows:minmax(0,1fr) 260px; }
+  .asset-detail-viewer-page.is-media-canvas-mode .asset-detail-media-canvas-shell.gw-coverflow-embedded-host > .gw-coverflow--embedded { grid-row:2; }
   /* 单卡与连续圆角版本切换区。 */
   .asset-detail-media-sidebar-tabs button[role="tab"] {
         border-radius:9px;
@@ -588,9 +557,7 @@
         gap:0;
         overflow:visible;
     }
-  .asset-detail-media-version-history .asset-detail-media-version-card-info {
-        padding:7px 9px;
-    }
+  .asset-detail-media-version-history .asset-detail-media-version-card-info { padding:7px 9px; }
   .asset-detail-media-version-history .asset-detail-media-version-card > button {
         width:30px;
         height:30px;
@@ -607,9 +574,7 @@
         color:var(--gold-primary,var(--text));
         outline:none;
     }
-  .asset-detail-media-version-history .asset-detail-media-version-card > button:disabled {
-        opacity:.35;
-    }
+  .asset-detail-media-version-history .asset-detail-media-version-card > button:disabled { opacity:.35; }
   .asset-detail-media-version-count {
         position:absolute;
         z-index:1;
