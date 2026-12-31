@@ -45,7 +45,26 @@ test('QIN-654 AC1：两个详情渲染入口仅对带 ComfyUI 标记的图像显
         assert.doesNotMatch(preview.actions.renderComfyAssetActions(comfyImage({kind: 'video'}), 'video'), /data-comfy-/);
         assert.doesNotMatch(preview.actions.renderComfyAssetActions({id: 'plain', metadata: {}}, 'image'), /data-comfy-/);
 
-        const assetManager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+        const assetManager = [
+                '../../web/js/modules/asset-manager/registry-events-click.js', '../../web/js/modules/asset-manager/registry-filters-detail.js', '../../web/js/modules/asset-manager/registry-filters-list.js',
+                '../../web/js/modules/asset-manager/registry-filters-source.js', '../../web/js/modules/asset-manager/registry-filters-tree.js', '../../web/js/modules/asset-manager/registry-events-structure.js',
+                '../../web/js/modules/asset-manager/registry-events-folder.js', '../../web/js/modules/asset-manager/registry-selection.js', '../../web/js/modules/asset-manager/detail-drawer.js',
+                '../../web/js/modules/asset-manager/registry-filters-board.js', '../../web/js/modules/asset-manager/registry-filters-folder.js', '../../web/js/modules/asset-manager/registry-filters-structure.js',
+                '../../web/js/modules/asset-manager/registry-filters-version.js', '../../web/js/modules/asset-manager/registry-filters.js', '../../web/js/modules/asset-manager/registry-grid-source.js',
+                '../../web/js/modules/asset-manager/registry-remote-actions.js', '../../web/js/modules/asset-manager/registry-directory-settings.js', '../../web/js/modules/asset-manager/registry-grid-tree.js',
+                '../../web/js/modules/asset-manager/registry-tree-folder.js', '../../web/js/modules/asset-manager/registry-tree-rack.js', '../../web/js/modules/asset-manager/registry-tree-tree.js',
+                '../../web/js/modules/asset-manager/registry-tree.js', '../../web/js/modules/asset-manager/registry-grid.js', '../../web/js/modules/asset-manager/registry-helpers.js',
+                '../../web/js/modules/asset-manager/registry-selection-board.js', '../../web/js/modules/asset-manager/registry-filters-group.js', '../../web/js/modules/asset-manager/registry-grid-board.js',
+                '../../web/js/modules/asset-manager/registry-grid-group.js', '../../web/js/modules/asset-manager/registry-tree-query.js', '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+                '../../web/js/modules/asset-manager/registry-filters-rack.js', '../../web/js/modules/asset-manager/registry-tree-board.js', '../../web/js/modules/asset-manager/registry-grid-structure.js',
+                '../../web/js/modules/asset-manager/registry-tree-group.js', '../../web/js/modules/asset-manager/registry-filters-facet.js', '../../web/js/modules/asset-manager/registry-render.js',
+                '../../web/js/modules/asset-manager/registry-events-source.js', '../../web/js/modules/asset-manager/registry-filters-query.js', '../../web/js/modules/asset-manager/registry-grid-query.js',
+                '../../web/js/modules/asset-manager/registry-filters-font.js', '../../web/js/modules/asset-manager/registry-state-group.js', '../../web/js/modules/asset-manager/registry-grid-folder.js',
+                '../../web/js/modules/asset-manager/registry-events-board.js', '../../web/js/modules/asset-manager/registry-events-preview.js', '../../web/js/modules/asset-manager/registry-events.js',
+                '../../web/js/modules/asset-manager/registry-tree-structure.js', '../../web/js/modules/asset-manager/image-codec-fallback.js', '../../web/js/modules/asset-manager/registry-filters-filter.js',
+                '../../web/js/modules/asset-manager/registry-state-structure.js', '../../web/js/modules/asset-manager/registry-session.js', '../../web/js/modules/asset-manager/registry-filters-preview.js',
+                '../../web/js/modules/asset-manager/registry-events-query.js'
+            ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
         const registryDetail = assetManager.slice(assetManager.indexOf('function renderRegistryDetail()'), assetManager.indexOf('\nfunction ', assetManager.indexOf('function renderRegistryDetail()') + 1));
         assert.match(registryDetail, /gwCall\('preview', 'renderComfyAssetActions'/);
         assert.ok(registryDetail.indexOf('${comfyActions}') < registryDetail.indexOf("${renderRegistryEditableTags(item, 'side')}"));

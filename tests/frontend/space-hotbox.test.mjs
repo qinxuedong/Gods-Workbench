@@ -25,6 +25,7 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { findJsFunctionEnd } from './asset-view-harness.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SCRIPTS = {
@@ -647,9 +648,72 @@ test('P1-1 回归：设置页 saveSpaceHotboxSettings 真实 JSON.stringify 请�
 });
 
 test('P1-2 & P1-3 回归：素材库热盒真实批量打标接线、多选非首卡不误点首卡删除，且消费 highlight 深链', () => {
-  const assetSrc = readFileSync(path.join(ROOT, 'web/js/modules/asset-manager.js'), 'utf8');
+  const assetSrc = [
+    'web/js/modules/asset-manager/detail-drawer.js',
+    'web/js/modules/asset-manager/domain-gate.js',
+    'web/js/modules/asset-manager/image-codec-fallback.js',
+    'web/js/modules/asset-manager/registry-constants.js',
+    'web/js/modules/asset-manager/registry-directory-settings.js',
+    'web/js/modules/asset-manager/registry-events-board.js',
+    'web/js/modules/asset-manager/registry-events-click.js',
+    'web/js/modules/asset-manager/registry-events-folder.js',
+    'web/js/modules/asset-manager/registry-events-group.js',
+    'web/js/modules/asset-manager/registry-events-preview.js',
+    'web/js/modules/asset-manager/registry-events-query.js',
+    'web/js/modules/asset-manager/registry-events-selection.js',
+    'web/js/modules/asset-manager/registry-events-source.js',
+    'web/js/modules/asset-manager/registry-events-structure.js',
+    'web/js/modules/asset-manager/registry-events-tag.js',
+    'web/js/modules/asset-manager/registry-events-tree.js',
+    'web/js/modules/asset-manager/registry-events.js',
+    'web/js/modules/asset-manager/registry-filters-board.js',
+    'web/js/modules/asset-manager/registry-filters-detail.js',
+    'web/js/modules/asset-manager/registry-filters-facet.js',
+    'web/js/modules/asset-manager/registry-filters-filter.js',
+    'web/js/modules/asset-manager/registry-filters-folder.js',
+    'web/js/modules/asset-manager/registry-filters-font.js',
+    'web/js/modules/asset-manager/registry-filters-group.js',
+    'web/js/modules/asset-manager/registry-filters-list.js',
+    'web/js/modules/asset-manager/registry-filters-preview.js',
+    'web/js/modules/asset-manager/registry-filters-query.js',
+    'web/js/modules/asset-manager/registry-filters-rack.js',
+    'web/js/modules/asset-manager/registry-filters-source.js',
+    'web/js/modules/asset-manager/registry-filters-structure.js',
+    'web/js/modules/asset-manager/registry-filters-tree.js',
+    'web/js/modules/asset-manager/registry-filters-version.js',
+    'web/js/modules/asset-manager/registry-filters-virtual.js',
+    'web/js/modules/asset-manager/registry-filters.js',
+    'web/js/modules/asset-manager/registry-grid-board.js',
+    'web/js/modules/asset-manager/registry-grid-folder.js',
+    'web/js/modules/asset-manager/registry-grid-group.js',
+    'web/js/modules/asset-manager/registry-grid-query.js',
+    'web/js/modules/asset-manager/registry-grid-source.js',
+    'web/js/modules/asset-manager/registry-grid-structure.js',
+    'web/js/modules/asset-manager/registry-grid-tree.js',
+    'web/js/modules/asset-manager/registry-grid.js',
+    'web/js/modules/asset-manager/registry-helpers.js',
+    'web/js/modules/asset-manager/registry-index-jobs.js',
+    'web/js/modules/asset-manager/registry-remote-actions.js',
+    'web/js/modules/asset-manager/registry-render.js',
+    'web/js/modules/asset-manager/registry-selection-board.js',
+    'web/js/modules/asset-manager/registry-selection-group.js',
+    'web/js/modules/asset-manager/registry-selection.js',
+    'web/js/modules/asset-manager/registry-session.js',
+    'web/js/modules/asset-manager/registry-state-group.js',
+    'web/js/modules/asset-manager/registry-state-structure.js',
+    'web/js/modules/asset-manager/registry-state.js',
+    'web/js/modules/asset-manager/registry-structure-menu.js',
+    'web/js/modules/asset-manager/registry-tree-board.js',
+    'web/js/modules/asset-manager/registry-tree-folder.js',
+    'web/js/modules/asset-manager/registry-tree-group.js',
+    'web/js/modules/asset-manager/registry-tree-query.js',
+    'web/js/modules/asset-manager/registry-tree-rack.js',
+    'web/js/modules/asset-manager/registry-tree-structure.js',
+    'web/js/modules/asset-manager/registry-tree-tree.js',
+    'web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(path.join(ROOT, p), 'utf8')).join('\n');
   const start = assetSrc.indexOf('(function registerAssetSpaceHotbox()');
-  const end = assetSrc.lastIndexOf('})();');
+  const end = assetSrc.indexOf(';', findJsFunctionEnd(assetSrc, assetSrc.indexOf('function registerAssetSpaceHotbox(', start))) + 1;
   assert.ok(start > 0 && end > start, '应能定位 registerAssetSpaceHotbox 代码块');
   const iifeCode = assetSrc.slice(start, end);
 
@@ -1030,9 +1094,72 @@ test('QA 阻断 2 回归：素材卡片内 input[type=checkbox] 长按 Space 正
 });
 
 test('QA 阻断 3/4/5 回归：iframe 回退父页 highlight 深链、batch_tag 不污染勾选集、send_to_canvas 打开画布面板并拉取目标列表', () => {
-  const assetSrc = readFileSync(path.join(ROOT, 'web/js/modules/asset-manager.js'), 'utf8');
+  const assetSrc = [
+    'web/js/modules/asset-manager/detail-drawer.js',
+    'web/js/modules/asset-manager/domain-gate.js',
+    'web/js/modules/asset-manager/image-codec-fallback.js',
+    'web/js/modules/asset-manager/registry-constants.js',
+    'web/js/modules/asset-manager/registry-directory-settings.js',
+    'web/js/modules/asset-manager/registry-events-board.js',
+    'web/js/modules/asset-manager/registry-events-click.js',
+    'web/js/modules/asset-manager/registry-events-folder.js',
+    'web/js/modules/asset-manager/registry-events-group.js',
+    'web/js/modules/asset-manager/registry-events-preview.js',
+    'web/js/modules/asset-manager/registry-events-query.js',
+    'web/js/modules/asset-manager/registry-events-selection.js',
+    'web/js/modules/asset-manager/registry-events-source.js',
+    'web/js/modules/asset-manager/registry-events-structure.js',
+    'web/js/modules/asset-manager/registry-events-tag.js',
+    'web/js/modules/asset-manager/registry-events-tree.js',
+    'web/js/modules/asset-manager/registry-events.js',
+    'web/js/modules/asset-manager/registry-filters-board.js',
+    'web/js/modules/asset-manager/registry-filters-detail.js',
+    'web/js/modules/asset-manager/registry-filters-facet.js',
+    'web/js/modules/asset-manager/registry-filters-filter.js',
+    'web/js/modules/asset-manager/registry-filters-folder.js',
+    'web/js/modules/asset-manager/registry-filters-font.js',
+    'web/js/modules/asset-manager/registry-filters-group.js',
+    'web/js/modules/asset-manager/registry-filters-list.js',
+    'web/js/modules/asset-manager/registry-filters-preview.js',
+    'web/js/modules/asset-manager/registry-filters-query.js',
+    'web/js/modules/asset-manager/registry-filters-rack.js',
+    'web/js/modules/asset-manager/registry-filters-source.js',
+    'web/js/modules/asset-manager/registry-filters-structure.js',
+    'web/js/modules/asset-manager/registry-filters-tree.js',
+    'web/js/modules/asset-manager/registry-filters-version.js',
+    'web/js/modules/asset-manager/registry-filters-virtual.js',
+    'web/js/modules/asset-manager/registry-filters.js',
+    'web/js/modules/asset-manager/registry-grid-board.js',
+    'web/js/modules/asset-manager/registry-grid-folder.js',
+    'web/js/modules/asset-manager/registry-grid-group.js',
+    'web/js/modules/asset-manager/registry-grid-query.js',
+    'web/js/modules/asset-manager/registry-grid-source.js',
+    'web/js/modules/asset-manager/registry-grid-structure.js',
+    'web/js/modules/asset-manager/registry-grid-tree.js',
+    'web/js/modules/asset-manager/registry-grid.js',
+    'web/js/modules/asset-manager/registry-helpers.js',
+    'web/js/modules/asset-manager/registry-index-jobs.js',
+    'web/js/modules/asset-manager/registry-remote-actions.js',
+    'web/js/modules/asset-manager/registry-render.js',
+    'web/js/modules/asset-manager/registry-selection-board.js',
+    'web/js/modules/asset-manager/registry-selection-group.js',
+    'web/js/modules/asset-manager/registry-selection.js',
+    'web/js/modules/asset-manager/registry-session.js',
+    'web/js/modules/asset-manager/registry-state-group.js',
+    'web/js/modules/asset-manager/registry-state-structure.js',
+    'web/js/modules/asset-manager/registry-state.js',
+    'web/js/modules/asset-manager/registry-structure-menu.js',
+    'web/js/modules/asset-manager/registry-tree-board.js',
+    'web/js/modules/asset-manager/registry-tree-folder.js',
+    'web/js/modules/asset-manager/registry-tree-group.js',
+    'web/js/modules/asset-manager/registry-tree-query.js',
+    'web/js/modules/asset-manager/registry-tree-rack.js',
+    'web/js/modules/asset-manager/registry-tree-structure.js',
+    'web/js/modules/asset-manager/registry-tree-tree.js',
+    'web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(path.join(ROOT, p), 'utf8')).join('\n');
   const start = assetSrc.indexOf('(function registerAssetSpaceHotbox()');
-  const end = assetSrc.lastIndexOf('})();');
+  const end = assetSrc.indexOf(';', findJsFunctionEnd(assetSrc, assetSrc.indexOf('function registerAssetSpaceHotbox(', start))) + 1;
   const iifeCode = assetSrc.slice(start, end);
 
   let registeredProvider = null;
@@ -1091,6 +1218,8 @@ test('QA 阻断 3/4/5 回归：iframe 回退父页 highlight 深链、batch_tag 
     postToParent: () => {},
     GLOBAL_AGENT_KEY_MESSAGE: 'gw:agent-key',
   };
+  sandbox.setRegistryManageMode = (value) => { sandbox.registryManageMode = value; };
+  sandbox.setRegistryBulkPanel = (value) => { sandbox.registryBulkPanel = value; };
   const ctx = vm.createContext(sandbox);
   vm.runInContext(iifeCode, ctx);
 
@@ -1119,9 +1248,72 @@ test('QA R2 回归：settings.html #spaceHotboxEnabledToggle 使用项目滑动�
     '#spaceHotboxEnabledToggle 必须使用 toggle hw-slide-toggle 与 hw-slide-peg 可见滑动开关结构',
   );
 
-  const assetSrc = readFileSync(path.join(ROOT, 'web/js/modules/asset-manager.js'), 'utf8');
+  const assetSrc = [
+    'web/js/modules/asset-manager/detail-drawer.js',
+    'web/js/modules/asset-manager/domain-gate.js',
+    'web/js/modules/asset-manager/image-codec-fallback.js',
+    'web/js/modules/asset-manager/registry-constants.js',
+    'web/js/modules/asset-manager/registry-directory-settings.js',
+    'web/js/modules/asset-manager/registry-events-board.js',
+    'web/js/modules/asset-manager/registry-events-click.js',
+    'web/js/modules/asset-manager/registry-events-folder.js',
+    'web/js/modules/asset-manager/registry-events-group.js',
+    'web/js/modules/asset-manager/registry-events-preview.js',
+    'web/js/modules/asset-manager/registry-events-query.js',
+    'web/js/modules/asset-manager/registry-events-selection.js',
+    'web/js/modules/asset-manager/registry-events-source.js',
+    'web/js/modules/asset-manager/registry-events-structure.js',
+    'web/js/modules/asset-manager/registry-events-tag.js',
+    'web/js/modules/asset-manager/registry-events-tree.js',
+    'web/js/modules/asset-manager/registry-events.js',
+    'web/js/modules/asset-manager/registry-filters-board.js',
+    'web/js/modules/asset-manager/registry-filters-detail.js',
+    'web/js/modules/asset-manager/registry-filters-facet.js',
+    'web/js/modules/asset-manager/registry-filters-filter.js',
+    'web/js/modules/asset-manager/registry-filters-folder.js',
+    'web/js/modules/asset-manager/registry-filters-font.js',
+    'web/js/modules/asset-manager/registry-filters-group.js',
+    'web/js/modules/asset-manager/registry-filters-list.js',
+    'web/js/modules/asset-manager/registry-filters-preview.js',
+    'web/js/modules/asset-manager/registry-filters-query.js',
+    'web/js/modules/asset-manager/registry-filters-rack.js',
+    'web/js/modules/asset-manager/registry-filters-source.js',
+    'web/js/modules/asset-manager/registry-filters-structure.js',
+    'web/js/modules/asset-manager/registry-filters-tree.js',
+    'web/js/modules/asset-manager/registry-filters-version.js',
+    'web/js/modules/asset-manager/registry-filters-virtual.js',
+    'web/js/modules/asset-manager/registry-filters.js',
+    'web/js/modules/asset-manager/registry-grid-board.js',
+    'web/js/modules/asset-manager/registry-grid-folder.js',
+    'web/js/modules/asset-manager/registry-grid-group.js',
+    'web/js/modules/asset-manager/registry-grid-query.js',
+    'web/js/modules/asset-manager/registry-grid-source.js',
+    'web/js/modules/asset-manager/registry-grid-structure.js',
+    'web/js/modules/asset-manager/registry-grid-tree.js',
+    'web/js/modules/asset-manager/registry-grid.js',
+    'web/js/modules/asset-manager/registry-helpers.js',
+    'web/js/modules/asset-manager/registry-index-jobs.js',
+    'web/js/modules/asset-manager/registry-remote-actions.js',
+    'web/js/modules/asset-manager/registry-render.js',
+    'web/js/modules/asset-manager/registry-selection-board.js',
+    'web/js/modules/asset-manager/registry-selection-group.js',
+    'web/js/modules/asset-manager/registry-selection.js',
+    'web/js/modules/asset-manager/registry-session.js',
+    'web/js/modules/asset-manager/registry-state-group.js',
+    'web/js/modules/asset-manager/registry-state-structure.js',
+    'web/js/modules/asset-manager/registry-state.js',
+    'web/js/modules/asset-manager/registry-structure-menu.js',
+    'web/js/modules/asset-manager/registry-tree-board.js',
+    'web/js/modules/asset-manager/registry-tree-folder.js',
+    'web/js/modules/asset-manager/registry-tree-group.js',
+    'web/js/modules/asset-manager/registry-tree-query.js',
+    'web/js/modules/asset-manager/registry-tree-rack.js',
+    'web/js/modules/asset-manager/registry-tree-structure.js',
+    'web/js/modules/asset-manager/registry-tree-tree.js',
+    'web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(path.join(ROOT, p), 'utf8')).join('\n');
   const start = assetSrc.indexOf('(function registerAssetSpaceHotbox()');
-  const end = assetSrc.lastIndexOf('})();');
+  const end = assetSrc.indexOf(';', findJsFunctionEnd(assetSrc, assetSrc.indexOf('function registerAssetSpaceHotbox(', start))) + 1;
   const iifeCode = assetSrc.slice(start, end);
 
   let registeredProvider = null;
@@ -1163,6 +1355,8 @@ test('QA R2 回归：settings.html #spaceHotboxEnabledToggle 使用项目滑动�
     postToParent: () => {},
     GLOBAL_AGENT_KEY_MESSAGE: 'gw:agent-key',
   };
+  sandbox.setRegistryManageMode = (value) => { sandbox.registryManageMode = value; };
+  sandbox.setRegistryBulkPanel = (value) => { sandbox.registryBulkPanel = value; };
   const ctx = vm.createContext(sandbox);
   vm.runInContext(iifeCode, ctx);
 

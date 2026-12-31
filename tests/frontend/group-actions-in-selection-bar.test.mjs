@@ -1,3 +1,4 @@
+import { findJsBlockEnd, findJsFunctionEnd, openAssetModuleHost } from './asset-view-harness.mjs';
 // Copyright 2026 qinxuedong (Gods-Workbench Authors)
 // SPDX-License-Identifier: FSL-1.1-Apache-2.0
 //
@@ -12,7 +13,70 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const src = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+const src = [
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 const css = readFileSync(
     path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/css/pages/asset-manager.css'),
     'utf8',
@@ -20,8 +84,9 @@ const css = readFileSync(
 
 function sliceBetween(startMarker, endMarker) {
     const start = src.indexOf(startMarker);
+    const blockEnd = /function\s+[A-Za-z_$][\w$]*\s*\(/.test(startMarker) ? findJsFunctionEnd(src, start) : (/^\s*if\s*\(/.test(startMarker) ? findJsBlockEnd(src, start) : -1);
+    const end = blockEnd > start ? blockEnd : src.indexOf(endMarker, start + startMarker.length);
     assert.ok(start >= 0, `产品源码缺少起点：${startMarker}`);
-    const end = src.indexOf(endMarker, start + startMarker.length);
     assert.ok(end > start, `产品源码缺少终点：${endMarker}`);
     return src.slice(start, end);
 }
@@ -45,10 +110,12 @@ const syncCode = sliceBetween(
     'function syncRegistrySelectionDom(',
     'function clearRegistrySelectionDom(',
 );
-const delegateCode = sliceBetween(
-    "if(target.closest?.('[data-registry-group-selected]'))",
-    "if(target.closest?.('[data-registry-structure-merge]'))",
-);
+const delegateCode = (() => {
+    const first = src.indexOf("if(target.closest?.('[data-registry-group-selected]'))");
+    const second = src.indexOf("if(target.closest?.('[data-registry-group-remove]'))", first + 1);
+    assert.ok(first >= 0 && second > first, '分组加入/移出点击委托分支必须相邻存在');
+    return src.slice(first, findJsBlockEnd(src, second));
+})();
 
 const ASSETS = [
     { id: 'asset-1', name: '甲', size: 1024 },
@@ -302,11 +369,11 @@ test('AC5 窄宽布局契约：文档滚动断点下浮窗锚定视口、面板�
     // 布局实测（视口内、不压网格、横向滚动后热区可点）由浏览器矩阵脚本取证，不在此冒充。
 });
 
-test('AC5 窄宽留白：网格尾部按浮窗实测高度写 --registry-dock-h，浮窗消失后清除', () => {
+test('AC5 窄宽留白：网格尾部按浮窗实测高度写 --registry-dock-h，浮窗消失后清除', async () => {
     const dockSpaceStart = src.indexOf('function syncRegistryDockSpace(');
-    const dockSpaceEnd = src.indexOf('\n}', dockSpaceStart);
+    const dockSpaceEnd = dockSpaceStart >= 0 ? findJsFunctionEnd(src, dockSpaceStart) : -1;
     assert.ok(dockSpaceStart >= 0 && dockSpaceEnd > dockSpaceStart, '产品源码缺少 syncRegistryDockSpace');
-    const dockSpaceCode = src.slice(dockSpaceStart, dockSpaceEnd + 2);
+    const dockSpaceCode = src.slice(dockSpaceStart, dockSpaceEnd);
     assert.ok(dockSpaceCode.startsWith('function syncRegistryDockSpace('), '产品源码缺少 syncRegistryDockSpace');
 
     const makeContent = () => {
@@ -327,25 +394,28 @@ test('AC5 窄宽留白：网格尾部按浮窗实测高度写 --registry-dock-h�
         disconnect() { disconnected += 1; }
     }
 
-    // 1) 浮窗存在：写入实测高度（向上取整），并挂上观察器跟随换行行数变化。
-    const content = makeContent();
-    const dock = { getBoundingClientRect: () => ({ height: 110.4 }) };
-    const sandbox = { content, dock, ResizeObserver: FakeResizeObserver, registryDockSpaceObserver: null };
-    vm.createContext(sandbox);
-    vm.runInContext(dockSpaceCode, sandbox);
-    vm.runInContext('syncRegistryDockSpace(content, dock)', sandbox);
-    assert.equal(content.props.get('--registry-dock-h'), '111px', '须按浮窗实测高度留白');
-    assert.ok(observed && observed.target === dock, '须观察浮窗尺寸变化');
-    observed.callback();
-    assert.equal(content.props.get('--registry-dock-h'), '111px', '尺寸变化时重算留白');
+    const h = await openAssetModuleHost();
+    try {
+        h.patchGlobal('ResizeObserver', FakeResizeObserver);
+        const syncRegistryDockSpace = await h.get('syncRegistryDockSpace');
+        // 1) 浮窗存在：写入实测高度（向上取整），并挂上观察器跟随换行行数变化。
+        const content = makeContent();
+        const dock = { getBoundingClientRect: () => ({ height: 110.4 }) };
+        syncRegistryDockSpace(content, dock);
+        assert.equal(content.props.get('--registry-dock-h'), '111px', '须按浮窗实测高度留白');
+        assert.ok(observed && observed.target === dock, '须观察浮窗尺寸变化');
+        observed.callback();
+        assert.equal(content.props.get('--registry-dock-h'), '111px', '尺寸变化时重算留白');
 
-    // 2) 浮窗消失：清掉留白并断开观察器，避免残留空白。
-    vm.runInContext('syncRegistryDockSpace(content, null)', sandbox);
-    assert.equal(content.props.has('--registry-dock-h'), false, '浮窗消失后须清除留白');
-    assert.ok(disconnected >= 1, '浮窗消失后须断开尺寸观察');
+        // 2) 浮窗消失：清掉留白并断开观察器，避免残留空白。
+        syncRegistryDockSpace(content, null);
+        assert.equal(content.props.has('--registry-dock-h'), false, '浮窗消失后须清除留白');
+        assert.ok(disconnected >= 1, '浮窗消失后须断开尺寸观察');
 
-    // 3) 无内容容器时不抛错（清空选择的早期路径）。
-    vm.runInContext('syncRegistryDockSpace(null, dock)', sandbox);
+        // 3) 无内容容器时不抛错（清空选择的早期路径）。
+        syncRegistryDockSpace(null, dock);
+    } finally {
+        h.dispose();
+    }
 });
-
 console.log('QIN-679 group actions in selection bar contracts passed');

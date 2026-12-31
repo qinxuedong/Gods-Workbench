@@ -1,13 +1,75 @@
+import { findJsBlockEnd } from './asset-view-harness.mjs';
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import test from "node:test";
+import test, {after} from "node:test";
+import {openAssetModuleHost} from "./asset-view-harness.mjs";
 
 const repoRoot = process.cwd();
-const managerSource = readFileSync(
-  path.join(repoRoot, "web/js/modules/asset-manager.js"),
-  "utf8",
-);
+const managerSource = [
+    'web/js/modules/asset-manager/detail-drawer.js',
+    'web/js/modules/asset-manager/domain-gate.js',
+    'web/js/modules/asset-manager/image-codec-fallback.js',
+    'web/js/modules/asset-manager/registry-constants.js',
+    'web/js/modules/asset-manager/registry-directory-settings.js',
+    'web/js/modules/asset-manager/registry-events-board.js',
+    'web/js/modules/asset-manager/registry-events-click.js',
+    'web/js/modules/asset-manager/registry-events-folder.js',
+    'web/js/modules/asset-manager/registry-events-group.js',
+    'web/js/modules/asset-manager/registry-events-preview.js',
+    'web/js/modules/asset-manager/registry-events-query.js',
+    'web/js/modules/asset-manager/registry-events-selection.js',
+    'web/js/modules/asset-manager/registry-events-source.js',
+    'web/js/modules/asset-manager/registry-events-structure.js',
+    'web/js/modules/asset-manager/registry-events-tag.js',
+    'web/js/modules/asset-manager/registry-events-tree.js',
+    'web/js/modules/asset-manager/registry-events.js',
+    'web/js/modules/asset-manager/registry-filters-board.js',
+    'web/js/modules/asset-manager/registry-filters-detail.js',
+    'web/js/modules/asset-manager/registry-filters-facet.js',
+    'web/js/modules/asset-manager/registry-filters-filter.js',
+    'web/js/modules/asset-manager/registry-filters-folder.js',
+    'web/js/modules/asset-manager/registry-filters-font.js',
+    'web/js/modules/asset-manager/registry-filters-group.js',
+    'web/js/modules/asset-manager/registry-filters-list.js',
+    'web/js/modules/asset-manager/registry-filters-preview.js',
+    'web/js/modules/asset-manager/registry-filters-query.js',
+    'web/js/modules/asset-manager/registry-filters-rack.js',
+    'web/js/modules/asset-manager/registry-filters-source.js',
+    'web/js/modules/asset-manager/registry-filters-structure.js',
+    'web/js/modules/asset-manager/registry-filters-tree.js',
+    'web/js/modules/asset-manager/registry-filters-version.js',
+    'web/js/modules/asset-manager/registry-filters-virtual.js',
+    'web/js/modules/asset-manager/registry-filters.js',
+    'web/js/modules/asset-manager/registry-grid-board.js',
+    'web/js/modules/asset-manager/registry-grid-folder.js',
+    'web/js/modules/asset-manager/registry-grid-group.js',
+    'web/js/modules/asset-manager/registry-grid-query.js',
+    'web/js/modules/asset-manager/registry-grid-source.js',
+    'web/js/modules/asset-manager/registry-grid-structure.js',
+    'web/js/modules/asset-manager/registry-grid-tree.js',
+    'web/js/modules/asset-manager/registry-grid.js',
+    'web/js/modules/asset-manager/registry-helpers.js',
+    'web/js/modules/asset-manager/registry-index-jobs.js',
+    'web/js/modules/asset-manager/registry-remote-actions.js',
+    'web/js/modules/asset-manager/registry-render.js',
+    'web/js/modules/asset-manager/registry-selection-board.js',
+    'web/js/modules/asset-manager/registry-selection-group.js',
+    'web/js/modules/asset-manager/registry-selection.js',
+    'web/js/modules/asset-manager/registry-session.js',
+    'web/js/modules/asset-manager/registry-state-group.js',
+    'web/js/modules/asset-manager/registry-state-structure.js',
+    'web/js/modules/asset-manager/registry-state.js',
+    'web/js/modules/asset-manager/registry-structure-menu.js',
+    'web/js/modules/asset-manager/registry-tree-board.js',
+    'web/js/modules/asset-manager/registry-tree-folder.js',
+    'web/js/modules/asset-manager/registry-tree-group.js',
+    'web/js/modules/asset-manager/registry-tree-query.js',
+    'web/js/modules/asset-manager/registry-tree-rack.js',
+    'web/js/modules/asset-manager/registry-tree-structure.js',
+    'web/js/modules/asset-manager/registry-tree-tree.js',
+    'web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(path.join(repoRoot, p), "utf8",)).join('\n');
 const settingsSource = [
   "web/js/modules/asset-manager/settings.js",
   "web/js/modules/asset-manager/settings-state.js",
@@ -23,16 +85,32 @@ const settingsSource = [
   "web/js/modules/asset-manager/settings-templates.js",
   "web/js/modules/asset-manager/settings-thumbnails.js",
   "web/js/modules/asset-manager/settings-thumbnails-render.js",
+  'web/js/modules/asset-manager/registry-directory-settings.js',
 ].map((rel) => readFileSync(path.join(repoRoot, rel), "utf8")).join("\n");
 
 function sliceBetween(source, startMarker, endMarker) {
   const start = source.indexOf(startMarker);
-  const end = source.indexOf(endMarker, start);
+  const blockEnd = /(?:function\s+[A-Za-z_$][\w$]*\s*\(|\bif\s*\()/.test(startMarker) ? findJsBlockEnd(source, start) : -1;
+  const end = blockEnd > start ? blockEnd : source.indexOf(endMarker, start + startMarker.length);
   assert.ok(start >= 0 && end > start, `missing slice: ${startMarker} .. ${endMarker}`);
   return source.slice(start, end);
 }
 
-function createDirectoryLoaderHarness({
+const nativeSetTimeoutForDir = globalThis.setTimeout;
+const nativeClearTimeoutForDir = globalThis.clearTimeout;
+let dirLoadHostPromise = null;
+const dirFetchHook = { fetchImpl: null };
+function getDirLoadHost() {
+  if (!dirLoadHostPromise) {
+    dirLoadHostPromise = openAssetModuleHost({
+      fetchImpl: (url, init) => dirFetchHook.fetchImpl(url, init),
+    });
+  }
+  return dirLoadHostPromise;
+}
+after(async () => { if (dirLoadHostPromise) (await dirLoadHostPromise).dispose(); });
+
+async function createDirectoryLoaderHarness({
   principalDelay = 0,
   principalError = null,
   storageImpl = async () => ({ dirs: { local: "/data/local", upload: "/data/upload", generated: "/data/gen" }, revision: 1 }),
@@ -41,11 +119,10 @@ function createDirectoryLoaderHarness({
   tauriUploadCallImpl = async () => {},
   useFakeTimers = false,
 } = {}) {
-  const loaderSource = sliceBetween(
-    managerSource,
-    "async function loadGlobalDirectorySettings()",
-    "let pendingPurgeRoot = null;",
-  );
+  const h = await getDirLoadHost();
+  await h.setState('registryPrincipal', { role: 'admin', local_mode: true }).catch(() => {});
+  await h.setState('directorySettingsReady', false);
+  await h.setState('directorySettingsError', '');
   const timers = [];
   const clearedTimers = new Set();
   let nextTimerId = 1;
@@ -55,105 +132,75 @@ function createDirectoryLoaderHarness({
         timers.push({ id, fn, ms });
         return id;
       }
-    : setTimeout;
+    : nativeSetTimeoutForDir;
   const fakeClearTimeout = useFakeTimers
     ? (id) => {
         clearedTimers.add(id);
       }
-    : clearTimeout;
+    : nativeClearTimeoutForDir;
+  h.patchGlobal('setTimeout', fakeSetTimeout);
+  h.patchGlobal('clearTimeout', fakeClearTimeout);
+  if (tauriMode) {
+    h.patchGlobal('__TAURI__', { core: { invoke: (command, args) => tauriUploadCallImpl(command, args) } });
+  } else {
+    h.patchGlobal('__TAURI__', undefined);
+  }
 
-  const state = {
-    storageSettingsState: { open: false },
-    directorySettingsError: "",
-    directorySettingsReady: false,
-    currentStatusText: "准备就绪",
-    registryFacets: { kinds: [], categories: [], tags: [], collections: [], roots: [] },
-    registryStatus: { overview: { roots: [] } },
-    gwCalls: [],
+  dirFetchHook.fetchImpl = async (url, init) => {
+    const u = String(url);
+    const jsonResp = (data) => ({ ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => data, text: async () => JSON.stringify(data) });
+    if (u.includes('/api/asset-auth/status')) {
+      return jsonResp({ principal: { role: 'admin', local_mode: true } });
+    }
+    if (u.includes('/api/storage-settings/roots')) {
+      const data = await rootsImpl(init);
+      return jsonResp(data);
+    }
+    if (u.endsWith('/api/storage-settings') || u.includes('/api/storage-settings?')) {
+      const data = await storageImpl(init);
+      return jsonResp(data);
+    }
+    if (u.includes('/api/asset-thumbnails/settings')) {
+      return jsonResp({ enabled: true, revision: 1 });
+    }
+    if (u.includes('/api/asset-registry/status')) {
+      return jsonResp({ overview: { roots: [] } });
+    }
+    if (u.includes('/api/asset-registry/facets')) {
+      return jsonResp({ kinds: [], categories: [], tags: [], collections: [], roots: [] });
+    }
+    if (u.includes('/api/workspaces')) {
+      return jsonResp({ workspaces: [], items: [] });
+    }
+    return jsonResp({});
   };
 
-  const factory = new Function(
-    "storageSettingsState",
-    "directorySettingsError",
-    "directorySettingsReady",
-    "gwCall",
-    "loadRegistryPrincipal",
-    "canManageProjectWorkspaceSettings",
-    "apiJsonResponse",
-    "assetManagerApi",
-    "canManageAllowedRoots",
-    "assetManagerHttp",
-    "applyStorageSettingsData",
-    "registryStatus",
-    "applyThumbnailSettingsSnapshot",
-    "isTauriClientMode",
-    "loadClientUploadSourceDir",
-    "currentStatusText",
-    "setStatus",
-    "registryFacets",
-    "setTimeout",
-    "clearTimeout",
-    `${loaderSource}; return {
-      loadGlobalDirectorySettings,
-      cancelGlobalDirectorySettingsLoad,
-      getState: () => ({
-        directorySettingsReady,
-        directorySettingsError,
-        currentStatusText,
-      }),
-    };`,
-  );
-
-  const runtime = factory(
-    state.storageSettingsState,
-    state.directorySettingsError,
-    state.directorySettingsReady,
-    (domain, method, ...args) => {
-      state.gwCalls.push([domain, method, ...args]);
-      if (domain === "upload" && method === "loadClientUploadSourceDir") {
-        return tauriUploadCallImpl();
-      }
-      return undefined;
-    },
-    async () => {
-      if (principalDelay > 0) {
-        await new Promise((resolve) => setTimeout(resolve, principalDelay));
-      }
-      if (principalError) throw principalError;
-    },
-    () => true,
-    async (req) => {
-      if (typeof req === "function") return await req();
-      return await req;
-    },
-    {
-      getStorageSettings: () => storageImpl(),
-      getThumbnailSettings: () => Promise.resolve({ mode: "default" }),
-      getRegistryStatus: () => Promise.resolve({ ready: true }),
-      getRegistryFacets: () => Promise.resolve({ roots: [] }),
-    },
-    () => true,
-    {
-      request: (url, init) => {
-        if (url === "/api/storage-settings/roots") return rootsImpl(init);
-        return Promise.resolve({ active_workspace_id: "ws_local_01" });
-      },
-    },
-    () => {},
-    state.registryStatus,
-    () => {},
-    () => tauriMode,
-    async () => {},
-    state.currentStatusText,
-    () => {},
-    state.registryFacets,
-    fakeSetTimeout,
-    fakeClearTimeout,
-  );
-
+  const nsStruct = await h.importRel('registry-state-structure.js');
+  const rsMod = await h.importRel('registry-constants.js');
+  const queueArr = rsMod.deferredDomainQueue || [];
+  const loadFn = await h.get('loadGlobalDirectorySettings');
+  const cancelFn = await h.get('cancelGlobalDirectorySettingsLoad');
+  const state = {
+    get storageSettingsState() { return nsStruct.storageSettingsState; },
+    get directorySettingsError() { return nsStruct.directorySettingsError; },
+    get directorySettingsReady() { return nsStruct.directorySettingsReady; },
+    get currentStatusText() { return nsStruct.currentStatusText; },
+    get registryFacets() { return nsStruct.registryFacets; },
+    get registryStatus() { return nsStruct.registryStatus; },
+    get gwCalls() { return queueArr.filter(j => j.kind === 'call').map(j => [j.domain, j.fn]); },
+  };
   return {
+    runtime: {
+      loadGlobalDirectorySettings: (...args) => loadFn(...args),
+      cancelGlobalDirectorySettingsLoad: (...args) => cancelFn(...args),
+      getState: () => ({
+        directorySettingsReady: nsStruct.directorySettingsReady,
+        directorySettingsError: nsStruct.directorySettingsError,
+        currentStatusText: nsStruct.currentStatusText,
+        registryFacets: nsStruct.registryFacets,
+      }),
+    },
     state,
-    runtime,
     flushTimersMinMs(minMs) {
       for (const t of timers.slice()) {
         if (!clearedTimers.has(t.id) && t.ms <= minMs) {
@@ -254,7 +301,7 @@ function createDataLocationHarness({ fetchImpl, useFakeTimers = false } = {}) {
 }
 
 test("QIN-636: 目录设置正常与空态可在 3s 内渲染并在完成后标为 ready", async () => {
-  const { runtime, state } = createDirectoryLoaderHarness();
+  const { runtime, state } = await createDirectoryLoaderHarness();
   const pending = runtime.loadGlobalDirectorySettings();
   assert.equal(runtime.getState().directorySettingsReady, false);
   assert.equal(runtime.getState().directorySettingsError, "");
@@ -271,7 +318,7 @@ test("QIN-636: 目录设置正常与空态可在 3s 内渲染并在完成后标�
 test("QIN-636: 8s 超时中止请求并展示重试，9s/20s 迟到返回不覆盖", async () => {
   let resolveSlowStorage;
   let aborted = false;
-  const harness = createDirectoryLoaderHarness({
+  const harness = await createDirectoryLoaderHarness({
     useFakeTimers: true,
     storageImpl: () => new Promise((resolve) => {
       resolveSlowStorage = resolve;
@@ -301,7 +348,7 @@ test("QIN-636: 8s 超时中止请求并展示重试，9s/20s 迟到返回不覆�
 });
 
 test("QIN-636: Tauri 客户端模式读取上传源目录挂起时在 3s 降级，不阻塞目录设置就绪", async () => {
-  const harness = createDirectoryLoaderHarness({
+  const harness = await createDirectoryLoaderHarness({
     useFakeTimers: true,
     tauriMode: true,
     tauriUploadCallImpl: () => new Promise(() => {}),
@@ -319,7 +366,7 @@ test("QIN-636: Tauri 客户端模式读取上传源目录挂起时在 3s 降级�
 test("QIN-636: 重试与乱序防覆盖——旧代际失败不得覆盖新代际成功，取消后旧请求不写回", async () => {
   let rejectFirst;
   let attempt = 0;
-  const harness = createDirectoryLoaderHarness({
+  const harness = await createDirectoryLoaderHarness({
     storageImpl: () => {
       attempt += 1;
       if (attempt === 1) {

@@ -103,6 +103,7 @@ TELEMETRY_JS = REPO_ROOT / "web" / "js" / "core" / "hardware-telemetry.js"
 EPISODE_JS = REPO_ROOT / "web" / "js" / "modules" / "episode-pipeline.js"
 CANVAS_LIST_JS = REPO_ROOT / "web" / "js" / "modules" / "canvas-list.js"
 ASSET_MANAGER_JS = REPO_ROOT / "web" / "js" / "modules" / "asset-manager.js"
+ASSET_MANAGER_DIR = ASSET_MANAGER_JS.parent / "asset-manager"
 
 
 def _assert_contains(source: str, pattern: str, label: str) -> None:
@@ -156,7 +157,9 @@ def test_canvas_list_normalize_project_covers_project_id():
 
 def test_asset_manager_normalizes_project_id():
     """素材库管理页：未归一化时 activeProjectId 为空、项目看板不加载。"""
-    js = _read(ASSET_MANAGER_JS)
+    main_js = _read(ASSET_MANAGER_JS)
+    deep_rel = sorted(set(re.findall(r"from\s*['\"]\./asset-manager/([a-z-]+\.js)['\"]", main_js)))
+    js = "\n".join(_read(ASSET_MANAGER_DIR / name) for name in deep_rel)
     _assert_contains(js, r"id\s*:\s*item\.id\s*\|\|\s*item\.project_id", "asset-manager 列表摄取")
     _assert_contains(js, r"data\.project\.id\s*\|\|\s*data\.project\.project_id", "asset-manager 新建响应")
 

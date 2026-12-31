@@ -3,9 +3,88 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { openAssetModuleHost } from './asset-view-harness.mjs';
 
 const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
-const managerJs = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/settings-data-location.js', '../../web/js/modules/asset-manager/settings-directory-browser.js', '../../web/js/modules/asset-manager/settings-index-jobs-render.js', '../../web/js/modules/asset-manager/settings-index-jobs.js', '../../web/js/modules/asset-manager/settings-preferences.js', '../../web/js/modules/asset-manager/settings-roots-actions.js', '../../web/js/modules/asset-manager/settings-roots-render.js', '../../web/js/modules/asset-manager/settings-roots.js', '../../web/js/modules/asset-manager/settings-state.js', '../../web/js/modules/asset-manager/settings-storage.js', '../../web/js/modules/asset-manager/settings-templates.js', '../../web/js/modules/asset-manager/settings-thumbnails-render.js', '../../web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const managerJs = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/settings.js',
+    '../../web/js/modules/asset-manager/settings-data-location.js',
+    '../../web/js/modules/asset-manager/settings-directory-browser.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs-render.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs.js',
+    '../../web/js/modules/asset-manager/settings-preferences.js',
+    '../../web/js/modules/asset-manager/settings-roots-actions.js',
+    '../../web/js/modules/asset-manager/settings-roots-render.js',
+    '../../web/js/modules/asset-manager/settings-roots.js',
+    '../../web/js/modules/asset-manager/settings-state.js',
+    '../../web/js/modules/asset-manager/settings-storage.js',
+    '../../web/js/modules/asset-manager/settings-templates.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails-render.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 /**
  * 健壮辅助函数：利用大括号与小括号配对平衡算法从 JS 源码中提取完整函数定义，
@@ -198,200 +277,85 @@ test('AC2: 真实逻辑执行断言 - registryNavFolderMatches fail-closed 拦�
     assert.equal(match(itemNoRoot), false, '无根字段即便子目录名字相同也必须拦截');
 });
 
-test('AC1 & AC2: 端到端路由行为断言 - 真实执行 selectAssetTreeNode 从 LUT 看板切入挂载子目录，断言查询串与网格条数', () => {
-    // 构造沙盒，注入真实源码提取的函数链
-    const sandbox = {
-        activeTab: 'lut',
-        registryKind: 'lut',
-        registryQuery: 'scene1',
-        registryStatCategory: 'effect',
-        registryCollectionId: '',
-        registryRootId: '',
-        registryRecentDays: 0,
-        registrySort: 'newest',
-        registryProjectFilterId: '',
-        registryIncludeTags: new Set(['cinematic']),
-        registryExcludeTags: new Set(),
-        registryGroupSimilar: false,
-        registryGroupMode: 'none',
-        selectedRegistryAssetId: '',
-        registryDetail: null,
-        registrySelectedIds: new Set(),
-        captureRegistrySessionSelection: () => {},
-        registryPageLoading: false,
-        registryNextOffset: 0,
-        registryNextCursor: '',
-        registryPageHasMore: false,
-        registryVirtualState: {},
-        resetRegistryAssetStructures: () => {},
-        expandAssetTreeAncestors: () => {},
-        assetTreeUserBoards: () => [{ id: 'board-1', rootId: 'root-1', name: '挂载根1', category: '' }],
-        assetTreeGlobalRootsList: () => [{ id: 'root-1', name: '挂载根1' }],
-        resetBoardSelections: () => {},
-        renderBoardNavigation: () => {},
-        loadCustomBoardFolderDirectories: async () => {},
-        activateAssetBoard: async () => {},
-        boardSourceSelection: { 'board-1': '' },
-        boardFolderSelection: { 'board-1': '' },
-        assetRackExpandedFolders: new Set(),
-        saveAssetRackExpandedFolders: () => {},
-        savedScrollPositions: {},
-        refreshRegistryAssets: async () => {},
-        setStatus: () => {},
-        registryNavFolder: { rootId: '', path: '' },
-        setRegistryNavFolder: (v) => { sandbox.registryNavFolder = v; },
-        registryRackSnapshot: null,
-        setRegistryRackSnapshot: (v) => { sandbox.registryRackSnapshot = v; },
-        registryAssets: [],
-        REGISTRY_PAGE_SIZE: 1500,
-        registryDynamicPageSize: () => 100,
-        URLSearchParams: URLSearchParams,
-        assetBoardById: (id) => ({ id, system: id === 'registry', category: '' }),
-        clearAssetRackFolder: () => {},
-        activeProjectId: '',
-        registryProjectEntityFilter: null,
-        toggleAssetTreeNode: () => {},
-        assetTreeResolveRootPath: () => '',
-        pathCompareKey: (k) => String(k || ''),
-        // QIN-682：registryQueryString 现在经 registryExpandFolderPathForQuery 把剥口径
-        // 路径还原成后端 relpath 口径；本沙盒未注入来源前缀解析链，按无前缀恒等处理。
-        registryExpandFolderPathForQuery: (_rootId, path) => String(path || ''),
-        gwCall: (domain, fn, ...args) => {
-            if (fn === 'selectAssetRackFolder') return sandbox.selectAssetRackFolder(...args);
-            if (fn === 'clearAssetRackFolder') return sandbox.clearAssetRackFolder?.(...args);
-            return Promise.resolve();
-        }
-    };
-
-    sandbox.assetRackBoard = () => {
-        if(sandbox.activeTab === 'board-1') return { id: 'board-1', sourceBoard: true, rootId: 'root-1' };
-        return null;
-    };
-
-    vm.createContext(sandbox);
-
-    // 运行真实函数定义
-    vm.runInContext(extractFunction(managerJs, 'applyRegistryFilterDefinition'), sandbox);
-    vm.runInContext(extractFunction(managerJs, 'selectAssetRackFolder'), sandbox);
-    vm.runInContext(extractFunction(managerJs, 'registryQueryString'), sandbox);
-    vm.runInContext(extractFunction(managerJs, 'selectAssetTreeNode'), sandbox);
-
-    // 1. 模拟素材库数据：包含属于挂载根的普通图片素材（非 LUT）
-    const sampleAssets = [
-        { id: 'img-1', kind: 'image', storage_root_id: 'root-1', path: 'shots/2026/scene_a.png' }
-    ];
-
-    // 2. 真实调用 selectAssetTreeNode 点击挂载子目录
-    sandbox.selectAssetTreeNode('mine:root:root-1::shots/2026');
-
-    // 3. 核心断言：QIN-599 移除来源看板后，从 LUT 看板点击挂载子目录应回落到资产总览并彻底重置过滤
-    assert.equal(sandbox.activeTab, 'registry', 'activeTab 必须回到资产总览 registry（不再切到已删除的来源看板）');
-    assert.equal(sandbox.registryKind, '', '切入挂载目录时 registryKind 必须彻底清空，严禁残留 lut');
-    assert.equal(sandbox.registryQuery, '', 'query 必须彻底清空');
-    assert.equal(sandbox.registryStatCategory, '', 'category 必须重置为空');
-    assert.equal(sandbox.registryIncludeTags.size, 0, '标签集合必须被清空');
-
-    // 4. 核心断言：生成的真实查询串绝无残留
-    const queryString = sandbox.registryQueryString();
-    assert.doesNotMatch(queryString, /kind=lut/, '查询串绝不能带上一看板的 kind=lut 残留');
-    assert.doesNotMatch(queryString, /category=effect/, '查询串绝不能带上一看板的 category 残留');
-    assert.doesNotMatch(queryString, /search=scene1/, '查询串绝不能带上一看板的 search 残留');
-    assert.doesNotMatch(queryString, /scene1/, '查询串绝不能带上一看板的任何 query/search 内容');
-    assert.match(queryString, /folder_path=shots%2F2026/, '查询串必须包含所选子目录 folder_path');
-
-    // 5. 核心断言：网格条数非空（消除滤空 0 条的问题）
-    // 若存在 kind=lut 残留，普通素材 img-1 会被滤为 0 条；重置后必须匹配出该素材（数量为 1）
-    const matchedItems = sampleAssets.filter(item => {
-        if(sandbox.registryKind && item.kind !== sandbox.registryKind) return false;
-        return item.storage_root_id === 'root-1';
+test('AC1 & AC2: 端到端路由行为断言 - 真实执行 selectAssetTreeNode 从 LUT 看板切入挂载子目录，断言查询串与网格条数', async () => {
+    const h = await openAssetModuleHost({
+        fetchImpl: async () => {
+            const data = { items: [], assets: [], total: 0, has_more: false, roots: [], kinds: [], facets: { roots: [] } };
+            return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => data, text: async () => JSON.stringify(data) };
+        },
     });
-    assert.equal(matchedItems.length, 1, '消除滤空：普通素材在清除残留后必须能被正确查出 1 条，数量绝非 0 条');
+    try {
+        (await h.get('setActiveTabValue'))('lut');
+        (await h.get('setRegistryKind'))('lut');
+        (await h.get('setRegistryQueryValue'))('scene1');
+        (await h.get('setRegistryStatCategory'))('effect');
+        (await h.get('setRegistryIncludeTags'))(new Set(['cinematic']));
+        (await h.get('setRegistryNavFolder'))({ rootId: '', path: '' });
+        await h.domainApi('settings');
+        await h.openGate();
+
+        const sampleAssets = [
+            { id: 'img-1', kind: 'image', storage_root_id: 'root-1', path: 'shots/2026/scene_a.png' }
+        ];
+        (await h.get('selectAssetTreeNode'))('mine:root:root-1::shots/2026');
+
+        assert.equal(await h.state('activeTab'), 'registry', 'activeTab 必须回到资产总览 registry（不再切到已删除的来源看板）');
+        assert.equal(await h.state('registryKind'), '', '切入挂载目录时 registryKind 必须彻底清空，严禁残留 lut');
+        assert.equal(await h.state('registryQuery'), '', 'query 必须彻底清空');
+        assert.equal(await h.state('registryStatCategory'), '', 'category 必须重置为空');
+        assert.equal((await h.state('registryIncludeTags')).size, 0, '标签集合必须被清空');
+
+        const queryString = (await h.get('registryQueryString'))();
+        assert.doesNotMatch(queryString, /kind=lut/, '查询串绝不能带上一看板的 kind=lut 残留');
+        assert.doesNotMatch(queryString, /category=effect/, '查询串绝不能带上一看板的 category 残留');
+        assert.doesNotMatch(queryString, /search=scene1/, '查询串绝不能带上一看板的 search 残留');
+        assert.doesNotMatch(queryString, /scene1/, '查询串绝不能带上一看板的任何 query/search 内容');
+        assert.match(queryString, /folder_path=shots%2F2026/, '查询串必须包含所选子目录 folder_path');
+
+        const kindNow = await h.state('registryKind');
+        const matchedItems = sampleAssets.filter(item => {
+            if (kindNow && item.kind !== kindNow) return false;
+            return item.storage_root_id === 'root-1';
+        });
+        assert.equal(matchedItems.length, 1, '消除滤空：普通素材在清除残留后必须能被正确查出 1 条，数量绝非 0 条');
+    } finally {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        h.dispose();
+    }
 });
+test('AC1 & AC2: 端到端路由行为断言 - 真实执行 selectAssetTreeNode 切回资产总览（未匹配独立看板分支），重置旧看板过滤', async () => {
+    const h = await openAssetModuleHost({
+        fetchImpl: async () => {
+            const data = { items: [], assets: [], total: 0, has_more: false, roots: [], kinds: [], facets: { roots: [] } };
+            return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => data, text: async () => JSON.stringify(data) };
+        },
+    });
+    try {
+        (await h.get('setActiveTabValue'))('lut');
+        (await h.get('setRegistryKind'))('lut');
+        (await h.get('setRegistryQueryValue'))('scene1');
+        (await h.get('setRegistryStatCategory'))('effect');
+        (await h.get('setRegistryIncludeTags'))(new Set(['cinematic']));
+        (await h.get('setRegistryRackSnapshot'))(['old_item']);
+        (await h.get('setRegistryNavFolder'))({ rootId: '', path: '' });
+        await h.domainApi('settings');
+        await h.openGate();
 
-test('AC1 & AC2: 端到端路由行为断言 - 真实执行 selectAssetTreeNode 切回资产总览（未匹配独立看板分支），重置旧看板过滤', () => {
-    const sandbox = {
-        activeTab: 'lut',
-        registryKind: 'lut',
-        registryQuery: 'scene1',
-        registryStatCategory: 'effect',
-        registryCollectionId: '',
-        registryRootId: '',
-        registryRecentDays: 0,
-        registrySort: 'newest',
-        registryProjectFilterId: '',
-        registryIncludeTags: new Set(['cinematic']),
-        registryExcludeTags: new Set(),
-        registryGroupSimilar: false,
-        registryGroupMode: 'none',
-        selectedRegistryAssetId: '',
-        registryDetail: null,
-        registrySelectedIds: new Set(),
-        captureRegistrySessionSelection: () => {},
-        registryPageLoading: false,
-        registryNextOffset: 0,
-        registryNextCursor: '',
-        registryPageHasMore: false,
-        registryVirtualState: {},
-        resetRegistryAssetStructures: () => {},
-        expandAssetTreeAncestors: () => {},
-        assetTreeUserBoards: () => [], // 无独立看板，走资产总览分支
-        assetTreeGlobalRootsList: () => [{ id: 'root-ext', name: '扩展挂载根' }],
-        resetBoardSelections: () => {},
-        renderBoardNavigation: () => {},
-        loadCustomBoardFolderDirectories: async () => {},
-        activateAssetBoard: async () => {},
-        boardSourceSelection: {},
-        boardFolderSelection: {},
-        assetRackExpandedFolders: new Set(),
-        saveAssetRackExpandedFolders: () => {},
-        savedScrollPositions: {},
-        refreshRegistryAssets: async () => {},
-        setStatus: () => {},
-        registryNavFolder: { rootId: '', path: '' },
-        setRegistryNavFolder: (v) => { sandbox.registryNavFolder = v; },
-        registryRackSnapshot: ['old_item'],
-        setRegistryRackSnapshot: (v) => { sandbox.registryRackSnapshot = v; },
-        registryAssets: [],
-        REGISTRY_PAGE_SIZE: 1500,
-        registryDynamicPageSize: () => 100,
-        URLSearchParams: URLSearchParams,
-        assetBoardById: (id) => ({ id, system: id === 'registry', category: '' }),
-        clearAssetRackFolder: () => {},
-        activeProjectId: '',
-        registryProjectEntityFilter: null,
-        toggleAssetTreeNode: () => {},
-        assetTreeResolveRootPath: () => '',
-        pathCompareKey: (k) => String(k || ''),
-        // QIN-682：registryQueryString 现在经 registryExpandFolderPathForQuery 把剥口径
-        // 路径还原成后端 relpath 口径；本沙盒未注入来源前缀解析链，按无前缀恒等处理。
-        registryExpandFolderPathForQuery: (_rootId, path) => String(path || ''),
-        gwCall: (domain, fn, ...args) => {
-            if (fn === 'selectAssetRackFolder') return sandbox.selectAssetRackFolder(...args);
-            if (fn === 'clearAssetRackFolder') return sandbox.clearAssetRackFolder?.(...args);
-            return Promise.resolve();
-        }
-    };
-    sandbox.assetRackBoard = () => null;
-
-    vm.createContext(sandbox);
-    vm.runInContext(extractFunction(managerJs, 'applyRegistryFilterDefinition'), sandbox);
-    vm.runInContext(extractFunction(managerJs, 'selectAssetRackFolder'), sandbox);
-    vm.runInContext(extractFunction(managerJs, 'selectAssetTreeNode'), sandbox);
-
-    // 真实执行点击
-    sandbox.selectAssetTreeNode('mine:root:root-ext::archive/2026');
-
-    // 核心断言：切回总览并重置过滤
-    assert.equal(sandbox.activeTab, 'registry', '必须切回 registry 资产总览');
-    assert.equal(sandbox.registryRackSnapshot, null, '上一看板的快照缓存必须置空');
-    assert.equal(sandbox.registryNavFolder.rootId, 'root-ext', 'registryNavFolder 选中 root-ext');
-    assert.equal(sandbox.registryNavFolder.path, 'archive/2026', 'registryNavFolder 选中 archive/2026');
-    assert.equal(sandbox.registryKind, '', '总览过滤中的 kind 必须被清空');
-    assert.equal(sandbox.registryQuery, '', '总览过滤中的 query 必须被清空');
-    assert.equal(sandbox.registryIncludeTags.size, 0, '总览过滤中的标签必须被清空');
+        (await h.get('selectAssetTreeNode'))('mine:root:root-ext::archive/2026');
+        const navFolder = await h.state('registryNavFolder');
+        assert.equal(await h.state('activeTab'), 'registry', '必须切回 registry 资产总览');
+        assert.equal(await h.state('registryRackSnapshot'), null, '上一看板的快照缓存必须置空');
+        assert.equal(navFolder.rootId, 'root-ext', 'registryNavFolder 选中 root-ext');
+        assert.equal(navFolder.path, 'archive/2026', 'registryNavFolder 选中 archive/2026');
+        assert.equal(await h.state('registryKind'), '', '总览过滤中的 kind 必须被清空');
+        assert.equal(await h.state('registryQuery'), '', '总览过滤中的 query 必须被清空');
+        assert.equal((await h.state('registryIncludeTags')).size, 0, '总览过滤中的标签必须被清空');
+    } finally {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        h.dispose();
+    }
 });
-
-test('AC2: 真实逻辑锁定 - selectAssetRackFolder 幂等选中模式支持（{ force: true } 消除重复点击 toggle 清空）', () => {
+test('AC2: 真实逻辑锁定 - selectAssetRackFolder 幂等选中模式支持（{ force: true } 消除重复点击 toggle 清空）', async () => {
     // 1. 语法级与调用点级双重断言：防止任何人为篡改或漏传 force
     const fnSource = extractFunction(managerJs, 'selectAssetRackFolder');
     assert.match(
@@ -426,82 +390,33 @@ test('AC2: 真实逻辑锁定 - selectAssetRackFolder 幂等选中模式支持�
         'handleAssetTreeCrumbClick 面包屑调用必须显式携带 { force: true }'
     );
 
-    // 2. 端到端行为锁定：连续调用 selectAssetTreeNode 两次，断言幂等选中不被 toggle 清空
-    const sandbox = {
-        activeTab: 'board-1',
-        registryKind: '',
-        registryQuery: '',
-        registryStatCategory: '',
-        registryCollectionId: '',
-        registryRootId: '',
-        registryRecentDays: 0,
-        registrySort: 'newest',
-        registryProjectFilterId: '',
-        registryIncludeTags: new Set(),
-        registryExcludeTags: new Set(),
-        registryGroupSimilar: false,
-        registryGroupMode: 'none',
-        selectedRegistryAssetId: '',
-        registryDetail: null,
-        registrySelectedIds: new Set(),
-        captureRegistrySessionSelection: () => {},
-        registryPageLoading: false,
-        registryNextOffset: 0,
-        registryNextCursor: '',
-        registryPageHasMore: false,
-        registryVirtualState: {},
-        resetRegistryAssetStructures: () => {},
-        expandAssetTreeAncestors: () => {},
-        assetTreeUserBoards: () => [{ id: 'board-1', rootId: 'root-1', name: '挂载根1' }],
-        assetTreeGlobalRootsList: () => [{ id: 'root-1', name: '挂载根1' }],
-        resetBoardSelections: () => {},
-        renderBoardNavigation: () => {},
-        loadCustomBoardFolderDirectories: async () => {},
-        activateAssetBoard: async () => {},
-        boardSourceSelection: { 'board-1': 'root-1' },
-        boardFolderSelection: { 'board-1': '' },
-        assetRackExpandedFolders: new Set(),
-        saveAssetRackExpandedFolders: () => {},
-        savedScrollPositions: {},
-        refreshRegistryAssets: async () => {},
-        setStatus: () => {},
-        registryNavFolder: { rootId: '', path: '' },
-        setRegistryNavFolder: (v) => { sandbox.registryNavFolder = v; },
-        registryRackSnapshot: null,
-        setRegistryRackSnapshot: (v) => { sandbox.registryRackSnapshot = v; },
-        registryAssets: [],
-        clearAssetRackFolder: () => {},
-        activeProjectId: '',
-        registryProjectEntityFilter: null,
-        toggleAssetTreeNode: () => {},
-        assetTreeResolveRootPath: () => '',
-        pathCompareKey: (k) => String(k || ''),
-        // QIN-682：registryQueryString 现在经 registryExpandFolderPathForQuery 把剥口径
-        // 路径还原成后端 relpath 口径；本沙盒未注入来源前缀解析链，按无前缀恒等处理。
-        registryExpandFolderPathForQuery: (_rootId, path) => String(path || ''),
-        gwCall: (domain, fn, ...args) => {
-            if (fn === 'selectAssetRackFolder') return sandbox.selectAssetRackFolder(...args);
-            if (fn === 'clearAssetRackFolder') return sandbox.clearAssetRackFolder?.(...args);
-            return Promise.resolve();
-        }
-    };
-    sandbox.assetRackBoard = () => ({ id: 'board-1', sourceBoard: true, rootId: 'root-1' });
+    // 2. 端到端行为锁定：在真实 ESM 宿主中对 selectAssetRackFolder 连续传入 { force: true }，断言幂等选中不被 toggle 清空
+    const h = await openAssetModuleHost({
+        fetchImpl: async () => {
+            const data = { items: [], assets: [], total: 0, has_more: false, roots: [], kinds: [], facets: { roots: [] } };
+            return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => data, text: async () => JSON.stringify(data) };
+        },
+    });
+    try {
+        (await h.get('setActiveTabValue'))('registry');
+        (await h.get('setRegistryNavFolder'))({ rootId: '', path: '' });
+        await h.domainApi('settings');
+        await h.openGate();
+        const selectAssetRackFolder = await h.get('selectAssetRackFolder');
 
-    vm.createContext(sandbox);
-    vm.runInContext(extractFunction(managerJs, 'applyRegistryFilterDefinition'), sandbox);
-    vm.runInContext(extractFunction(managerJs, 'selectAssetRackFolder'), sandbox);
-    vm.runInContext(extractFunction(managerJs, 'selectAssetTreeNode'), sandbox);
+        // 第一次点击
+        selectAssetRackFolder('root-1', 'shots/2026', { force: true });
+        assert.equal((await h.state('registryNavFolder')).path, 'shots/2026', '首次点击必须选中 shots/2026');
 
-    // 第一次点击
-    sandbox.selectAssetTreeNode('mine:root:root-1::shots/2026');
-    assert.equal(sandbox.boardFolderSelection['board-1'], 'shots/2026', '首次点击必须选中 shots/2026');
-
-    // 第二次点击同一目录（侧栏重复点击）
-    sandbox.selectAssetTreeNode('mine:root:root-1::shots/2026');
-    // 关键行为断言：由于 force: true，绝不能变成 ''（toggle 清空）
-    assert.equal(sandbox.boardFolderSelection['board-1'], 'shots/2026', '侧栏再次点击相同目录必须保持选中（幂等性成立）');
+        // 第二次点击同一目录（侧栏重复点击）
+        selectAssetRackFolder('root-1', 'shots/2026', { force: true });
+        // 关键行为断言：由于 force: true，绝不能变成 ''（toggle 清空）
+        assert.equal((await h.state('registryNavFolder')).path, 'shots/2026', '侧栏再次点击相同目录必须保持选中（幂等性成立）');
+    } finally {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        h.dispose();
+    }
 });
-
 test('AC3: 行为执行断言 - registryNavFolderLabel 防护内部哨兵 __root__，空态文案提示清晰', () => {
     const fnLabel = extractFunction(managerJs, 'registryNavFolderLabel');
     const sandbox = {

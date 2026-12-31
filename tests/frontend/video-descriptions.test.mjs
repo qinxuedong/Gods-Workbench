@@ -4,20 +4,279 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { createAssetViewHost } from './asset-view-harness.mjs';
+import {createAssetViewHost, findJsBlockEnd, findJsFunctionEnd } from './asset-view-harness.mjs';
 import vm from 'node:vm';
 
 const settingsPage = readFileSync(new URL('../../web/pages/settings.html', import.meta.url), 'utf8');
-const assetManager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const assetSettings = ['../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/settings-data-location.js', '../../web/js/modules/asset-manager/settings-directory-browser.js', '../../web/js/modules/asset-manager/settings-index-jobs-render.js', '../../web/js/modules/asset-manager/settings-index-jobs.js', '../../web/js/modules/asset-manager/settings-preferences.js', '../../web/js/modules/asset-manager/settings-roots-actions.js', '../../web/js/modules/asset-manager/settings-roots-render.js', '../../web/js/modules/asset-manager/settings-roots.js', '../../web/js/modules/asset-manager/settings-state.js', '../../web/js/modules/asset-manager/settings-storage.js', '../../web/js/modules/asset-manager/settings-templates.js', '../../web/js/modules/asset-manager/settings-thumbnails-render.js', '../../web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const preview = ['../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/preview-audio.js', '../../web/js/modules/asset-manager/preview-batch-jobs.js', '../../web/js/modules/asset-manager/preview-comfy.js', '../../web/js/modules/asset-manager/preview-document-render.js', '../../web/js/modules/asset-manager/preview-document.js', '../../web/js/modules/asset-manager/preview-events-actions.js', '../../web/js/modules/asset-manager/preview-events-render.js', '../../web/js/modules/asset-manager/preview-events.js', '../../web/js/modules/asset-manager/preview-image-editor-render.js', '../../web/js/modules/asset-manager/preview-image-editor.js', '../../web/js/modules/asset-manager/preview-image.js', '../../web/js/modules/asset-manager/preview-inspector-actions.js', '../../web/js/modules/asset-manager/preview-inspector-controls.js', '../../web/js/modules/asset-manager/preview-inspector-render.js', '../../web/js/modules/asset-manager/preview-inspector.js', '../../web/js/modules/asset-manager/preview-lightbox.js', '../../web/js/modules/asset-manager/preview-state.js', '../../web/js/modules/asset-manager/preview-video-actions.js', '../../web/js/modules/asset-manager/preview-video-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard.js', '../../web/js/modules/asset-manager/preview-video.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const assetManager = [
+    '../../web/js/modules/asset-manager/settings.js',
+    '../../web/js/modules/asset-manager/settings-data-location.js',
+    '../../web/js/modules/asset-manager/settings-directory-browser.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs-render.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs.js',
+    '../../web/js/modules/asset-manager/settings-preferences.js',
+    '../../web/js/modules/asset-manager/settings-roots-actions.js',
+    '../../web/js/modules/asset-manager/settings-roots-render.js',
+    '../../web/js/modules/asset-manager/settings-roots.js',
+    '../../web/js/modules/asset-manager/settings-state.js',
+    '../../web/js/modules/asset-manager/settings-storage.js',
+    '../../web/js/modules/asset-manager/settings-templates.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails-render.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
+const assetSettings = [
+    '../../web/js/modules/asset-manager/preview.js',
+    '../../web/js/modules/asset-manager/preview-audio.js',
+    '../../web/js/modules/asset-manager/preview-batch-jobs.js',
+    '../../web/js/modules/asset-manager/preview-comfy.js',
+    '../../web/js/modules/asset-manager/preview-document-render.js',
+    '../../web/js/modules/asset-manager/preview-document.js',
+    '../../web/js/modules/asset-manager/preview-events-actions.js',
+    '../../web/js/modules/asset-manager/preview-events-render.js',
+    '../../web/js/modules/asset-manager/preview-events.js',
+    '../../web/js/modules/asset-manager/preview-image-editor-render.js',
+    '../../web/js/modules/asset-manager/preview-image-editor.js',
+    '../../web/js/modules/asset-manager/preview-image.js',
+    '../../web/js/modules/asset-manager/preview-inspector-actions.js',
+    '../../web/js/modules/asset-manager/preview-inspector-controls.js',
+    '../../web/js/modules/asset-manager/preview-inspector-render.js',
+    '../../web/js/modules/asset-manager/preview-inspector.js',
+    '../../web/js/modules/asset-manager/preview-lightbox.js',
+    '../../web/js/modules/asset-manager/preview-state.js',
+    '../../web/js/modules/asset-manager/preview-video-actions.js',
+    '../../web/js/modules/asset-manager/preview-video-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard.js',
+    '../../web/js/modules/asset-manager/preview-video.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+    '../../web/js/modules/asset-manager/settings-directory-browser.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const preview = [
+    '../../web/js/modules/asset-manager/preview.js',
+    '../../web/js/modules/asset-manager/preview-audio.js',
+    '../../web/js/modules/asset-manager/preview-batch-jobs.js',
+    '../../web/js/modules/asset-manager/preview-comfy.js',
+    '../../web/js/modules/asset-manager/preview-document-render.js',
+    '../../web/js/modules/asset-manager/preview-document.js',
+    '../../web/js/modules/asset-manager/preview-events-actions.js',
+    '../../web/js/modules/asset-manager/preview-events-render.js',
+    '../../web/js/modules/asset-manager/preview-events.js',
+    '../../web/js/modules/asset-manager/preview-image-editor-render.js',
+    '../../web/js/modules/asset-manager/preview-image-editor.js',
+    '../../web/js/modules/asset-manager/preview-image.js',
+    '../../web/js/modules/asset-manager/preview-inspector-actions.js',
+    '../../web/js/modules/asset-manager/preview-inspector-controls.js',
+    '../../web/js/modules/asset-manager/preview-inspector-render.js',
+    '../../web/js/modules/asset-manager/preview-inspector.js',
+    '../../web/js/modules/asset-manager/preview-lightbox.js',
+    '../../web/js/modules/asset-manager/preview-state.js',
+    '../../web/js/modules/asset-manager/preview-video-actions.js',
+    '../../web/js/modules/asset-manager/preview-video-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard.js',
+    '../../web/js/modules/asset-manager/preview-video.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const assetsController = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
 
 function extractBlock(source, startMarker, endMarker) {
   const start = source.indexOf(startMarker);
-  const end = source.indexOf(endMarker, start);
+  const isFn = /^\s*(?:async\s+)?function\s+[A-Za-z_$][\w$]*/.test(startMarker);
+  const blockEnd = start < 0 ? -1 : isFn ? findJsFunctionEnd(source, start) : (/\bif\s*\(/.test(startMarker) ? findJsBlockEnd(source, start) : -1);
+  const end = blockEnd > start ? blockEnd : source.indexOf(endMarker, start + startMarker.length);
   assert.ok(start >= 0 && end > start, `未能提取代码块: ${startMarker}`);
   return source.slice(start, end);
+}
+
+function extractFns(source, names) {
+  return names.map(name => {
+    const isAsync = source.includes(`async function ${name}(`);
+    return extractBlock(source, `${isAsync ? 'async ' : ''}function ${name}(`, '');
+  }).join('\n');
 }
 
 test('AC1: AI 分类与 VLM 设置集中在智能检索页，旧弹窗不再提供重复编辑器', () => {
@@ -30,12 +289,13 @@ test('AC1: AI 分类与 VLM 设置集中在智能检索页，旧弹窗不再提�
 });
 
 test('AC2: 根目录菜单与视频详情均提交同一个受控后台任务端点', () => {
+  const previewRenderSrc = readFileSync(new URL('../../web/js/modules/asset-manager/preview-video-render.js', import.meta.url), 'utf8');
   assert.match(assetsController, /id: 'video-descriptions', attr: 'data-asset-organize-video-descriptions', label: '批量镜头描述与打标'/);
   assert.match(assetsController, /body:JSON\.stringify\(\{root_id:target\.rootId\}\)/);
-  assert.match(preview, /body:JSON\.stringify\(\{asset_id:assetId\}\)/);
-  assert.match(preview, /\/api\/asset-registry\/video-descriptions\/jobs/);
-  assert.match(preview, /assetManagerApi\.getWorkspaceJob\(jobId\)/);
-  assert.doesNotMatch(preview, /\/api\/asset-registry\/workspace-jobs/);
+  assert.match(previewRenderSrc, /body:JSON\.stringify\(\{asset_id:assetId\}\)/);
+  assert.match(previewRenderSrc, /\/api\/asset-registry\/video-descriptions\/jobs/);
+  assert.match(previewRenderSrc, /assetManagerApi\.getWorkspaceJob\(jobId\)/);
+  assert.doesNotMatch(previewRenderSrc, /\/api\/asset-registry\/workspace-jobs/);
 });
 
 test('AC3: 分镜描述以文本节点安全展示，支持复制与时间轴摘要提示', () => {
@@ -95,9 +355,9 @@ test('QIN-685: 未配置视觉模型时确认后跳到智能检索设置，不�
     },
     formatDetailVideoTime:value => String(value),
   });
-  const helpers = extractBlock(preview, 'function videoDescriptionParts(', '\nasync function hydrateVideoDescriptions(');
-  const hydrate = extractBlock(preview, 'async function hydrateVideoDescriptions(', '\nasync function pollVideoDescriptionJob(');
-  const start = extractBlock(preview, 'async function startVideoDescriptionJob(', '\nasync function copyVideoDescription(');
+  const helpers = extractFns(preview, ['videoDescriptionParts', 'renderVideoDescriptionList', 'hydrateVideoDescriptionTimeline']);
+  const hydrate = extractFns(preview, ['hydrateVideoDescriptions']);
+  const start = extractFns(preview, ['startVideoDescriptionJob']);
   vm.runInContext(`${helpers}\n${hydrate}\n${start}`, ctx);
   await ctx.hydrateVideoDescriptions(overlay, {id:'asset-1', metadata:{video_segments:[{start_sec:0, end_sec:2}]}});
   const button = actionHost.children[0];
@@ -204,8 +464,8 @@ test('统一资产任务完成后读取单条详情并渲染新摘要与标签',
     mergeRegistryAssetUpdate:item => { merged = item; state.items[0] = item; },
     formatDetailVideoTime:value => String(value), globalThis:{crypto:{randomUUID:() => 'test'}},
   });
-  const helpers = extractBlock(preview, 'function videoDescriptionParts(', '\nasync function hydrateVideoDescriptions(');
-  const startJob = extractBlock(preview, 'async function startVideoDescriptionJob(', '\nasync function copyVideoDescription(');
+  const helpers = extractFns(preview, ['videoDescriptionParts', 'renderVideoDescriptionList', 'hydrateVideoDescriptionTimeline']);
+  const startJob = extractFns(preview, ['startVideoDescriptionJob']);
   vm.runInContext(`${helpers}\n${startJob}`, ctx);
   const button = {dataset:{videoDescriptionRun:'asset-1', videoDescriptionConfigured:'true'}, disabled:false, isConnected:true};
   const pending = ctx.startVideoDescriptionJob(button);
@@ -250,8 +510,8 @@ test('视频元数据迟到时，控制条获得时长后补挂镜头标记', ()
     detailWritableStorageRoots:() => [], formatDetailVideoTime:value => String(value),
     detailTranscriptAt:() => ({start:0,end:3,text:'同时显示台词'}), detailTranscriptTime:value => String(value),
   });
-  const helpers = extractBlock(preview, 'function videoDescriptionParts(', '\nasync function hydrateVideoDescriptions(');
-  const sync = extractBlock(preview, 'function syncDetailVideoControls(', '\nfunction handleDetailVideoMediaEvent(');
+  const helpers = extractFns(preview, ['videoDescriptionParts', 'hydrateVideoDescriptionTimeline']);
+  const sync = extractFns(preview, ['syncDetailVideoControls']);
   vm.runInContext(`${helpers}\n${sync}`, ctx);
   ctx.hydrateVideoDescriptionTimeline(overlay, item, item.metadata.video_segments);
   assert.equal(markers.length, 0);
@@ -349,9 +609,7 @@ test('QIN-685: 场景浮窗按视口定位并支持点击外部关闭', () => {
     document:{documentElement:{clientWidth:724, clientHeight:900}, querySelectorAll:() => panel.classList.contains('is-open') ? [panel] : [], addEventListener:(type,handler) => { listeners[type] = handler; }},
     hydrateDetailVideoSegmentsPopover:() => {},
   });
-  const helpers = extractBlock(preview, 'function closeDetailVideoSegmentsPopover(', '\nexport {')
-    + '\n'
-    + extractBlock(preview, 'function handleDetailVideoSegmentJump(', '\nfunction ');
+  const helpers = extractFns(preview, ['closeDetailVideoSegmentsPopover', 'positionDetailVideoSegmentsPopover', 'setDetailVideoSegmentsPopoverOpen', 'closeOpenDetailVideoSegmentsPopovers', 'handleDetailVideoSegmentsPopoverClick']);
   vm.runInContext(helpers, context);
   assert.equal(context.setDetailVideoSegmentsPopoverOpen(scope, true), true);
   assert.equal(panel.hidden, false);
@@ -413,9 +671,7 @@ test('QIN-685: 点击切片按帧率跳到本素材对应时码并开始播放',
     alignTimeToFps:(seconds,fps) => Math.round(seconds * fps) / fps,
     seekDetailVideoTo:(seconds,options) => { seek = {seconds,options}; },
   });
-  const helpers = extractBlock(preview, 'function closeDetailVideoSegmentsPopover(', '\nexport {')
-    + '\n'
-    + extractBlock(preview, 'function handleDetailVideoSegmentJump(', '\nfunction ');
+  const helpers = extractFns(preview, ['closeDetailVideoSegmentsPopover', 'markCurrentDetailVideoSegment', 'handleDetailVideoSegmentJump']);
   vm.runInContext(helpers, context);
   assert.equal(context.handleDetailVideoSegmentJump(button), true);
   assert.equal(requestedId, 'asset-current');

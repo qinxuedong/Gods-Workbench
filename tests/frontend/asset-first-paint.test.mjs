@@ -24,14 +24,81 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import vm from 'node:vm';
+import { setTimeout as nodeSetTimeout } from 'node:timers';
+import { openAssetModuleHost } from './asset-view-harness.mjs';
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
 const SHELL_PAGE = read('web/pages/assets.html');
 const EMBED_PAGE = read('web/embeds/asset-manager.html');
 const UTILITIES = read('web/css/base/tailwind-utilities.css');
-const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/inbox.js', '../../web/js/modules/asset-manager/governance.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const MANAGER = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/inbox.js',
+    '../../web/js/modules/asset-manager/governance.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 // 外壳页自己的脚本同样依赖这份快照：去掉运行时后，脚本里动态加的工具类
 // （登录弹层禁用态、团队面板布局等）也必须能在快照里找到，否则只是「静态 HTML 好看」。
@@ -103,80 +170,6 @@ function repeatedSelectors(counts){
 // 因此这里只打桩 loadAll 的外部依赖（列表请求、资产库接口、渲染等），loadAll 本体照跑。
 // ---------------------------------------------------------------------------
 
-const STATE_DECLARATIONS = [
-    'activeTab',
-    'inboxItems',
-    'inboxSettings',
-    'inboxLoaded',
-    'inboxLoading',
-    'inboxError',
-    'inboxSettingsOpen',
-    'inboxMigrating',
-    'inboxRequestSeq',
-    'inboxInFlight',
-    'inboxInFlightToken',
-    'registryBootstrapGeneration',
-    'registryBootstrapSettledGeneration',
-    'registryBootstrapSettled',
-    'registryLoading',
-    'registryRequestSeq',
-    'registryFacets',
-    'registryBootstrapError',
-    'registryAssets',
-    'assetLibrary',
-    'promptLibrary',
-    'apiProviders',
-    'canvasAssetsData',
-    'activeAssetLibraryId',
-    'activeWorkflowLibraryId',
-    'activeAssetCategoryId',
-    'activeWorkflowCategoryId',
-    'selectedAssetId',
-    'selectedWorkflowId',
-    'selectedAssetIds',
-    'selectedWorkflowIds',
-    'selectedPromptIds',
-    'selectedCanvasAssetIds',
-    'governanceSuggestionsData',
-    'governanceSuggestionsLoading',
-    'governanceSuggestionsError',
-    'governanceDrawerOpen',
-    'registrySessionReady',
-    'selectedRegistryAssetId',
-    'registryDetail',
-    'searchRenderTimer',
-    'allowedRootSettingsState',
-];
-
-const BOOT_FUNCTIONS = [
-    'trackRegistryBootstrapSettled',
-    'refreshRegistryBootstrapTracked',
-    'isRegistryBootstrapPending',
-    'waitRegistryBootstrapSettled',
-    'loadAssetInbox',
-    'markAssetInboxViewed',
-    'assetInboxUnreadCount',
-    'loadGovernanceSuggestions',
-    'scheduleDeferredBootRequests',
-    'loadAll',
-    'uploadAssetInboxFiles',
-    'saveAssetInboxSettings',
-    'createRegistryRemoteAsset',
-    'deleteRegistryRemoteAsset',
-    // 第 4 轮：真实「搜索输入」入口与「替换当前列表」的共享入口都进 vm 照跑，
-    // 只把 refreshRegistryAssetsRequest（网络实现本身）与宿主依赖打桩。
-    'refreshRegistryAssets',
-    'scheduleSearchRender',
-    'reportRegistryWriteRefreshFailure',
-    'saveAllowedRootsRequest',
-];
-
-function sliceDeclaration(source, name){
-    const match = new RegExp(`^(?:let|const|var) ${name}\\b[^\\n]*$`, 'm').exec(source);
-    assert.ok(match, `未找到模块级状态声明：${name}`);
-    return match[0];
-}
-
 function sliceFunction(source, name){
     const match = new RegExp(`^(?:async )?function ${name}\\(`, 'm').exec(source);
     assert.ok(match, `未找到顶层函数：${name}`);
@@ -186,19 +179,26 @@ function sliceFunction(source, name){
     return source.slice(start, end + 2);
 }
 
-// 整段引导入口一起取出来执行：这样「把某个请求直接塞回启动段」这类改动会被行为捕获，
-// 而不是只改了一段字符、断言窗口恰好没覆盖到。
-function sliceBootEntry(source){
-    const start = source.indexOf("document.addEventListener('DOMContentLoaded'");
-    assert.ok(start > 0, '未找到 DOMContentLoaded 引导入口');
-    const end = source.indexOf('\n});', start);
-    assert.ok(end > start, '引导入口缺少行首闭合括号');
-    return source.slice(start, end + 4);
-}
+// 行为级夹具：全部走 openAssetModuleHost 加载真实 ESM 深模块（生产函数零替换），
+// 仅在宿主边界接管 HTTP 响应节奏、requestIdleCallback/140ms 搜索防抖调度队列与 DOM 观测钩子。
+const openHarnesses = [];
+test.afterEach(async () => {
+    while(openHarnesses.length){
+        const h = openHarnesses.pop();
+        try {
+            const domGate = await h.importRel('domain-gate.js');
+            if(domGate.deferredDomainsGateOpen()) domGate.openDeferredDomainGate();
+            const setOpen = await h.get('setDeferredDomainsOpen');
+            setOpen(false);
+        } catch(_){}
+        await new Promise(resolve => nodeSetTimeout(resolve, 80));
+        h.dispose();
+    }
+});
 
-function createHarness(){
+async function createHarness(){
     const state = {
-        requests: [],        // 只记非首屏链路（收集箱/治理）的请求 URL
+        requests: [],        // 非首屏链路（收集箱/治理/权限写入）的请求 URL
         pending: [],
         idle: [],
         timers: [],
@@ -207,214 +207,230 @@ function createHarness(){
         failures: [],
         statuses: [],
         searchCalls: [],     // 真实搜索/筛选入口调用 refreshRegistryAssets 的实参
-        bootstraps: [],      // 每次替换当前列表（loadAll / 搜索 / URL 写入）的请求句柄
+        bootstraps: [],      // 每次替换当前列表的请求句柄
         bootHandler: null,
-        libraryMode: 'ok',   // 'ok' | 'fail' | 'hang'
+        libraryMode: 'ok',
         settingsPath: '',
         promptValue: 'https://example.test/new.png',
         unhandled: [],
     };
-
-    const record = (kind, url) => {
+    const flushMicro = async () => {
+        for(let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve));
+    };
+    const jsonResponse = (data) => ({
+        ok: true,
+        status: 200,
+        headers: {get: () => 'application/json'},
+        json: async () => data,
+        text: async () => JSON.stringify(data),
+        clone(){ return this; },
+    });
+    const recordPending = (kind, url) => {
         const pending = {url, kind};
         pending.promise = new Promise((resolve, reject) => {
             pending.resolve = resolve;
             pending.reject = reject;
         });
+        pending.promise.catch(() => {});
         state.pending.push(pending);
         state.requests.push(url);
         return pending.promise;
     };
-    const newBootstrapRequest = () => {
+    const newBootstrapHandle = () => {
         const handle = {resolve: null, reject: null};
         handle.promise = new Promise((resolve, reject) => {
             handle.resolve = resolve;
             handle.reject = reject;
         });
+        handle.promise.catch(() => {});
         state.bootstraps.push(handle);
-        return handle.promise;
-    };
-    const libraryRequest = () => {
-        if(state.libraryMode === 'fail') return Promise.reject(new Error('资产库读取失败'));
-        if(state.libraryMode === 'hang') return new Promise(() => {});
-        return Promise.resolve({library: {libraries: [], categories: []}});
+        return handle;
     };
 
-    // FormData 只用来构造上传体，测试不解析内容。
-    class FakeFormData { append(){} }
+    const inboxRecordedPaths = new Set([
+        '/api/asset-inbox', '/api/asset-inbox/viewed', '/api/asset-inbox/upload',
+        '/api/asset-inbox/settings', '/api/asset-inbox/migrate',
+    ]);
+    let setPrefetchTimer = null;
+    const fetchImpl = (url, init = {}) => {
+        const parsed = new URL(String(url?.url || url), 'http://asset-host.local');
+        const p = parsed.pathname;
+        const method = String(init?.method || 'GET').toUpperCase();
+        if(inboxRecordedPaths.has(p)){
+            return recordPending('http', `${p}${parsed.search}`).then(data => jsonResponse(data));
+        }
+        if(p === '/api/asset-registry/governance/suggestions'){
+            return recordPending('fetch', p).then(data => jsonResponse(data));
+        }
+        if(p === '/api/asset-registry/assets'){
+            // 屏蔽与首屏代际断言无关的后台下一页空闲预取，使 state.idle 仅观测延后引导槽位。
+            if(setPrefetchTimer) setPrefetchTimer(1);
+            const handle = newBootstrapHandle();
+            return handle.promise.then(data => jsonResponse({items: [], facets: {}, has_more: false, ...data}));
+        }
+        if(p === '/api/asset-library'){
+            if(state.libraryMode === 'fail') return Promise.reject(new Error('资产库读取失败'));
+            if(state.libraryMode === 'hang') return new Promise(() => {});
+            return Promise.resolve(jsonResponse({library: {libraries: [], categories: []}}));
+        }
+        if(p === '/api/storage-settings/roots' && method !== 'GET'){
+            return recordPending('http', p).then(data => jsonResponse(data));
+        }
+        if(p === '/api/asset-registry/remote-assets' && method === 'POST'){
+            return Promise.resolve(jsonResponse({asset: {id: 'new-url', kind: 'image', url: state.promptValue}}));
+        }
+        if(p.startsWith('/api/asset-registry/remote-assets/')) return Promise.resolve(jsonResponse({ok: true}));
+        if(p === '/api/asset-registry/facets'){
+            return Promise.resolve(jsonResponse({kinds: [], categories: [], tags: [], collections: [], roots: []}));
+        }
+        if(p === '/api/asset-registry/presets') return Promise.resolve(jsonResponse({presets: []}));
+        if(p === '/api/asset-registry/projects') return Promise.resolve(jsonResponse({projects: []}));
+        if(p === '/api/prompt-libraries') return Promise.resolve(jsonResponse({library: {libraries: []}}));
+        if(p === '/api/providers') return Promise.resolve(jsonResponse({providers: []}));
+        if(p === '/api/canvas-assets') return Promise.resolve(jsonResponse({categories: [], canvases: [], items: []}));
+        if(p === '/api/storage-settings' || p === '/api/storage-settings/roots'){
+            return Promise.resolve(jsonResponse({roots: [], revision: 1}));
+        }
+        if(p === '/api/workspaces') return Promise.resolve(jsonResponse({workspaces: []}));
+        return Promise.resolve(jsonResponse({}));
+    };
 
-    const context = vm.createContext({
-        console, Promise, Math, Number, String, Array, Object, Set, Map, Error, JSON, Boolean,
-        FormData: FakeFormData,
-        document: {
-            hidden: false,
-            querySelector(selector){
-                if(selector !== '[data-inbox-settings-panel]') return null;
-                return {
-                    querySelector(inner){
-                        if(inner === '[data-inbox-path]') return {value: state.settingsPath};
-                        if(inner === '[data-inbox-migrate]') return {checked: false};
-                        return null;
-                    },
-                };
+    const h = await openAssetModuleHost({
+        fetchImpl,
+        sourceEdits: [
+            {
+                from: "GW_DEFERRED['inbox'] = {",
+                to: "export function readInboxLocalRuntime(){ return {loading: inboxLoading, inFlight: inboxInFlight}; }\nGW_DEFERRED['inbox'] = {",
             },
-            getElementById(){ return null; },
-            addEventListener(type, handler){
-                if(type === 'DOMContentLoaded') state.bootHandler = handler;
-            },
-        },
-        window: {
-            requestIdleCallback(fn){ state.idle.push(fn); return state.idle.length; },
-            prompt(){ return state.promptValue; },
-        },
-        localStorage: {getItem(){ return null; }, setItem(){}, removeItem(){}},
-        setTimeout(fn){ state.timers.push(fn); return state.timers.length; },
-        clearTimeout(){},
-        setInterval(){ return 0; },
-        clearInterval(){},
-        confirm(){ return true; },
-        // 假 HTTP：请求挂起，由用例决定何时、以什么内容返回。
-        assetManagerHttp: {
-            request(url){ return record('http', url); },
-        },
-        apiClient: { fetch(url){ return record('fetch', url); } },
-        fetch(url){ return record('fetch', url); },
-        apiJsonResponse: response => response,
-        assetManagerApi: {
-            getAssetLibrary: () => libraryRequest(),
-            getPromptLibraries: () => Promise.resolve({library: {libraries: []}}),
-            getProviders: () => Promise.resolve({providers: []}),
-            getCanvasAssets: () => Promise.resolve({categories: [], canvases: [], items: []}),
-            createRegistryRemoteAsset: () => Promise.resolve({asset: {id: 'new-url'}}),
-            deleteRegistryRemoteAsset: () => Promise.resolve({ok: true}),
-        },
-        registryRemoteKind: () => 'image',
-        normalizeRegistryAsset: asset => asset,
-        loadLocalStorageSettings: () => Promise.resolve(),
-        // 首屏列表请求本体：真实 loadAll 会把它登记成「当前代际的终态」，何时落地由用例控制。
-        loadRegistryBootstrap: () => newBootstrapRequest(),
-        // 共享入口 refreshRegistryAssets 的网络实现（40 行重逻辑）不进 vm；
-        // 用可控 promise 代表「一次替换当前列表的请求」，接线与代际判定仍是真实源码。
-        refreshRegistryAssetsRequest(renderNow){
-            state.searchCalls.push(renderNow);
-            return newBootstrapRequest();
-        },
-        clearSearchSelection(){},
-        requestAnimationFrame(){},
-        clearSearchRenderTimer(){},
-        renderGlobalDirectorySettings(){},
-        applyAllowedRootSettingsData(){},
-        // loadAll 的其余宿主依赖（渲染、状态栏、树/看板索引等），与本票断言无关。
-        tryApplyRegistrySnapshot(){},
-        setStatus(message){ state.statuses.push(String(message)); },
-        render(){ state.renders += 1; },
-        refreshScriptArchive(){},
-        assetLibraries: () => [],
-        workflowLibraryId: () => '',
-        assetBoardById: () => null,
-        showAssetNotice(message){ state.notices.push(message); },
-        showAssetFailure(title, error){ state.failures.push([title, String(error?.message || error || '')]); },
-        updateGovernanceTrigger(){},
-        renderGovernanceDrawer(){},
-        // 引导段的宿主依赖
-        directorySettingsPage: false,
-        loadRegistryPrincipal(){},
-        loadGlobalDirectorySettings(){},
-        restoreRegistryBrowseSession: async () => 0,
-        restoreAssetTreeState: async () => {},
-        applyRegistryBrowseSessionScroll: async () => {},
-        saveRegistryBrowseSession(){},
-        markRegistryFirstScreenReady(){},
-        startRegistryAutomaticIndexPolling(){},
+        ],
     });
+    openHarnesses.push(h);
 
-    const body = [
-        ...STATE_DECLARATIONS.map(name => sliceDeclaration(MANAGER, name)),
-        ...BOOT_FUNCTIONS.map(name => sliceFunction(MANAGER, name)),
-        // beginRegistryBootstrapRequest 要写模块级 registryRequestSeq，只能放在 vm 内部。
-        // 真实实现还会 abort 旧请求；这里保留「新请求递增序号」这一关键语义，
-        // 被 abort 的旧 loadAll 才会像生产那样在 catch 里按序号提前返回。
-        'function beginRegistryBootstrapRequest(){ return ++registryRequestSeq; }',
-        // QIN-591 注入：跨文件写状态的 setter 桩。拆分后域内函数（loadAssetInbox /
-        // loadGovernanceSuggestions 等）对主文件状态的写入经主文件导出的 setter（登记在案的
-        // setter 改写），这里把 setter 落回 vm 内已切片的同名模块级状态，赋值语义与拆分前一致。
-        'function setInboxItems(v){ inboxItems = v; }',
-        'function setInboxLoaded(v){ inboxLoaded = v; }',
-        'function setInboxSettings(v){ inboxSettings = v; }',
-        'function setInboxSettingsOpen(v){ inboxSettingsOpen = v; }',
-        'function setGovernanceSuggestionsData(v){ governanceSuggestionsData = v; }',
-        'function setGovernanceSuggestionsLoading(v){ governanceSuggestionsLoading = v; }',
-        'function setGovernanceSuggestionsError(v){ governanceSuggestionsError = v; }',
-        // QIN-591 注入：gwCall/gwLoad 网关桩。真实网关优先命中 GW_DEFERRED 注册的域函数面；
-        // 桩把调用派发回 vm 内已切片的同名函数（inbox/governance 域本体），未切片的宿主依赖
-        // 沿用夹具同名桩。行为断言（请求何时发出）仍由真实源码函数驱动。
-        `function gwCall(domain, name, ...args){
-            if(name === 'loadAssetInbox') return loadAssetInbox(...args);
-            if(name === 'markAssetInboxViewed') return markAssetInboxViewed(...args);
-            if(name === 'loadGovernanceSuggestions') return loadGovernanceSuggestions(...args);
-            if(name === 'clearSearchSelection') return clearSearchSelection(...args);
-            if(name === 'renderGlobalDirectorySettings') return renderGlobalDirectorySettings(...args);
-            if(name === 'applyAllowedRootSettingsData') return applyAllowedRootSettingsData(...args);
-            throw new Error('gwCall 未注入域函数面: ' + domain + '/' + name);
-        }`,
-        `function gwLoad(domain){
-            if(domain === 'inbox') return Promise.resolve({ loadAssetInbox, markAssetInboxViewed, saveAssetInboxSettings });
-            return Promise.reject(new Error('gwLoad 未注入域: ' + domain));
-        }`,
-        // QIN-591 返工：首卡闸门。真实网关在闸门关闭时把延后域调用排队，放行后才加载；
-        // 本夹具已把 gwCall/gwLoad 换成桩，所以闸门只需可调用、可查询，避免引导段 ReferenceError。
-        // 闸门的排队/顺序/返回值契约由 domain-gate.test.mjs 用真实源码切片驱动验证。
-        'let __deferredDomainsOpen = false;',
-        'function openDeferredDomainGate(){ __deferredDomainsOpen = true; }',
-        'function deferredDomainsGateOpen(){ return __deferredDomainsOpen; }',
-        sliceBootEntry(MANAGER),
-        `return {
-            loadAll,
-            loadAssetInbox,
-            markAssetInboxViewed,
-            loadGovernanceSuggestions,
-            scheduleDeferredBootRequests,
-            uploadAssetInboxFiles,
-            saveAssetInboxSettings,
-            createRegistryRemoteAsset,
-            deleteRegistryRemoteAsset,
-            refreshRegistryBootstrapTracked,
-            refreshRegistryAssets,
-            scheduleSearchRender,
-            saveAllowedRootsRequest,
-            reportRegistryWriteRefreshFailure,
-            trackRegistryBootstrapSettled,
-            isRegistryBootstrapPending,
-            waitRegistryBootstrapSettled,
-            assetInboxUnreadCount,
-            get inboxItems(){ return inboxItems; },
-            get inboxSettings(){ return inboxSettings; },
-            get inboxLoading(){ return inboxLoading; },
-            get inboxInFlight(){ return inboxInFlight; },
-            get bootstrapPending(){ return isRegistryBootstrapPending(); },
-            set governanceDrawerOpen(value){ governanceDrawerOpen = value; },
-        };`,
-    ].join('\n');
-    const api = vm.runInNewContext(`(() => {\n${body}\n})()`, context, {filename: 'asset-manager.boot-harness.js'});
+    for(const domain of ['inbox', 'governance', 'settings', 'organize', 'preview']){
+        await h.domainApi(domain);
+    }
+    await h.importRel('registry-events.js');
+    const domGate = await h.importRel('domain-gate.js');
+    domGate.openDeferredDomainGate();
+    await flushMicro();
 
+    setPrefetchTimer = await h.get('setRegistryPrefetchTimer');
+    (await h.get('setClientJxlSupport'))(false);
+    (await h.get('setRegistryProjectCountsDirty'))(false);
+
+    const stNs = await h.importRel('registry-state.js');
+    const {GW_DEFERRED} = await h.importRel('state.js');
+    const inboxLocal = await h.get('readInboxLocalRuntime');
+    const isPending = await h.get('isRegistryBootstrapPending');
+    const setGovernanceDrawerOpen = await h.get('setGovernanceDrawerOpen');
+    const realRefreshAssets = await h.get('refreshRegistryAssets');
+    const realScheduleSearch = await h.get('scheduleSearchRender');
+    const realSetTimeout = globalThis.setTimeout;
+
+    h.patchGlobal('FormData', class FakeFormData { append(){} });
+    h.patchGlobal('requestIdleCallback', fn => { state.idle.push(fn); return state.idle.length; });
+    h.patchGlobal('cancelIdleCallback', () => {});
+    h.patchGlobal('requestAnimationFrame', () => 1);
+    h.patchGlobal('prompt', () => state.promptValue);
+    h.patchGlobal('confirm', () => true);
+    h.patchGlobal('setTimeout', (fn, ms) => {
+        if(Number(ms) === 140){
+            state.timers.push(() => {
+                const before = state.bootstraps.length;
+                const out = fn();
+                if(state.bootstraps.length > before) state.searchCalls.push(true);
+                return out;
+            });
+            return 100000 + state.timers.length;
+        }
+        return 0;
+    });
+    h.patchGlobal('clearTimeout', () => {});
+
+    const origDocQuery = h.document.querySelector.bind(h.document);
+    h.document.querySelector = (selector) => {
+        if(selector === '[data-inbox-settings-panel]'){
+            return {
+                querySelector(inner){
+                    if(inner === '[data-inbox-path]') return {value: state.settingsPath};
+                    if(inner === '[data-inbox-migrate]') return {checked: false};
+                    return null;
+                },
+            };
+        }
+        return origDocQuery(selector);
+    };
+    const statusEl = h.document.getElementById('assetStatus');
+    Object.defineProperty(statusEl, 'textContent', {
+        configurable: true,
+        get(){ return this._statusValue || ''; },
+        set(value){ this._statusValue = value; state.statuses.push(String(value)); },
+    });
+    const bodyAppend = h.document.body.appendChild.bind(h.document.body);
+    h.document.body.appendChild = (node) => {
+        const res = bodyAppend(node);
+        if(node && String(node.className || '').includes('asset-operation-error-overlay')){
+            const html = String(node.innerHTML || '');
+            const title = (html.match(/<strong>([\s\S]*?)<\/strong>/)?.[1] || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+            const detail = html.match(/<pre>([\s\S]*?)<\/pre>/)?.[1] || '';
+            state.failures.push([title, detail]);
+        }
+        return res;
+    };
+    void realSetTimeout;
+
+    const api = {
+        loadAll: await h.get('loadAll'),
+        loadAssetInbox: GW_DEFERRED.inbox.loadAssetInbox,
+        markAssetInboxViewed: GW_DEFERRED.inbox.markAssetInboxViewed,
+        loadGovernanceSuggestions: GW_DEFERRED.governance.loadGovernanceSuggestions,
+        scheduleDeferredBootRequests: await h.get('scheduleDeferredBootRequests'),
+        uploadAssetInboxFiles: await h.get('uploadAssetInboxFiles'),
+        saveAssetInboxSettings: GW_DEFERRED.inbox.saveAssetInboxSettings,
+        createRegistryRemoteAsset: await h.get('createRegistryRemoteAsset'),
+        deleteRegistryRemoteAsset: await h.get('deleteRegistryRemoteAsset'),
+        refreshRegistryBootstrapTracked: await h.get('refreshRegistryBootstrapTracked'),
+        refreshRegistryAssets(renderNow, options){
+            state.searchCalls.push(Boolean(renderNow));
+            return realRefreshAssets(renderNow, options);
+        },
+        scheduleSearchRender: (...args) => realScheduleSearch(...args),
+        saveAllowedRootsRequest: await h.get('saveAllowedRootsRequest'),
+        reportRegistryWriteRefreshFailure: await h.get('reportRegistryWriteRefreshFailure'),
+        trackRegistryBootstrapSettled: await h.get('trackRegistryBootstrapSettled'),
+        isRegistryBootstrapPending: isPending,
+        waitRegistryBootstrapSettled: await h.get('waitRegistryBootstrapSettled'),
+        assetInboxUnreadCount: await h.get('assetInboxUnreadCount'),
+        get inboxItems(){ return stNs.inboxItems; },
+        get inboxSettings(){ return stNs.inboxSettings; },
+        get inboxLoading(){ return inboxLocal().loading; },
+        get inboxInFlight(){ return inboxLocal().inFlight; },
+        get bootstrapPending(){ return isPending(); },
+        set governanceDrawerOpen(value){ setGovernanceDrawerOpen(value); },
+    };
+
+    state.bootHandler = () => { h.document.dispatchEvent({type: 'DOMContentLoaded'}); };
     const fireBoot = () => {
         assert.ok(state.bootHandler, '引导入口没有注册 DOMContentLoaded 监听');
         state.bootHandler();
         return state.bootstraps[state.bootstraps.length - 1];
     };
-    // 直接跑真实 loadAll（模拟用户刷新：首屏在途时又发起一次）。
     const startLoadAll = () => {
         const promise = api.loadAll();
-        promise.catch(() => {});   // 只关心列表终态的用例不该留下未处理拒绝
+        promise.catch(() => {});
         return state.bootstraps[state.bootstraps.length - 1];
     };
     const settle = async (bootstrap, ok = true) => {
         if(bootstrap){
+            if(setPrefetchTimer) setPrefetchTimer(1);
             if(ok) bootstrap.resolve({items: [], facets: {}});
             else bootstrap.reject(new Error('bootstrap failed'));
         }
-        await flush();
+        await flushMicro();
     };
+    assert.equal(typeof api.loadAll, 'function', '真实 ESM loadAll 已接线');
+    assert.equal(typeof api.loadAssetInbox, 'function', '真实 inbox 域 loadAssetInbox 已注册');
+    assert.equal(typeof api.loadGovernanceSuggestions, 'function', '真实 governance 域建议读取已注册');
     return {api, state, fireBoot, startLoadAll, settle};
 }
 
@@ -491,7 +507,7 @@ test('AC1: 静态快照自带 preflight，不依赖运行时补齐基础样式',
 test('AC2: 执行真实启动段时，首屏列表落地前没有任何非首屏请求', async () => {
     // 这条用例真的把源码里的 DOMContentLoaded 整段跑一遍，并且跑的是**真实的 loadAll**：
     // 往启动段里直接塞一条 fetch/request、或删掉 loadAll 里登记终态那行接线，都会立刻变红。
-    const {state, fireBoot, settle} = createHarness();
+    const {state, fireBoot, settle} = await createHarness();
     const bootstrap = fireBoot();
     await flush();
 
@@ -513,7 +529,7 @@ test('AC2: 执行真实启动段时，首屏列表落地前没有任何非首屏
 });
 
 test('AC3: 启动与自动调度不读取治理建议，显式打开后按需读取', async () => {
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     const bootstrap = startLoadAll();
     assert.equal(api.bootstrapPending, true);
     assert.deepEqual(state.requests, [], '启动期不应自动请求治理建议');
@@ -532,7 +548,7 @@ test('AC3: 启动与自动调度不读取治理建议，显式打开后按需读
 test('AC2: 真实 loadAll 的失败分支不得放行延后块（列表仍在途）', async () => {
     // 资产库接口先失败 → loadAll 的 Promise.all 提前 reject，但列表请求还在途。
     // 这条走的是真实 loadAll 的 catch，不是手动 track 出来的状态。
-    const {api, state, fireBoot, settle} = createHarness();
+    const {api, state, fireBoot, settle} = await createHarness();
     state.libraryMode = 'fail';
     const bootstrap = fireBoot();
     await flush();
@@ -558,7 +574,7 @@ test('AC2: 真实 loadAll 的失败分支不得放行延后块（列表仍在途
 test('AC2: 首屏在途时刷新，正等 A 的延后调度不得被旧代际放行', async () => {
     // 审核复现：首屏 A 在途时用户刷新启动 B，B abort A。旧 A 的终态既不能清掉 B 的「在途」，
     // 也不能把已经在等 A 的延后调度放行 —— 否则 B 还在跑，收集箱与治理又抢到前面。
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     const first = startLoadAll();
     await flush();
     api.scheduleDeferredBootRequests();     // 延后链路此刻已排入，正在等 A
@@ -587,7 +603,7 @@ test('AC2: 首屏在途时刷新，正等 A 的延后调度不得被旧代际放
 });
 
 test('AC2: 收集箱并发读取只发一次 GET', async () => {
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     await settle(startLoadAll());
 
     const first = api.loadAssetInbox();
@@ -603,7 +619,7 @@ test('AC2: 收集箱并发读取只发一次 GET', async () => {
 });
 
 test('AC2: 收集箱已加载时，延后块不再重复读一遍', async () => {
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     await settle(startLoadAll());
     const first = api.loadAssetInbox();
     state.pending[0].resolve({items: [], settings: {unread_count: 0}});
@@ -622,7 +638,7 @@ test('AC2: 收集箱已加载时，延后块不再重复读一遍', async () => 
 });
 
 test('AC2: 角标清零后，晚到的旧收集箱响应不得把未读数改回去', async () => {
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     await settle(startLoadAll());
     // 未读数需要非 0 才走清零分支：先落一份带未读的快照。
     const seeded = api.loadAssetInbox();
@@ -647,7 +663,7 @@ test('AC2: 角标清零后，晚到的旧收集箱响应不得把未读数改回
 test('AC2: 上传成功后必须重新读收集箱，不能复用写前的在途快照', async () => {
     // 审核复现：POST /asset-inbox/upload 成功后总 GET 仍是写之前那一次，
     // 旧快照返回 → 列表里没有新文件，但界面提示「已上传」。
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     await settle(startLoadAll());
 
     const staleRead = api.loadAssetInbox();          // 写前发出的普通读取，还在途
@@ -679,7 +695,7 @@ test('AC2: 上传成功后必须重新读收集箱，不能复用写前的在途
 test('AC2: 保存收集箱位置成功后同样重读，不能显示旧路径', async () => {
     // 同一条单飞逻辑的第二个写入口：PUT /asset-inbox/settings 成功后复用写前快照，
     // 会让界面「提示已更新、设置里还是旧路径」。
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     await settle(startLoadAll());
     state.settingsPath = '/new/inbox';
 
@@ -706,7 +722,7 @@ test('AC2: 首屏 A 在途时真实「添加公网 URL」入口启动 B，A 落�
     // 审核官第 3 轮复现：首屏列表 A 仍 pending 时，真实 loadAll 已经能渲染启用的
     // 「添加 URL」按钮；添加成功后的无参 loadRegistryBootstrap() 会 abort A 并启动 B。
     // B 若不登记代际，A 的旧终态就会放行延后链路，inbox/governance 抢在 B 前面。
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     const first = startLoadAll();
     await flush();
     api.scheduleDeferredBootRequests();
@@ -739,7 +755,7 @@ test('AC2: 首屏 A 在途时真实「添加公网 URL」入口启动 B，A 落�
 });
 
 test('AC2: 首屏 A 在途时真实「删除公网 URL」入口同样登记 B 代际', async () => {
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     const first = startLoadAll();
     await flush();
     api.scheduleDeferredBootRequests();
@@ -801,7 +817,7 @@ test('AC2: 所有替换当前列表的入口都统一走代际登记协议', () 
     const implCalls = [...codeOnly.matchAll(/(?<!function )refreshRegistryAssetsRequest\(/g)];
     assert.equal(implCalls.length, 1, '替换列表的网络实现不得被共享入口之外直接调用');
     const tracked = sliceFunction(MANAGER, 'trackRegistryBootstrapSettled');
-    assert.match(tracked, /registryBootstrapSettled = request\.then\(settleGeneration, settleGeneration\);/);
+    assert.match(tracked, /setRegistryBootstrapSettled\(request\.then\(settleGeneration, settleGeneration\)\);/);
     assert.match(tracked, /\breturn request;/, '终态登记必须原样返回业务请求，不得吞掉回读拒绝');
     // 允许根是 void 路径：既要登记代际，也必须接住回读拒绝。
     const rootsSave = sliceFunction(MANAGER, 'saveAllowedRootsRequest');
@@ -813,7 +829,7 @@ test('AC2: 所有替换当前列表的入口都统一走代际登记协议', () 
 test('AC2: idle 已排队后刷新，收集箱不得提前发出且治理补取不得丢失', async () => {
     // 审核官第 3 轮建议：dispatch 只按「排队时」的终态判断，idle 回调真正执行时
     // 如果用户又刷新开了新一代，收集箱会提前发出，治理建议还会被 pending 闸门挡下后无人补取。
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     const first = startLoadAll();
     await flush();
     api.scheduleDeferredBootRequests();
@@ -845,7 +861,7 @@ test('AC2: 首屏 A 在途时真实「搜索输入」启动 B，A 旧终态不�
     // 审核官第 4 轮复现：首屏 A pending 时搜索框已可用；输入触发 scheduleSearchRender →
     // refreshRegistryAssets(true) 会 ++registryRequestSeq 并 abort A，替换当前列表。
     // 若共享入口不登记代际，A 落地即把 pending 清 false，B 还在途就发了 inbox/governance。
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     const first = startLoadAll();
     await flush();
     api.scheduleDeferredBootRequests();
@@ -881,7 +897,7 @@ test('AC2: 首屏 A 在途时真实「搜索输入」启动 B，A 旧终态不�
 
 test('AC2: 首屏 A 在途时筛选/排序直接替换列表，共享入口同样登记 B 代际', async () => {
     // 筛选、排序、翻页、看板切换都直接调 refreshRegistryAssets(...)，与搜索共用同一入口。
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     const first = startLoadAll();
     await flush();
     api.scheduleDeferredBootRequests();
@@ -914,7 +930,7 @@ test('AC2: 首屏 A 在途时筛选/排序直接替换列表，共享入口同�
 test('AC2: 公网 URL 写入成功但列表回读 500 时，明确提示「已写入但刷新失败」', async () => {
     // 审核官第 4 轮：helper 旧版返回终态观察 promise，把回读 500 吞成「已加入」，
     // 列表还是旧值且没有任何错误提示。终态登记与业务错误传播必须分离。
-    const {api, state} = createHarness();
+    const {api, state} = await createHarness();
     const adding = api.createRegistryRemoteAsset();
     await flush();
     assert.equal(state.bootstraps.length, 1, '写入成功后应发起一次列表回读');
@@ -940,7 +956,7 @@ test('AC2: 公网 URL 写入成功但列表回读 500 时，明确提示「已�
 });
 
 test('AC2: 删除公网 URL 成功但列表回读 500 时同样明确提示', async () => {
-    const {api, state} = createHarness();
+    const {api, state} = await createHarness();
     const deleting = api.deleteRegistryRemoteAsset('asset-1');
     await flush();
     assert.equal(state.bootstraps.length, 1);
@@ -958,7 +974,7 @@ test('AC2: 删除公网 URL 成功但列表回读 500 时同样明确提示', as
 });
 
 test('AC2: 允许根设置保存成功但列表 500 时，void 路径接住拒绝并明确提示', async () => {
-    const {api, state} = createHarness();
+    const {api, state} = await createHarness();
     const saving = api.saveAllowedRootsRequest('/api/storage-settings/roots', 'POST', {path:'/tmp/x'});
     await flush();
     state.pending[0].resolve({roots: [], revision: 2});   // 写入 POST 成功
@@ -980,7 +996,7 @@ test('AC2: 允许根设置保存成功但列表 500 时，void 路径接住拒�
 test('AC2: idle 已排队后搜索，收集箱不得提前发出且治理补取不得丢失', async () => {
     // 审核官建议项：idle 已排队时若发生「替换列表」的搜索，dispatch 早已按旧代际放行，
     // 早期实现会提前发 inbox 并让治理被 pending 闸门挡下后无人补取。
-    const {api, state, startLoadAll, settle} = createHarness();
+    const {api, state, startLoadAll, settle} = await createHarness();
     const first = startLoadAll();
     await flush();
     api.scheduleDeferredBootRequests();

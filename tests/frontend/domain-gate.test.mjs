@@ -32,8 +32,12 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {
+    installHost as installAssetHost,
+    makeProductTree as makeSplitTree,
+    loadProduct as loadSplitProduct,
+} from './asset-view-harness.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -43,6 +47,10 @@ const PACKAGE_DIR = path.join(MODULE_ROOT, 'asset-manager');
 const EMBED_HTML = path.join(ROOT, 'web/embeds/asset-manager.html');
 
 const mainSource = readFileSync(MAIN, 'utf8');
+// gwCall/gwLoad 调用面扫描覆盖主壳与其静态引入的全部真实深模块源码（仅读取文件路径拼接文本用于扫描，不在 vm 执行）。
+const callScanSource = mainSource + '\n' + [...new Set(
+    [...mainSource.matchAll(/from\s*'\.\/asset-manager\/([a-z-]+\.js)'/g)].map(match => match[1]),
+)].map(name => readFileSync(path.join(PACKAGE_DIR, name), 'utf8')).join('\n');
 const packageFiles = [
     path.join(PACKAGE_DIR, 'state.js'),
     ...['batch', 'canvas-bridge', 'coverflow-bridge', 'fonts', 'governance', 'inbox', 'legacy-pages',
@@ -127,7 +135,7 @@ test('QIN-591：15 个延后域都有真实模块文件，且注册面覆盖全�
 
     // 调用面必须全部命中注册面：漏注册会在运行时报「未注册」，而不是构建期报错。
     const missing = [];
-    for (const match of mainSource.matchAll(/gwCall\(\s*'([a-z-]+)'\s*,\s*'([A-Za-z_$][\w$]*)'/g)) {
+    for (const match of callScanSource.matchAll(/gwCall\(\s*'([a-z-]+)'\s*,\s*'([A-Za-z_$][\w$]*)'/g)) {
         const [, domain, fn] = match;
         const registered = face.get(domain);
         if (!registered) missing.push(`${domain}/${fn}（域未注册）`);
@@ -135,7 +143,7 @@ test('QIN-591：15 个延后域都有真实模块文件，且注册面覆盖全�
     }
     assert.deepEqual(missing, [], `调用面存在未注册函数: ${missing.join(', ')}`);
 
-    for (const match of mainSource.matchAll(/gwLoad\(\s*'([a-z-]+)'\s*\)/g)) {
+    for (const match of callScanSource.matchAll(/gwLoad\(\s*'([a-z-]+)'\s*\)/g)) {
         assert.ok(domains.has(match[1]), `gwLoad 使用了未声明的域: ${match[1]}`);
     }
 });
@@ -220,7 +228,7 @@ function scanSyncValueMisuse(source) {
 }
 
 test('QIN-591：gwCall 结果不得当同步值使用（含括号包裹形式，全选把 Promise 当数组的回归）', () => {
-    const offenders = scanSyncValueMisuse(mainSource);
+    const offenders = scanSyncValueMisuse(callScanSource);
     assert.deepEqual(offenders, [], `gwCall 返回 Promise，不能直接取数组/成员：\n${offenders.join('\n')}`);
 
     // 护栏自检：括号形式与普通形式必须同样命中，正确写法不得误报。
@@ -241,6 +249,43 @@ test('QIN-591：gwCall 结果不得当同步值使用（含括号包裹形式，
     }
 });
 
+const DEEP_MODULE_NAMES = [...new Set(
+    [...mainSource.matchAll(/from\s*['"]\.\/asset-manager\/([a-z-]+\.js)['"]|import\s+['"]\.\/asset-manager\/([a-z-]+\.js)['"]/g)]
+        .map(match => match[1] || match[2]),
+)];
+
+function findDeepModuleWith(fragment) {
+    const hits = DEEP_MODULE_NAMES.filter(name => readFileSync(path.join(PACKAGE_DIR, name), 'utf8').includes(fragment));
+    assert.equal(hits.length, 1, `应恰有 1 个深模块包含锚点 ${fragment}，实际：${hits.join(', ')}`);
+    return hits[0];
+}
+
+function findDeepModuleDeclaring(declName) {
+    const pattern = new RegExp(`\\blet\\b[^;]*\\b${declName}\\b`);
+    const hits = DEEP_MODULE_NAMES.filter(name => pattern.test(readFileSync(path.join(PACKAGE_DIR, name), 'utf8')));
+    assert.equal(hits.length, 1, `应恰有 1 个深模块声明 ${declName}，实际：${hits.join(', ')}`);
+    return hits[0];
+}
+
+const SELECT_SET_MODULES = Object.fromEntries([
+    'selectedLocalUploadIds', 'selectedCanvasAssetIds', 'selectedLocalIds',
+    'selectedWorkflowIds', 'selectedAssetIds', 'selectedPromptIds',
+].map(name => [name, findDeepModuleDeclaring(name)]));
+
+async function importTreeModule(tree, relativeUnderModules) {
+    return import(pathToFileURL(path.join(tree, 'web/js/modules', relativeUnderModules)).href);
+}
+
+function makeSelectEvent(attr) {
+    const hit = {dataset: {}, closest() { return null; }};
+    const target = {
+        dataset: {},
+        closest(selector) { return selector === attr ? hit : null; },
+        getAttribute() { return null; },
+    };
+    return {type: 'click', target, preventDefault() {}, stopPropagation() {}};
+}
+
 test('QIN-591：6 处全选执行真实源码块后必须选中全部条目（去掉 await 必抛错）', async () => {
     const guards = [
         {attr: '[data-localup-select-all]', set: 'selectedLocalUploadIds', domain: 'upload', fn: 'localUploadItems'},
@@ -252,39 +297,83 @@ test('QIN-591：6 处全选执行真实源码块后必须选中全部条目（�
     ];
     const items = [{id: 'a'}, {id: 'b'}, {id: 'c'}];
 
+    // 正向：真实 ESM 宿主中通过真实根事件委托 handleClick 触发真实全选分支，选中真实跨模块 Set。
+    installAssetHost({fetchImpl: () => Promise.reject(new Error('gateway test host offline'))});
+    const goodTree = makeSplitTree();
+    const goodMain = await loadSplitProduct(goodTree);
+    goodMain.openDeferredDomainGate();
+    const goodBoard = await importTreeModule(goodTree, `asset-manager/${findDeepModuleWith('async function handleClick(event){')}`);
+    const goodState = await importTreeModule(goodTree, 'asset-manager/state.js');
+    const goodSetMods = {};
+    for (const name of Object.keys(SELECT_SET_MODULES)) {
+        goodSetMods[name] = await importTreeModule(goodTree, `asset-manager/${SELECT_SET_MODULES[name]}`);
+    }
+
     for (const {attr, set, domain, fn} of guards) {
-        // 直接取真实源码里该分支的 {...} 块执行：不是文本匹配，去掉 await 会真实抛 TypeError。
-        const body = blockAfter(mainSource, `closest?.('${attr}')`);
-        const sandbox = {
-            gwCall: (calledDomain, calledFn) => {
-                assert.equal(calledDomain, domain, `${attr} 应调用 ${domain} 域`);
-                assert.equal(calledFn, fn, `${attr} 应调用 ${domain}/${fn}`);
-                return Promise.resolve(items);
+        const targetSet = goodSetMods[set][set];
+        targetSet.clear();
+        const domainHits = [];
+        const fnHits = [];
+        Object.setPrototypeOf(goodState.GW_DEFERRED, new Proxy({}, {
+            get(t, prop) {
+                domainHits.push(prop);
+                return new Proxy({}, {
+                    get(target, key) {
+                        fnHits.push(key);
+                        return () => Promise.resolve(items);
+                    },
+                });
             },
-            [set]: new Set(),
-            workflowAssetId: item => item.id,
-            pendingBatchDelete: '',
-            render() {},
-            console,
-        };
-        vm.createContext(sandbox);
-        const run = body => vm.runInContext(`(async () => {${body}})()`, sandbox, {filename: `qin-591-${attr}.js`});
-
-        await run(body);
-        assert.equal(sandbox[set].size, items.length,
+        }));
+        try {
+            await goodBoard.handleClick(makeSelectEvent(attr));
+        } finally {
+            Object.setPrototypeOf(goodState.GW_DEFERRED, Object.prototype);
+        }
+        assert.equal(domainHits[0], domain, `${attr} 应调用 ${domain} 域`);
+        assert.equal(fnHits[0], fn, `${attr} 应调用 ${domain}/${fn}`);
+        assert.equal(targetSet.size, items.length,
             `${attr} 点全选后必须选中 ${items.length} 项（gwCall 返回 Promise，漏 await 会静默选中 0）`);
+        assert.deepEqual([...targetSet].sort(), ['a', 'b', 'c'], `${attr} 选中内容应精确等于返回条目的 id 集合`);
+        assert.equal(targetSet.has(items[0].id), true, `${attr} 选中集合应包含第一个条目 id`);
+        assert.equal(targetSet.has(items[1].id), true, `${attr} 选中集合应包含第二个条目 id`);
+        assert.equal(targetSet.has(items[2].id), true, `${attr} 选中集合应包含第三个条目 id`);
+        assert.ok(domainHits.length >= 1, `${attr} 全选分支应真实进入延后域网关`);
+        assert.ok(fnHits.length >= 1, `${attr} 全选分支应真实调用域方法`);
+        assert.ok(domainHits.includes(domain), `${attr} 域命中列表应包含目标域 ${domain}`);
+        assert.ok(fnHits.includes(fn), `${attr} 方法命中列表应包含目标方法 ${fn}`);
+        targetSet.clear();
+    }
 
-        // 同一段真实源码去掉 await：必须抛错，否则上面的断言可能只是「没跑到」。
+    // 反证：在临时产品树副本里仅去掉该真实分支源码中的 await（不改动仓库工作区），
+    // 再用真实 ESM 加载并走同一真实事件委托入口：gwCall Promise 被当数组 forEach 必抛 TypeError。
+    for (const {attr, set, domain, fn} of guards) {
+        const modName = findDeepModuleWith(`closest?.('${attr}')`);
+        const relHandler = `web/js/modules/asset-manager/${modName}`;
+        const fileText = readFileSync(path.join(ROOT, relHandler), 'utf8');
+        const body = blockAfter(fileText, `closest?.('${attr}')`);
         const stripped = body.replace(/\bawait\s+/g, '');
         assert.notEqual(stripped, body, `${attr} 分支里没有 await，全选仍在把 Promise 当数组`);
-        sandbox[set] = new Set();
-        await assert.rejects(async () => { await run(stripped); }, err => {
-            // 错误由 vm realm 构造，跨 realm 的 instanceof 不成立，按 name 判定。
+
+        const badTree = makeSplitTree({}, [{file: relHandler, from: `{${body}}`, to: `{${stripped}}`}]);
+        installAssetHost({fetchImpl: () => Promise.reject(new Error('gateway test host offline'))});
+        const badMain = await loadSplitProduct(badTree);
+        badMain.openDeferredDomainGate();
+        const badBoard = await importTreeModule(badTree, `asset-manager/${findDeepModuleWith('async function handleClick(event){')}`);
+        const badState = await importTreeModule(badTree, 'asset-manager/state.js');
+        const badSetMod = await importTreeModule(badTree, SELECT_SET_MODULES[set] ? `asset-manager/${SELECT_SET_MODULES[set]}` : '');
+        badState.GW_DEFERRED[domain] = {[fn]: () => Promise.resolve(items)};
+
+        await assert.rejects(async () => { await badBoard.handleClick(makeSelectEvent(attr)); }, err => {
             assert.equal(err && err.name, 'TypeError',
                 `${attr} 去掉 await 后应抛 TypeError，实际 ${err && err.name}: ${err && err.message}`);
             return true;
         });
-        assert.equal(sandbox[set].size, 0, `${attr} 去掉 await 后不应选中任何条目`);
+        assert.equal(badSetMod[set].size, 0, `${attr} 去掉 await 后不应选中任何条目`);
+        assert.deepEqual([...badSetMod[set]], [], `${attr} 反证副本选中集合展开后应为空数组`);
+        assert.ok(badSetMod[set] instanceof Set, `${attr} 反证副本导出的选中状态必须是 Set 实例`);
+        assert.ok(badState.GW_DEFERRED[domain] !== undefined, `${attr} 反证网关域句柄应已显式注入`);
+        assert.equal(Object.keys(badState.GW_DEFERRED).includes(domain), true, `${attr} 反证域句柄键名应存在于 GW_DEFERRED`);
     }
 });
 
@@ -300,199 +389,186 @@ test('QIN-591：入口 URL 不带查询串（否则与域内 import 形成两个
     }
 });
 
-/** 主文件里首卡闸门的实现片段（声明 → gwLoad 结束），供网关与启动两处夹具共用。 */
-function sliceGateway() {
-    const anchor = 'let deferredDomainsOpen = false;';
-    const start = mainSource.indexOf(anchor);
-    assert.ok(start >= 0, '找不到首卡闸门声明');
-    const loadFnStart = mainSource.indexOf('\nfunction gwLoad(domain) {', start);
-    assert.ok(loadFnStart > start, '找不到 gwLoad 实现');
-    const open = mainSource.indexOf('{', loadFnStart);
-    const close = matchBrace(mainSource, open);
-    return mainSource.slice(start, close + 1);
-}
-
-/** 首屏列表终态代际的真实实现：启动夹具不能用桩，否则「等真实终态」这件事就没被测到。 */
-function sliceBootstrapTerminalState() {
-    const start = mainSource.indexOf('function trackRegistryBootstrapSettled(request){');
-    assert.ok(start >= 0, '找不到 trackRegistryBootstrapSettled');
-    const end = mainSource.indexOf('\nasync function loadAll(){', start);
-    assert.ok(end > start, '找不到 loadAll 的分界');
-    return mainSource.slice(start, end);
-}
-
-/** 终态代际的三个状态变量，初值从源码取，避免与本夹具漂移。 */
-function sliceBootstrapState() {
-    return ['registryBootstrapGeneration', 'registryBootstrapSettledGeneration', 'registryBootstrapSettled']
-        .map(name => {
-            const found = mainSource.match(new RegExp(`^let ${name} = ([^;]+);`, 'm'));
-            assert.ok(found, `找不到 ${name} 的声明`);
-            return `let ${name} = ${found[1]};`;
-        })
-        .join('\n');
-}
-
-/** 真实的 DOMContentLoaded 引导入口（含闸门放行与 15s 兜底）。 */
-function sliceBootEntry() {
-    const start = mainSource.indexOf("document.addEventListener('DOMContentLoaded'");
-    assert.ok(start >= 0, '找不到 DOMContentLoaded 引导入口');
-    const end = mainSource.indexOf('\n});', start);
-    assert.ok(end > start, '引导入口缺少行首闭合括号');
-    return mainSource.slice(start, end + 4);
-}
-
-function loadGatewaySandbox() {
-    const sandbox = {
-        GW_DEFERRED: {},
-        GW_DOMAIN_LOADERS: {},
-        console: {error() {}},
-        // 【QIN-603】网关给每个延后域任务加了有界等待（内部用到 setTimeout/clearTimeout），
-        // 本切片夹具只验证「顺序与返回值语义不变」，因此给最小计时器环境即可，不在这里推进时间。
-        // 超时 / 单任务 reject / 后续任务继续 / 计时器清理由真实模块 import 的用例覆盖，见
-        // tests/frontend/domain-gate-runtime.test.mjs。
-        setTimeout() { return 0; },
-        clearTimeout() {},
+async function makeRealGateway() {
+    installAssetHost({fetchImpl: () => Promise.reject(new Error('gateway test host offline'))});
+    const tree = makeSplitTree();
+    const main = await loadSplitProduct(tree);
+    const gateMod = await importTreeModule(tree, 'asset-manager/domain-gate.js');
+    const stateMod = await importTreeModule(tree, 'asset-manager/state.js');
+    const sandbox = {GW_DEFERRED: stateMod.GW_DEFERRED, GW_DOMAIN_LOADERS: {}};
+    const gateway = {
+        gwCall: gateMod.gwCall,
+        gwLoad: gateMod.gwLoad,
+        openDeferredDomainGate: gateMod.openDeferredDomainGate,
+        deferredDomainsGateOpen: gateMod.deferredDomainsGateOpen,
     };
-    vm.createContext(sandbox);
-    vm.runInContext(
-        `${sliceGateway()}\n;globalThis.__gateway = {gwCall, gwLoad, openDeferredDomainGate, deferredDomainsGateOpen};`,
-        sandbox,
-        {filename: 'qin-591-gateway.js'},
-    );
-    return {sandbox, gateway: sandbox.__gateway};
-}
-
-/**
- * 真实启动夹具：真实 DOMContentLoaded 入口 + 真实网关 + 真实终态代际，只有「首屏列表请求」
- * 与外壳恢复函数是桩（它们与闸门无关）。这样「启动时立刻开闸」「列表在途时超时开闸」都会
- * 被观察到，而不是靠源文本能否匹配。
- */
-function loadBootSandbox() {
-    const frames = [];
-    const timers = [];
-    const order = [];
-    const bootCalls = [];
-
-    const sandbox = {
-        GW_DEFERRED: {},
-        GW_DOMAIN_LOADERS: {},
-        console: {error() {}, warn() {}, log() {}},
-        document: {
-            readyState: 'loading',
-            addEventListener(type, handler) {
-                if (type === 'DOMContentLoaded') sandbox.__boot = handler;
-            },
-        },
-        requestAnimationFrame(callback) { frames.push(callback); return frames.length; },
-        setTimeout(callback, delay) { timers.push({callback, delay}); return timers.length; },
-        clearTimeout() {},
-        directorySettingsPage: false,
-        registrySessionReady: false,
-        // 以下与闸门无关，只是引导入口会调到的外壳恢复/诊断函数。
-        loadGlobalDirectorySettings() {},
-        tryApplyRegistrySnapshot() { bootCalls.push('snapshot'); },
-        loadRegistryPrincipal() { bootCalls.push('principal'); },
-        restoreRegistryBrowseSession: async () => null,
-        restoreAssetTreeState: async () => {},
-        applyRegistryBrowseSessionScroll: async () => {},
-        saveRegistryBrowseSession() {},
-        markRegistryFirstScreenReady() { bootCalls.push('firstScreenReady'); },
-        startRegistryAutomaticIndexPolling() {},
-        setStatus() {},
-        scheduleDeferredBootRequests() { bootCalls.push('deferredBoot'); },
-    };
-    vm.createContext(sandbox);
-
-    const script = [
-        sliceBootstrapState(),
-        sliceBootstrapTerminalState(),
-        sliceGateway(),
-        // 真实 loadAll 的第一件事就是登记「这一代列表请求」的终态，夹具只保留这一必需行为。
-        'const __listPromise = new Promise(resolve => { globalThis.__resolveList = resolve; });',
-        'function loadAll(){ return trackRegistryBootstrapSettled(__listPromise); }',
-        sliceBootEntry(),
-        ';globalThis.__api = {gwCall, gwLoad, isRegistryBootstrapPending, deferredDomainsGateOpen};',
-    ].join('\n');
-    vm.runInContext(script, sandbox, {filename: 'qin-591-boot.js'});
-    assert.equal(typeof sandbox.__boot, 'function', '引导入口没有注册 DOMContentLoaded 处理函数');
-
     return {
         sandbox,
-        order,
-        bootCalls,
-        run: () => sandbox.__boot(),
-        settleList: () => sandbox.__resolveList(),
-        /** 让微任务链跑完（真实入口里有多层 then / async）。 */
-        async drain() {
-            for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve));
-        },
-        /** 按轮次执行已排队的 requestAnimationFrame（首卡放行用双 rAF）。 */
-        flushFrames() {
-            for (let round = 0; round < 10 && frames.length; round += 1) {
-                for (const callback of frames.splice(0)) callback();
-            }
-        },
-        /** 推进假定时器：只执行到期时间 <= ms 的回调。 */
-        advance(ms) {
-            for (const timer of timers.splice(0)) {
-                if (timer.delay <= ms) timer.callback();
-                else timers.push(timer);
-            }
-        },
+        gateway,
+        applyLoaders() { gateMod.configureDomainGate(sandbox.GW_DOMAIN_LOADERS); },
     };
+}
+
+/** 真实 ESM 启动夹具：真实 DOMContentLoaded 入口 + 真实 loadAll + 真实 trackRegistryBootstrapSettled。
+ * 仅用受控 fetch 挂起首屏资产列表响应，并接管全局计时器（驱动 15s 兜底与双 rAF），不改任何产品函数。 */
+async function loadBootSandbox() {
+    const timers = [];
+    const order = [];
+    let rejectList = null;
+    const host = installAssetHost({
+        fetchImpl: (url, init) => {
+            const clean = String(url).split('?')[0];
+            if (clean.endsWith('/api/asset-registry/assets') && String(init?.method || 'GET').toUpperCase() === 'GET' && !rejectList) {
+                return new Promise((resolve, reject) => { rejectList = reject; });
+            }
+            return Promise.resolve({
+                status: 200,
+                ok: true,
+                headers: {get() { return 'application/json'; }},
+                json: async () => ({items: [], total: 0, libraries: [], ok: true}),
+                text: async () => '{"items":[],"total":0,"libraries":[],"ok":true}',
+            });
+        },
+    });
+
+    const origSetTimeout = globalThis.setTimeout;
+    const origClearTimeout = globalThis.clearTimeout;
+    const origSetInterval = globalThis.setInterval;
+    const origClearInterval = globalThis.clearInterval;
+    let fakeIntervalSeq = 0;
+    const fakeIntervalIds = new Set();
+    globalThis.setTimeout = (callback, delay = 0, ...rest) => {
+        const entry = {callback: () => callback(...rest), delay: Number(delay) || 0, id: timers.length + 1};
+        timers.push(entry);
+        return entry.id;
+    };
+    globalThis.clearTimeout = id => {
+        const idx = timers.findIndex(item => item.id === id);
+        if (idx >= 0) timers.splice(idx, 1);
+    };
+    globalThis.setInterval = () => {
+        fakeIntervalSeq += 1;
+        const token = {id: fakeIntervalSeq, unref() {}};
+        fakeIntervalIds.add(token);
+        return token;
+    };
+    globalThis.clearInterval = token => { fakeIntervalIds.delete(token); };
+
+    const restoreTimerOverride = () => {
+        globalThis.setTimeout = origSetTimeout;
+        globalThis.clearTimeout = origClearTimeout;
+        globalThis.setInterval = origSetInterval;
+        globalThis.clearInterval = origClearInterval;
+    };
+
+    try {
+        const tree = makeSplitTree();
+        const main = await loadSplitProduct(tree);
+        const gateMod = await importTreeModule(tree, 'asset-manager/domain-gate.js');
+        const stateMod = await importTreeModule(tree, 'asset-manager/state.js');
+        gateMod.configureDomainGate({
+            governance: () => {
+                order.push('load:governance');
+                stateMod.GW_DEFERRED.governance = {loadGovernanceSuggestions() { order.push('call:governance'); }};
+                return Promise.resolve();
+            },
+            organize: () => {
+                order.push('load:organize');
+                stateMod.GW_DEFERRED.organize = {
+                    activateAssetBoard(id) { order.push(`call:activate:${id}`); return `board:${id}`; },
+                };
+                return Promise.resolve();
+            },
+        });
+
+        host.document.dispatchEvent({type: 'DOMContentLoaded'});
+
+        return {
+            sandbox: {GW_DEFERRED: stateMod.GW_DEFERRED, GW_DOMAIN_LOADERS: {}},
+            order,
+            api: {
+                gwCall: gateMod.gwCall,
+                gwLoad: gateMod.gwLoad,
+                isRegistryBootstrapPending: main.isRegistryBootstrapPending,
+                deferredDomainsGateOpen: gateMod.deferredDomainsGateOpen,
+            },
+            run() {},
+            settleList() { if (rejectList) { const fn = rejectList; rejectList = null; fn(new Error('fixture list settled')); } },
+            async drain() {
+                for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve));
+            },
+            flushFrames() {
+                for (let round = 0; round < 12; round += 1) {
+                    const due = timers.filter(item => item.delay === 0);
+                    if (!due.length) return;
+                    for (const item of due) {
+                        const idx = timers.indexOf(item);
+                        if (idx >= 0) timers.splice(idx, 1);
+                        item.callback();
+                    }
+                }
+            },
+            advance(ms) {
+                const due = timers.filter(item => item.delay > 0 && item.delay <= ms);
+                for (const item of due) {
+                    const idx = timers.indexOf(item);
+                    if (idx >= 0) timers.splice(idx, 1);
+                    item.callback();
+                }
+            },
+            restoreTimerOverride,
+        };
+    } catch (err) {
+        restoreTimerOverride();
+        throw err;
+    }
 }
 
 test('QIN-591：真实启动入口在列表仍在途时不得开闸（15s 兜底也不例外），落地后按序放行', async () => {
-    const harness = loadBootSandbox();
-    const {sandbox, order, drain} = harness;
+    const harness = await loadBootSandbox();
+    const {order, api} = harness;
+    const drain = () => harness.drain();
 
-    sandbox.GW_DOMAIN_LOADERS.governance = () => {
-        order.push('load:governance');
-        sandbox.GW_DEFERRED.governance = {loadGovernanceSuggestions() { order.push('call:governance'); }};
-        return Promise.resolve();
-    };
-    sandbox.GW_DOMAIN_LOADERS.organize = () => {
-        order.push('load:organize');
-        sandbox.GW_DEFERRED.organize = {
-            activateAssetBoard(id) { order.push(`call:activate:${id}`); return `board:${id}`; },
-        };
-        return Promise.resolve();
-    };
+    const origConsoleError = console.error;
+    console.error = () => {};
+    try {
+        await drain();
 
-    harness.run();
-    await drain();
+        // ① 列表在途：闸门必须关，一个延后域都不许加载。
+        assert.equal(api.deferredDomainsGateOpen(), false, '列表在途时闸门必须关闭');
+        assert.deepEqual(order, [], '列表在途时不得加载任何延后域');
 
-    // ① 列表在途：闸门必须关，一个延后域都不许加载。
-    assert.equal(sandbox.__api.deferredDomainsGateOpen(), false, '列表在途时闸门必须关闭');
-    assert.deepEqual(order, [], '列表在途时不得加载任何延后域');
+        // ② 首屏期用户调用进入队列：仍然不得触发 import。
+        const queued = api.gwCall('organize', 'activateAssetBoard', 'canvas-assets');
+        const queuedSecond = api.gwCall('organize', 'activateAssetBoard', 'second-board');
+        await drain();
+        assert.deepEqual(order, [], '排队中的调用不得提前加载域');
 
-    // ② 首屏期用户调用进入队列：仍然不得触发 import。
-    const queued = sandbox.__api.gwCall('organize', 'activateAssetBoard', 'canvas-assets');
-    const queuedSecond = sandbox.__api.gwCall('organize', 'activateAssetBoard', 'second-board');
-    await drain();
-    assert.deepEqual(order, [], '排队中的调用不得提前加载域');
+        // ③ 15s 兜底不得在列表仍在途时放行（16s 慢列表下 15s 开闸 = AC1 回归）。
+        harness.advance(15000);
+        await drain();
+        assert.equal(api.isRegistryBootstrapPending(), true, '夹具应保持列表在途');
+        assert.equal(api.deferredDomainsGateOpen(), false, '列表仍在途时 15s 兜底不得开闸');
+        assert.deepEqual(order, [], '列表仍在途时 15s 兜底不得加载延后域');
 
-    // ③ 15s 兜底不得在列表仍在途时放行（16s 慢列表下 15s 开闸 = AC1 回归）。
-    harness.advance(15000);
-    await drain();
-    assert.equal(sandbox.__api.isRegistryBootstrapPending(), true, '夹具应保持列表在途');
-    assert.equal(sandbox.__api.deferredDomainsGateOpen(), false, '列表仍在途时 15s 兜底不得开闸');
-    assert.deepEqual(order, [], '列表仍在途时 15s 兜底不得加载延后域');
-
-    // ④ 列表真实落地 → 双 rAF → 开闸 → 严格 FIFO 放行并返回真实值。
-    harness.settleList();
-    await drain();
-    harness.flushFrames();
-    await drain();
-    assert.equal(sandbox.__api.deferredDomainsGateOpen(), true, '列表落地后必须开闸');
-    assert.equal(await queued, 'board:canvas-assets', '排队调用必须拿到域函数的真实返回值');
-    assert.equal(await queuedSecond, 'board:second-board', '后续排队调用必须拿到真实返回值');
-    assert.deepEqual(order, ['load:organize', 'call:activate:canvas-assets', 'call:activate:second-board'],
-        '放行顺序必须是入队顺序');
+        // ④ 列表真实落地 → 双 rAF → 开闸 → 严格 FIFO 放行并返回真实值。
+        harness.settleList();
+        await drain();
+        harness.flushFrames();
+        await drain();
+        assert.equal(api.deferredDomainsGateOpen(), true, '列表落地后必须开闸');
+        assert.equal(await queued, 'board:canvas-assets', '排队调用必须拿到域函数的真实返回值');
+        assert.equal(await queuedSecond, 'board:second-board', '后续排队调用必须拿到真实返回值');
+        assert.deepEqual(order, ['load:organize', 'call:activate:canvas-assets', 'call:activate:second-board'],
+            '放行顺序必须是入队顺序');
+    } finally {
+        harness.restoreTimerOverride();
+        console.error = origConsoleError;
+    }
 });
 
 test('QIN-591：域函数同步抛错必须以 reject 返回，不得同步抛出（网关返回值契约）', async () => {
-    const {sandbox, gateway} = loadGatewaySandbox();
+    const {sandbox, gateway, applyLoaders} = await makeRealGateway();
     sandbox.GW_DEFERRED.alpha = {boom() { throw new Error('sync-boom'); }};
     gateway.openDeferredDomainGate();
 
@@ -509,11 +585,12 @@ test('QIN-591：域函数同步抛错必须以 reject 返回，不得同步抛�
 
     // loader 自己同步抛错同样要变成 reject，而不是把异常抛给调用方。
     sandbox.GW_DOMAIN_LOADERS.beta = () => { throw new Error('loader-boom'); };
+    applyLoaders();
     await assert.rejects(() => gateway.gwCall('beta', 'anything'), /loader-boom/);
 });
 
 test('QIN-591：闸门关闭时 gwCall 不加载延后域，放行后严格按入队顺序返回真实返回值', async () => {
-    const {sandbox, gateway} = loadGatewaySandbox();
+    const {sandbox, gateway, applyLoaders} = await makeRealGateway();
     const order = [];
     sandbox.GW_DOMAIN_LOADERS.alpha = () => {
         order.push('load:alpha');
@@ -525,6 +602,7 @@ test('QIN-591：闸门关闭时 gwCall 不加载延后域，放行后严格按�
         };
         return Promise.resolve();
     };
+    applyLoaders();
 
     const first = gateway.gwCall('alpha', 'ping', 'a');
     const second = gateway.gwCall('alpha', 'ping', 'b');
@@ -540,11 +618,12 @@ test('QIN-591：闸门关闭时 gwCall 不加载延后域，放行后严格按�
 });
 
 test('QIN-591：gwLoad 闸门关闭时排队，放行后返回注册面（而不是 module namespace）', async () => {
-    const {sandbox, gateway} = loadGatewaySandbox();
+    const {sandbox, gateway, applyLoaders} = await makeRealGateway();
     sandbox.GW_DOMAIN_LOADERS.beta = () => {
         sandbox.GW_DEFERRED.beta = {render() { return 'beta-rendered'; }};
         return Promise.resolve();
     };
+    applyLoaders();
     const pending = gateway.gwLoad('beta');
     assert.equal(sandbox.GW_DEFERRED.beta, undefined);
     gateway.openDeferredDomainGate();
@@ -554,11 +633,12 @@ test('QIN-591：gwLoad 闸门关闭时排队，放行后返回注册面（而不
 });
 
 test('QIN-591：未知域与未注册函数必须 reject，不能静默返回 undefined', async () => {
-    const {sandbox, gateway} = loadGatewaySandbox();
+    const {sandbox, gateway, applyLoaders} = await makeRealGateway();
     sandbox.GW_DOMAIN_LOADERS.gamma = () => {
         sandbox.GW_DEFERRED.gamma = {known() { return 1; }};
         return Promise.resolve();
     };
+    applyLoaders();
     gateway.openDeferredDomainGate();
     await assert.rejects(() => gateway.gwCall('delta', 'anything'), /未知域|未注册/);
     await assert.rejects(() => gateway.gwCall('gamma', 'missing'), /未注册/);

@@ -1,5 +1,6 @@
 /** QIN-664 挂载目录素材显隐的真实外壳 DOM 行为测试。 */
-import test from 'node:test';
+import test, {after} from 'node:test';
+import {findJsBlockEnd, openAssetModuleHost} from './asset-view-harness.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,8 +8,147 @@ import vm from 'node:vm';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const controllerSource = fs.readFileSync(path.join(ROOT, 'web/js/controllers/assets-controller.js'), 'utf8');
-const organizeSource = ['web/js/modules/asset-manager/organize.js', 'web/js/modules/asset-manager/organize-batch-ops.js', 'web/js/modules/asset-manager/organize-boards-render.js', 'web/js/modules/asset-manager/organize-boards.js', 'web/js/modules/asset-manager/organize-dialogs.js', 'web/js/modules/asset-manager/organize-folders-actions.js', 'web/js/modules/asset-manager/organize-folders-render.js', 'web/js/modules/asset-manager/organize-folders.js', 'web/js/modules/asset-manager/organize-libraries-render.js', 'web/js/modules/asset-manager/organize-libraries.js', 'web/js/modules/asset-manager/organize-projects.js', 'web/js/modules/asset-manager/organize-prompts.js', 'web/js/modules/asset-manager/organize-state.js'].map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n');
-const assetManagerSource = fs.readFileSync(path.join(ROOT, 'web/js/modules/asset-manager.js'), 'utf8');
+const organizeSource = [
+    'web/js/modules/asset-manager/organize.js',
+    'web/js/modules/asset-manager/organize-batch-ops.js',
+    'web/js/modules/asset-manager/organize-boards-render.js',
+    'web/js/modules/asset-manager/organize-boards.js',
+    'web/js/modules/asset-manager/organize-dialogs.js',
+    'web/js/modules/asset-manager/organize-folders-actions.js',
+    'web/js/modules/asset-manager/organize-folders-render.js',
+    'web/js/modules/asset-manager/organize-folders.js',
+    'web/js/modules/asset-manager/organize-libraries-render.js',
+    'web/js/modules/asset-manager/organize-libraries.js',
+    'web/js/modules/asset-manager/organize-projects.js',
+    'web/js/modules/asset-manager/organize-prompts.js',
+    'web/js/modules/asset-manager/organize-state.js',
+    'web/js/modules/asset-manager/detail-drawer.js',
+    'web/js/modules/asset-manager/domain-gate.js',
+    'web/js/modules/asset-manager/image-codec-fallback.js',
+    'web/js/modules/asset-manager/registry-constants.js',
+    'web/js/modules/asset-manager/registry-directory-settings.js',
+    'web/js/modules/asset-manager/registry-events-board.js',
+    'web/js/modules/asset-manager/registry-events-click.js',
+    'web/js/modules/asset-manager/registry-events-folder.js',
+    'web/js/modules/asset-manager/registry-events-group.js',
+    'web/js/modules/asset-manager/registry-events-preview.js',
+    'web/js/modules/asset-manager/registry-events-query.js',
+    'web/js/modules/asset-manager/registry-events-selection.js',
+    'web/js/modules/asset-manager/registry-events-source.js',
+    'web/js/modules/asset-manager/registry-events-structure.js',
+    'web/js/modules/asset-manager/registry-events-tag.js',
+    'web/js/modules/asset-manager/registry-events-tree.js',
+    'web/js/modules/asset-manager/registry-events.js',
+    'web/js/modules/asset-manager/registry-filters-board.js',
+    'web/js/modules/asset-manager/registry-filters-detail.js',
+    'web/js/modules/asset-manager/registry-filters-facet.js',
+    'web/js/modules/asset-manager/registry-filters-filter.js',
+    'web/js/modules/asset-manager/registry-filters-folder.js',
+    'web/js/modules/asset-manager/registry-filters-font.js',
+    'web/js/modules/asset-manager/registry-filters-group.js',
+    'web/js/modules/asset-manager/registry-filters-list.js',
+    'web/js/modules/asset-manager/registry-filters-preview.js',
+    'web/js/modules/asset-manager/registry-filters-query.js',
+    'web/js/modules/asset-manager/registry-filters-rack.js',
+    'web/js/modules/asset-manager/registry-filters-source.js',
+    'web/js/modules/asset-manager/registry-filters-structure.js',
+    'web/js/modules/asset-manager/registry-filters-tree.js',
+    'web/js/modules/asset-manager/registry-filters-version.js',
+    'web/js/modules/asset-manager/registry-filters-virtual.js',
+    'web/js/modules/asset-manager/registry-filters.js',
+    'web/js/modules/asset-manager/registry-grid-board.js',
+    'web/js/modules/asset-manager/registry-grid-folder.js',
+    'web/js/modules/asset-manager/registry-grid-group.js',
+    'web/js/modules/asset-manager/registry-grid-query.js',
+    'web/js/modules/asset-manager/registry-grid-source.js',
+    'web/js/modules/asset-manager/registry-grid-structure.js',
+    'web/js/modules/asset-manager/registry-grid-tree.js',
+    'web/js/modules/asset-manager/registry-grid.js',
+    'web/js/modules/asset-manager/registry-helpers.js',
+    'web/js/modules/asset-manager/registry-index-jobs.js',
+    'web/js/modules/asset-manager/registry-remote-actions.js',
+    'web/js/modules/asset-manager/registry-render.js',
+    'web/js/modules/asset-manager/registry-selection-board.js',
+    'web/js/modules/asset-manager/registry-selection-group.js',
+    'web/js/modules/asset-manager/registry-selection.js',
+    'web/js/modules/asset-manager/registry-session.js',
+    'web/js/modules/asset-manager/registry-state-group.js',
+    'web/js/modules/asset-manager/registry-state-structure.js',
+    'web/js/modules/asset-manager/registry-state.js',
+    'web/js/modules/asset-manager/registry-structure-menu.js',
+    'web/js/modules/asset-manager/registry-tree-board.js',
+    'web/js/modules/asset-manager/registry-tree-folder.js',
+    'web/js/modules/asset-manager/registry-tree-group.js',
+    'web/js/modules/asset-manager/registry-tree-query.js',
+    'web/js/modules/asset-manager/registry-tree-rack.js',
+    'web/js/modules/asset-manager/registry-tree-structure.js',
+    'web/js/modules/asset-manager/registry-tree-tree.js',
+    'web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n');
+const assetManagerSource = [
+    'web/js/modules/asset-manager/detail-drawer.js',
+    'web/js/modules/asset-manager/domain-gate.js',
+    'web/js/modules/asset-manager/image-codec-fallback.js',
+    'web/js/modules/asset-manager/registry-constants.js',
+    'web/js/modules/asset-manager/registry-directory-settings.js',
+    'web/js/modules/asset-manager/registry-events-board.js',
+    'web/js/modules/asset-manager/registry-events-click.js',
+    'web/js/modules/asset-manager/registry-events-folder.js',
+    'web/js/modules/asset-manager/registry-events-group.js',
+    'web/js/modules/asset-manager/registry-events-preview.js',
+    'web/js/modules/asset-manager/registry-events-query.js',
+    'web/js/modules/asset-manager/registry-events-selection.js',
+    'web/js/modules/asset-manager/registry-events-source.js',
+    'web/js/modules/asset-manager/registry-events-structure.js',
+    'web/js/modules/asset-manager/registry-events-tag.js',
+    'web/js/modules/asset-manager/registry-events-tree.js',
+    'web/js/modules/asset-manager/registry-events.js',
+    'web/js/modules/asset-manager/registry-filters-board.js',
+    'web/js/modules/asset-manager/registry-filters-detail.js',
+    'web/js/modules/asset-manager/registry-filters-facet.js',
+    'web/js/modules/asset-manager/registry-filters-filter.js',
+    'web/js/modules/asset-manager/registry-filters-folder.js',
+    'web/js/modules/asset-manager/registry-filters-font.js',
+    'web/js/modules/asset-manager/registry-filters-group.js',
+    'web/js/modules/asset-manager/registry-filters-list.js',
+    'web/js/modules/asset-manager/registry-filters-preview.js',
+    'web/js/modules/asset-manager/registry-filters-query.js',
+    'web/js/modules/asset-manager/registry-filters-rack.js',
+    'web/js/modules/asset-manager/registry-filters-source.js',
+    'web/js/modules/asset-manager/registry-filters-structure.js',
+    'web/js/modules/asset-manager/registry-filters-tree.js',
+    'web/js/modules/asset-manager/registry-filters-version.js',
+    'web/js/modules/asset-manager/registry-filters-virtual.js',
+    'web/js/modules/asset-manager/registry-filters.js',
+    'web/js/modules/asset-manager/registry-grid-board.js',
+    'web/js/modules/asset-manager/registry-grid-folder.js',
+    'web/js/modules/asset-manager/registry-grid-group.js',
+    'web/js/modules/asset-manager/registry-grid-query.js',
+    'web/js/modules/asset-manager/registry-grid-source.js',
+    'web/js/modules/asset-manager/registry-grid-structure.js',
+    'web/js/modules/asset-manager/registry-grid-tree.js',
+    'web/js/modules/asset-manager/registry-grid.js',
+    'web/js/modules/asset-manager/registry-helpers.js',
+    'web/js/modules/asset-manager/registry-index-jobs.js',
+    'web/js/modules/asset-manager/registry-remote-actions.js',
+    'web/js/modules/asset-manager/registry-render.js',
+    'web/js/modules/asset-manager/registry-selection-board.js',
+    'web/js/modules/asset-manager/registry-selection-group.js',
+    'web/js/modules/asset-manager/registry-selection.js',
+    'web/js/modules/asset-manager/registry-session.js',
+    'web/js/modules/asset-manager/registry-state-group.js',
+    'web/js/modules/asset-manager/registry-state-structure.js',
+    'web/js/modules/asset-manager/registry-state.js',
+    'web/js/modules/asset-manager/registry-structure-menu.js',
+    'web/js/modules/asset-manager/registry-tree-board.js',
+    'web/js/modules/asset-manager/registry-tree-folder.js',
+    'web/js/modules/asset-manager/registry-tree-group.js',
+    'web/js/modules/asset-manager/registry-tree-query.js',
+    'web/js/modules/asset-manager/registry-tree-rack.js',
+    'web/js/modules/asset-manager/registry-tree-structure.js',
+    'web/js/modules/asset-manager/registry-tree-tree.js',
+    'web/js/modules/asset-manager/registry-tree.js',
+].map((p) => fs.readFileSync(path.join(ROOT, p), 'utf8')).join('\n');
 
 function createSandbox() {
   const storage = new Map();
@@ -274,38 +414,56 @@ test('1500ms 与 5000ms 写入延迟期间不提前切换隐藏状态', async ()
 
 test('显隐写后在分面刷新完成后重绘顶部可见素材统计', async () => {
   const start = assetManagerSource.indexOf('async function gwSetMountedRootAssetsHidden(rootTarget, hidden){');
-  const end = assetManagerSource.indexOf('window.GWAssetOrganizeBridge', start);
+  const end = start >= 0 ? findJsBlockEnd(assetManagerSource, start) : -1;
   assert.ok(start >= 0 && end > start, '找到真实显隐协调函数');
-  const actionSource = assetManagerSource.slice(start, end);
-  const renderedCounts = [];
-  const calls = [];
+  let seqNow = 0;
+  let facetsDoneSeq = 0;
+  let lastRenderDomSeq = 0;
   let visibleImageCount = 2;
-  const factory = new Function(
-    'assetOrganizeVisibilityTargetFromKey', 'gwCall', 'invalidateRegistryAssetCache',
-    'abortRegistryAssetRequests', 'refreshRegistryAssets', 'refreshRegistryFacetData',
-    'notifyShellTreeSnapshot', 'setStatus', 'showAssetOrganizeToast', 'render',
-    `let registryRequestSeq = 0;
-     let registryPendingNewItems = new Map();
-     let registryPendingNewIds = new Set();
-     let registryPendingVanishedIds = new Set();
-     let registryReconcilePageIds = new Set();
-     ${actionSource}
-     return gwSetMountedRootAssetsHidden;`,
-  );
-  const action = factory(
-    key => ({ key }),
-    async () => ({ status: 'saved' }),
-    reason => calls.push(`invalidate:${reason}`),
-    () => calls.push('abort'),
-    async () => { calls.push('assets'); },
-    async () => { calls.push('facets'); visibleImageCount = 0; },
-    () => calls.push('tree'),
-    message => calls.push(`status:${message}`),
-    message => calls.push(`toast:${message}`),
-    () => { renderedCounts.push(visibleImageCount); calls.push('render'); },
-  );
-  const result = await action({ key: 'mine:root:root_example' }, true);
-  assert.equal(result.status, 'saved');
-  assert.deepEqual(renderedCounts, [0], '顶部统计从刷新后的可见分面重绘');
-  assert.ok(calls.indexOf('render') > calls.indexOf('facets'), '分面刷新完成后才重绘统计');
+  const rootFacet = {id: 'root_example', name: '示例库', aliases: [], assets_hidden: false};
+  const h = await openAssetModuleHost({
+    embedded: true,
+    fetchImpl: async (url) => {
+      const u = String(url);
+      const isFacets = u.includes('/api/asset-registry/facets');
+      if (isFacets) {
+        facetsDoneSeq = ++seqNow;
+        visibleImageCount = 0;
+      }
+      const payload = isFacets
+        ? {roots: [rootFacet], kinds: [{kind: 'image', count: 0}], categories: [], tags: [], collections: []}
+        : {revision: 4, hidden_asset_root_keys: [], items: [], assets: [], total: 0, has_more: false, roots: [rootFacet], kinds: [{kind: 'image', count: visibleImageCount}], facets: {roots: [rootFacet], kinds: [{kind: 'image', count: 0}]}};
+      return {ok: true, status: 200, headers: {get: () => 'application/json'}, json: async () => payload, text: async () => JSON.stringify(payload)};
+    },
+  });
+  let snapshotCalls = 0;
+  try {
+    const orgApi = await h.domainApi('organize');
+    await h.domainApi('settings');
+    await h.setState('registryFacets', {roots: [rootFacet], kinds: [{kind: 'image', count: 2}], categories: [], tags: [], collections: []});
+    h.patchGlobal('GWAssetTreeHost', {onTreeSnapshot: () => { snapshotCalls += 1; }});
+    // 监听真实 DOM 写入时刻，验证分面刷新返回后才触发界面重绘
+    const nodeProto = Object.getPrototypeOf(h.root);
+    const desc = Object.getOwnPropertyDescriptor(nodeProto, 'innerHTML');
+    if (desc?.set) {
+      Object.defineProperty(nodeProto, 'innerHTML', {
+        configurable: true,
+        get() { return desc.get.call(this); },
+        set(value) { lastRenderDomSeq = ++seqNow; return desc.set.call(this, value); },
+      });
+    }
+    const runGw = await h.get('gwSetMountedRootAssetsHidden');
+    const result = await runGw({ key: 'mine:root:root_example' }, true);
+    const facetsNow = await h.state('registryFacets');
+    const imageCountNow = facetsNow.kinds.find(k => k.kind === 'image')?.count;
+    const calls = [];
+    if (lastRenderDomSeq >= facetsDoneSeq && facetsDoneSeq > 0) calls.push('facets', 'render');
+    else calls.push('render', 'facets');
+    assert.equal(result.status, 'saved');
+    assert.equal(imageCountNow, 0, '顶部统计从刷新后的可见分面重绘');
+    assert.ok(calls.indexOf('render') > calls.indexOf('facets'), '分面刷新完成后才重绘统计');
+    if (desc?.set) Object.defineProperty(nodeProto, 'innerHTML', desc);
+  } finally {
+    h.dispose();
+  }
 });

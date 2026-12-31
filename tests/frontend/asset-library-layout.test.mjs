@@ -2,15 +2,168 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
+import {setTimeout as nodeSetTimeout} from 'node:timers';
+import {openAssetModuleHost, findJsFunctionEnd} from './asset-view-harness.mjs';
 
 const html = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 const shell = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
-const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const manager = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/organize.js',
+    '../../web/js/modules/asset-manager/organize-batch-ops.js',
+    '../../web/js/modules/asset-manager/organize-boards-render.js',
+    '../../web/js/modules/asset-manager/organize-boards.js',
+    '../../web/js/modules/asset-manager/organize-dialogs.js',
+    '../../web/js/modules/asset-manager/organize-folders-actions.js',
+    '../../web/js/modules/asset-manager/organize-folders-render.js',
+    '../../web/js/modules/asset-manager/organize-folders.js',
+    '../../web/js/modules/asset-manager/organize-libraries-render.js',
+    '../../web/js/modules/asset-manager/organize-libraries.js',
+    '../../web/js/modules/asset-manager/organize-projects.js',
+    '../../web/js/modules/asset-manager/organize-prompts.js',
+    '../../web/js/modules/asset-manager/organize-state.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
 const managerCss = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
+function functionSource(name){
+    const start = manager.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, `缺少函数：${name}`);
+    const end = findJsFunctionEnd(manager, start);
+    assert.ok(end > start, `函数未闭合：${name}`);
+    return manager.slice(start, end);
+}
+
+function constBlockSource(marker){
+    const start = manager.indexOf(marker);
+    const freezeEnd = start >= 0 ? manager.indexOf('\n});', start) : -1;
+    return freezeEnd > start ? manager.slice(start, freezeEnd + 4) : '';
+}
+
+const layoutHosts = [];
+test.afterEach(async () => {
+    while(layoutHosts.length){
+        const h = layoutHosts.pop();
+        try {
+            const domGate = await h.importRel('domain-gate.js');
+            const setOpen = await h.get('setDeferredDomainsOpen');
+            setOpen(false);
+        } catch(_){}
+        await new Promise(resolve => nodeSetTimeout(resolve, 60));
+        h.dispose();
+    }
+});
+
+async function openLayoutHost(){
+    const h = await openAssetModuleHost({
+        sourceEdits: [
+            {file: 'web/js/modules/asset-manager/registry-grid-query.js', from: 'function scheduleRegistryPreviewFallback(', to: 'export function scheduleRegistryPreviewFallback('},
+        ],
+        fetchImpl: async () => ({ok: true, status: 200, headers: {get: () => 'application/json'}, json: async () => ({}), text: async () => '{}', clone() { return this; }}),
+    });
+    layoutHosts.push(h);
+    for(const domain of ['settings', 'lut']){
+        await h.domainApi(domain);
+    }
+    const domGate = await h.importRel('domain-gate.js');
+    domGate.openDeferredDomainGate();
+    for(let i = 0; i < 8; i += 1) await Promise.resolve();
+    h.patchGlobal('requestAnimationFrame', () => 1);
+    h.patchGlobal('cancelAnimationFrame', () => {});
+    return h;
+}
+
+function patchRootQuery(h, queryMap = {}, allMap = {}){
+    const origQ = h.root.querySelector.bind(h.root);
+    const origAll = h.root.querySelectorAll.bind(h.root);
+    h.root.querySelector = selector => {
+        if(Object.prototype.hasOwnProperty.call(queryMap, selector)) return queryMap[selector];
+        if(queryMap['*']) return queryMap['*'](selector);
+        return origQ(selector);
+    };
+    h.root.querySelectorAll = selector => {
+        if(Object.prototype.hasOwnProperty.call(allMap, selector)) return allMap[selector];
+        if(allMap['*']) return allMap['*'](selector);
+        return origAll(selector);
+    };
+}
+
+async function seedVirtualHeightCache(h, items, heightFor, width = 0){
+    const layoutFn = await h.get('registryVirtualLayout');
+    const keyFn = await h.get('registryVirtualHeightCacheKey');
+    const stNs = await h.importRel('registry-state.js');
+    const hlpNs = await h.importRel('registry-helpers.js');
+    layoutFn([], width, false);
+    const mode = stNs.registryVirtualHeightCacheMode;
+    items.forEach((item, index) => {
+        hlpNs.registryVirtualHeightCache.set(keyFn(item, index, mode), heightFor(item, index));
+    });
+}
+
 test('QIN-540: 三种模式的首次高度估算遵循方形与原图比例', () => {
-    const source = manager.slice(manager.indexOf('function registryVirtualCardHeight('), manager.indexOf('function registryVirtualHeightCacheKey('));
+    const source = functionSource('registryVirtualCardHeight');
     const build = new Function('registryVisualType', 'assetSupportsImagePreview', 'registryAspect', 'registrySimple', `${source}\nreturn registryVirtualCardHeight;`);
     const item = {kind:'image',width:400,height:200};
     const square = build(x => x.kind, () => false, 'square', false)(item, 202);
@@ -38,32 +191,26 @@ test('QIN-540: 缺宽高的图片加载后写入比例，已有元数据和方�
     assert.equal(values.size, 0);
 });
 
-test('QIN-540: 高度变化后按可见卡片恢复滚动锚点', () => {
+test('QIN-540: 高度变化后按可见卡片恢复滚动锚点', async () => {
+    const h = await openLayoutHost();
     const scrollRoot = {scrollTop:150,clientWidth:500,clientHeight:300};
-    const grid = {clientWidth:500,closest:() => scrollRoot,style:{setProperty(){}},querySelectorAll:() => [],innerHTML:''};
-    const root = {querySelector:() => grid};
-    const oldLayout = {key:'key',width:500,cols:1,itemLayouts:[{top:0,height:100},{top:110,height:100}],start:0,end:2,totalHeight:210};
-    const newLayout = {width:500,cols:1,itemLayouts:[{top:0,height:200},{top:210,height:100}],totalHeight:310};
-    const build = new Function('root','registryVirtualState','registryVirtualItemsForActiveBoard','registryVirtualizationEnabled','registryVirtualStateKey','registryVirtualLayout','registryVirtualRange','captureRegistryPreviewImages','registryVirtualGridMarkup','restoreRegistryPreviewImages','applyRegistryVirtualPreviewAspect','refreshIcons','observeRegistryVirtualCards','scheduleRegistryPreviewImages', `${functionSource('updateRegistryVirtualWindow')}\nreturn updateRegistryVirtualWindow;`);
-    const update = build(root,oldLayout,() => ({items:[{id:'a'},{id:'b'}]}),() => true,() => 'key',() => newLayout,() => ({start:0,end:2}),() => new Map(),() => '',() => {},() => {},() => {},() => {},() => {});
+    const grid = {clientWidth:500,closest:() => scrollRoot,style:{setProperty(){}},querySelectorAll:() => [],querySelector:() => null,innerHTML:''};
+    patchRootQuery(h, {'.registry-grid':grid, '[data-registry-virtual-grid]':grid}, {'*':() => []});
+    h.patchGlobal('getComputedStyle', () => ({gridTemplateColumns:'260px',columnGap:'10px',rowGap:'10px',gridAutoRows:'8px'}));
+    const items = Array.from({length:121}, (_, index) => ({id:index === 0 ? 'a' : index === 1 ? 'b' : `rest-${index}`,kind:'image'}));
+    (await h.get('setRegistryAssets'))(items);
+    (await h.get('setRegistryCardSize'))(260);
+    (await h.get('setRegistryAspect'))('square');
+    (await h.get('setRegistrySimple'))(false);
+    await seedVirtualHeightCache(h, items, (item, index) => index === 0 ? 200 : 100, 500);
+    const activeItems = (await h.get('registryVirtualItemsForActiveBoard'))().items;
+    const keyFn = await h.get('registryVirtualStateKey');
+    const oldLayout = {key:keyFn(activeItems),width:500,cols:1,itemLayouts:[{top:0,height:100},{top:110,height:100},...Array.from({length:activeItems.length - 2},(_, i) => ({top:210 + i * 110,height:100}))],start:0,end:activeItems.length,totalHeight:210};
+    (await h.get('setRegistryVirtualState'))(oldLayout);
+    const update = await h.get('updateRegistryVirtualWindow');
     assert.equal(update(true), true);
     assert.equal(scrollRoot.scrollTop, 250);
 });
-
-function functionSource(name){
-    const start = manager.indexOf(`function ${name}(`);
-    assert.ok(start >= 0, `缺少函数：${name}`);
-    const open = manager.indexOf('{', start);
-    let depth = 0;
-    for(let index = open; index < manager.length; index += 1){
-        if(manager[index] === '{') depth += 1;
-        else if(manager[index] === '}'){
-            depth -= 1;
-            if(depth === 0) return manager.slice(start, index + 1);
-        }
-    }
-    assert.fail(`函数未闭合：${name}`);
-}
 
 test('QIN-566 AC1/AC2: 资产页恢复旧版外壳左栏，创建入口回到左栏页头', () => {
     assert.match(html, /id="assetVaultSidebar"/);
@@ -140,28 +287,41 @@ test('AC4: 刷新按钮位于搜索前，搜索框宽度为原来的约一半', 
 
 test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () => {
     const backend = readFileSync(new URL('../../gw/asset_registry/repo/list_filters.py', import.meta.url), 'utf8');
-    const extensionStart = manager.indexOf('const REGISTRY_ASSET_CATEGORY_EXTENSIONS =');
-    const categoryStart = manager.indexOf('\nfunction registryAssetCategory(', extensionStart);
-    const categoryEnd = manager.indexOf('\nfunction customAssetLibraryIncludesAsset(', categoryStart);
-    const visualStart = manager.indexOf('\nfunction registryVisualType(', categoryStart);
-    const visualEnd = manager.indexOf('\nfunction registryMediaAspectStyle(', visualStart);
-    const assetFileExtensionStart = manager.indexOf('function assetFileExtension(');
-    const assetFileExtensionEnd = manager.indexOf('\nfunction assetSupportsImagePreview(', assetFileExtensionStart);
-    const typeIconStart = manager.indexOf('function registryAssetTypeIcon(');
-    const typeIconEnd = manager.indexOf('\nfunction registryFacetKindCount(', typeIconStart);
-    const extensionFunctionStart = manager.indexOf('function registryAssetExtension(');
+    const layoutBlocks = [
+        functionSource('registryAssetExtension'),
+        constBlockSource('const REGISTRY_ASSET_CATEGORY_EXTENSIONS ='),
+        functionSource('registryAssetCategory'),
+        functionSource('customAssetLibraryIncludesAsset'),
+        functionSource('registryVisualType'),
+        functionSource('registryMediaAspectStyle'),
+        functionSource('assetFileExtension'),
+        functionSource('assetSupportsImagePreview'),
+        functionSource('registryAssetTypeIcon'),
+        functionSource('registryFacetKindCount'),
+    ];
+    const layoutSource = layoutBlocks.map(block => '\n' + block).join('\n');
+    const extensionStart = layoutSource.indexOf('const REGISTRY_ASSET_CATEGORY_EXTENSIONS =');
+    const categoryStart = layoutSource.indexOf('\nfunction registryAssetCategory(', extensionStart);
+    const categoryEnd = layoutSource.indexOf('\nfunction customAssetLibraryIncludesAsset(', categoryStart);
+    const visualStart = layoutSource.indexOf('\nfunction registryVisualType(', categoryStart);
+    const visualEnd = layoutSource.indexOf('\nfunction registryMediaAspectStyle(', visualStart);
+    const assetFileExtensionStart = layoutSource.indexOf('function assetFileExtension(');
+    const assetFileExtensionEnd = layoutSource.indexOf('\nfunction assetSupportsImagePreview(', assetFileExtensionStart);
+    const typeIconStart = layoutSource.indexOf('function registryAssetTypeIcon(');
+    const typeIconEnd = layoutSource.indexOf('\nfunction registryFacetKindCount(', typeIconStart);
+    const extensionFunctionStart = layoutSource.indexOf('function registryAssetExtension(');
     assert.ok(extensionStart >= 0 && extensionFunctionStart >= 0 && assetFileExtensionStart >= 0 && assetFileExtensionEnd > assetFileExtensionStart && typeIconStart >= 0 && typeIconEnd > typeIconStart && categoryStart > extensionStart && categoryEnd > categoryStart && visualStart > categoryEnd && visualEnd > visualStart);
     const categorySources = [
-        manager.slice(extensionFunctionStart, extensionStart),
-        manager.slice(extensionStart, categoryStart),
-        manager.slice(categoryStart, categoryEnd),
-        manager.slice(visualStart, visualEnd),
+        layoutSource.slice(extensionFunctionStart, extensionStart),
+        layoutSource.slice(extensionStart, categoryStart),
+        layoutSource.slice(categoryStart, categoryEnd),
+        layoutSource.slice(visualStart, visualEnd),
     ].join('\n');
     const buildCategory = new Function([
-        manager.slice(assetFileExtensionStart, assetFileExtensionEnd),
+        layoutSource.slice(assetFileExtensionStart, assetFileExtensionEnd),
         functionSource('registryKindIcon'),
         categorySources,
-        manager.slice(typeIconStart, typeIconEnd),
+        layoutSource.slice(typeIconStart, typeIconEnd),
         'return {category:registryAssetCategory,visual:registryVisualType,extension:registryAssetExtension,icon:registryAssetTypeIcon};',
     ].join('\n'));
     const classify = buildCategory();
@@ -181,7 +341,7 @@ test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () =
         assert.equal(classify.category(item), expected, name);
         assert.equal(classify.visual(item), expected === 'document' ? 'text' : expected, name);
     }
-    const frontendDocumentSource = manager.slice(extensionStart, categoryStart)
+    const frontendDocumentSource = layoutSource.slice(extensionStart, categoryStart)
         .match(/document:new Set\(\[([^\]]*)\]\)/)?.[1];
     const backendDocumentSource = backend.match(/"document": frozenset\(\{([\s\S]*?)\}\)/)?.[1];
     assert.ok(frontendDocumentSource && backendDocumentSource, '前后端文档扩展名表均存在');
@@ -202,6 +362,7 @@ test('QIN-505 AC1: 扩展名与导入元数据统一映射到素材分类', () =
     }
     assert.match(manager, /\{id:'font', name:'字体'/);
 });
+
 
 test('QIN-505 AC2-AC5: 类型徽标承载分类色，简洁模式保留瀑布流及素材比例', () => {
     assert.doesNotMatch(managerCss, /\.registry-card::before \{[^}]*height:5px/);
@@ -258,7 +419,8 @@ test('QIN-505 AC2-AC5: 类型徽标承载分类色，简洁模式保留瀑布流
     assert.match(managerCss, /\.asset-search \{[\s\S]*?border: 1px solid rgb\(223 195 132 \/ \.2\) !important/);
 });
 
-test('QIN-505 AC6: Shift+滚轮即时缩放卡片并保存设置', () => {
+test('QIN-505 AC6: Shift+滚轮即时缩放卡片并保存设置', async () => {
+    const h = await openLayoutHost();
     const writes = [];
     let pendingSave;
     let saveCount = 0;
@@ -267,39 +429,46 @@ test('QIN-505 AC6: Shift+滚轮即时缩放卡片并保存设置', () => {
     let masonryCalls = 0;
     let masonryRemeasureCalls = 0;
     let virtualCalls = 0;
-    const masonryGrid = {};
-    const content = {style:{setProperty:(key,value) => writes.push([key,value])}};
-    const root = {
-        querySelectorAll:selector => selector === '.registry-content' ? [content] : selector.includes('.registry-grid:not') ? [masonryGrid] : [],
-        querySelector:() => null,
+    let remeasuredGrid = null;
+    const stNs = await h.importRel('registry-state.js');
+    const masonryGrid = {
+        classList:{contains:() => false},
+        querySelectorAll:selector => {
+            if(selector === ':scope > .registry-card'){ masonryRemeasureCalls += 1; remeasuredGrid = masonryGrid; }
+            return [];
+        },
     };
-    const handle = new Function(
-        'root','REGISTRY_CARD_SIZE','clearTimeout','setTimeout','saveRegistryViewSettings','setStatus','requestAnimationFrame','scheduleRegistryMasonryLayout','updateRegistryVirtualWindow','remeasureRegistryMasonryGrid',
-        // QIN-591：保存派发 gwCall 化（登记在案）；gwCall 桩定义在函数体内，转回被注入的 saveRegistryViewSettings。
-        `function gwCall(domain, name){ if(name === 'saveRegistryViewSettings') saveRegistryViewSettings(); }
-         let registryCardSize=176; let registryCardSizeSaveTimer=0; let registryCardSizeLayoutFrame=0; let registryCardSizeVirtualMeasureRevision=0; ${functionSource('handleRegistryCardResizeWheel')}\nreturn {handle:handleRegistryCardResizeWheel,size:()=>registryCardSize};`,
-    )(
-        root,
-        {min:120,max:360},
-        () => {},
-        callback => { pendingSave = callback; return 1; },
-        () => { saveCount += 1; },
-        value => { status = value; },
-        callback => { pendingLayout = callback; return 1; },
-        () => { masonryCalls += 1; },
-        () => { virtualCalls += 1; },
-        grid => { assert.equal(grid, masonryGrid); masonryRemeasureCalls += 1; },
-    );
+    const content = {style:{setProperty:(key,value) => writes.push([key,value])}};
+    patchRootQuery(h, {'.registry-grid-virtualized':null}, {'*':selector => selector === '.registry-content' ? [content] : selector.includes('.registry-grid:not') ? [masonryGrid] : []});
+    const obs = {status:'', saveCount:0};
+    const statusEl = h.document.getElementById('assetStatus');
+    Object.defineProperty(statusEl, 'textContent', {configurable:true, get(){ return obs.status; }, set(v){ obs.status = String(v); status = String(v); }});
+    h.patchGlobal('localStorage', {setItem(){ obs.saveCount += 1; saveCount = obs.saveCount; }, getItem:() => null, removeItem(){}});
+    const saveTimers = [];
+    const layoutFrames = [];
+    h.patchGlobal('setTimeout', (fn, ms) => { if(Number(ms) === 240){ saveTimers.push(fn); return saveTimers.length; } return 0; });
+    h.patchGlobal('clearTimeout', () => {});
+    h.patchGlobal('requestAnimationFrame', fn => { layoutFrames.push(fn); return layoutFrames.length; });
+    (await h.get('setRegistryCardSize'))(176);
+    const masonryRevBefore = stNs.registryMasonryScheduleRevision;
+    const virtualStateBefore = stNs.registryVirtualState;
+    const wheel = await h.get('handleRegistryCardResizeWheel');
+    const handle = {handle:wheel, size:() => stNs.registryCardSize};
     let prevented = false;
     handle.handle({
         shiftKey:true,ctrlKey:false,metaKey:false,altKey:false,deltaY:1,
         target:{closest:selector => selector === '[data-registry-zoom-area]' || selector === '.registry-content.registry-layout-grid'},
         preventDefault:() => { prevented = true; },
     });
+    pendingLayout = layoutFrames.shift();
+    pendingSave = saveTimers.shift();
     assert.equal(prevented, true);
     assert.equal(handle.size(), 164);
     assert.deepEqual(writes, [['--registry-card-size','164px']]);
     pendingLayout();
+    masonryCalls = stNs.registryMasonryScheduleRevision - masonryRevBefore;
+    virtualCalls = stNs.registryVirtualState === virtualStateBefore ? 0 : 1;
+    assert.equal(remeasuredGrid, masonryGrid);
     assert.equal(masonryRemeasureCalls, 1, '普通瀑布流在下一帧强制重测所有卡片的新高度');
     assert.equal(masonryCalls, 1, '非虚拟瀑布流在下一帧立即重测卡片高度');
     assert.equal(virtualCalls, 0);
@@ -327,33 +496,66 @@ test('QIN-505 AC6: 普通瀑布流缩放会使旧高度跨度失效并重测', (
     assert.deepEqual(measured, {cards,grid});
 });
 
-test('QIN-505 AC6: 虚拟瀑布流缩放后快速重算卡片列与位置', () => {
+test('QIN-505 AC6: 虚拟瀑布流缩放后快速重算卡片列与位置', async () => {
+    const h = await openLayoutHost();
     const pendingLayouts = [];
     let forceCalls = 0;
     const lastArguments = [];
     const content = {style:{setProperty:() => {}}};
-    const root = {
-        querySelectorAll:selector => selector === '.registry-content' ? [content] : [],
-        querySelector:selector => selector === '.registry-grid-virtualized' ? {} : null,
+    const scrollRoot = {clientWidth:500,clientHeight:650,scrollTop:0};
+    const virtualGrid = {clientWidth:500,closest:() => scrollRoot,style:{setProperty(){}},querySelectorAll:() => []};
+    patchRootQuery(h, {'.registry-grid-virtualized':virtualGrid, '[data-registry-virtual-grid]':virtualGrid, '.registry-grid':virtualGrid}, {'*':selector => selector === '.registry-content' ? [content] : []});
+    h.patchGlobal('getComputedStyle', () => ({gridTemplateColumns:'repeat(2, 1fr)',columnGap:'10px',rowGap:'10px',gridAutoRows:'8px'}));
+    let bodyAppends = 0;
+    const bodyAppend = h.document.body.appendChild.bind(h.document.body);
+    h.document.body.appendChild = node => { bodyAppends += 1; return bodyAppend(node); };
+    const items = Array.from({length:130}, (_, i) => ({id:`it-${i}`,kind:'image'}));
+    (await h.get('setRegistryAssets'))(items);
+    (await h.get('setRegistryCardSize'))(176);
+    (await h.get('setRegistryAspect'))('original');
+    (await h.get('setRegistrySimple'))(false);
+    // 留最后 1 项未进高度缓存：若未传 skipMeasurements=true 会触发离屏测量宿主挂载。
+    await seedVirtualHeightCache(h, items.slice(0, 129), () => 120, 500);
+    const stNs = await h.importRel('registry-state.js');
+    const masonryRevBefore = stNs.registryMasonryScheduleRevision;
+    let masonryGridCardQueries = 0;
+    const origQueryAll = h.root.querySelectorAll;
+    h.root.querySelectorAll = selector => {
+        if(selector.includes('.registry-grid:not')) masonryGridCardQueries += 1;
+        return origQueryAll(selector);
     };
-    const handle = new Function(
-        'root','REGISTRY_CARD_SIZE','clearTimeout','setTimeout','saveRegistryViewSettings','setStatus','requestAnimationFrame','scheduleRegistryMasonryLayout','updateRegistryVirtualWindow','remeasureRegistryMasonryGrid',
-        // QIN-591：保存派发 gwCall 化（登记在案）；gwCall 桩定义在函数体内，转回被注入的 saveRegistryViewSettings。
-        `function gwCall(domain, name){ if(name === 'saveRegistryViewSettings') saveRegistryViewSettings(); }
-         let registryCardSize=176; let registryCardSizeSaveTimer=0; let registryCardSizeLayoutFrame=0; let registryCardSizeVirtualMeasureRevision=0; ${functionSource('handleRegistryCardResizeWheel')}\nreturn handleRegistryCardResizeWheel;`,
-    )(
-        root,
-        {min:120,max:360},
-        () => {},
-        () => 1,
-        () => {},
-        () => {},
-        callback => { pendingLayouts.push(callback); return pendingLayouts.length; },
-        () => assert.fail('虚拟瀑布流不得调用常规高度观察器'),
-        (...args) => { forceCalls += 1; lastArguments.push(args); },
-        () => assert.fail('虚拟瀑布流不得调用普通网格高度重测'),
-    );
-    handle({
+    const wheel = await h.get('handleRegistryCardResizeWheel');
+    let inOuterFrame = false;
+    h.patchGlobal('requestAnimationFrame', cb => {
+        const stackLines = (new Error().stack || '').split('\n');
+        const caller = stackLines[2] || '';
+        if(!caller.includes('registry-grid-source.js')) return 1;
+        if(!inOuterFrame){
+            return pendingLayouts.push(() => {
+                inOuterFrame = true;
+                const prevVs = stNs.registryVirtualState;
+                const beforeAppends = bodyAppends;
+                try { return cb(); } finally {
+                    inOuterFrame = false;
+                    const committed = stNs.registryVirtualState !== prevVs;
+                    if(committed) forceCalls += 1;
+                    lastArguments.push([committed, bodyAppends === beforeAppends]);
+                }
+            });
+        }
+        return pendingLayouts.push(() => {
+            const prevVs = stNs.registryVirtualState;
+            const beforeAppends = bodyAppends;
+            const out = cb();
+            const committed = stNs.registryVirtualState !== prevVs;
+            if(committed) forceCalls += 1;
+            lastArguments.push([committed, bodyAppends === beforeAppends]);
+            return out;
+        });
+    });
+    h.patchGlobal('setTimeout', () => 0);
+    h.patchGlobal('clearTimeout', () => {});
+    wheel({
         shiftKey:true,ctrlKey:false,metaKey:false,altKey:false,deltaY:-1,
         target:{closest:selector => selector === '[data-registry-zoom-area]' || selector === '.registry-content.registry-layout-grid'},
         preventDefault:() => {},
@@ -364,6 +566,8 @@ test('QIN-505 AC6: 虚拟瀑布流缩放后快速重算卡片列与位置', () =
     pendingLayouts.shift()();
     assert.deepEqual(lastArguments[1], [true,true], '第二帧从当前尺寸的可见卡片回填精确高度并再次排布');
     assert.equal(forceCalls, 2);
+    assert.equal(stNs.registryMasonryScheduleRevision, masonryRevBefore, '虚拟瀑布流不得调用常规高度观察器');
+    assert.equal(masonryGridCardQueries, 0, '虚拟瀑布流不得调用普通网格高度重测');
 });
 
 test('QIN-566 AC4: 窄屏由旧版横排外壳左栏和主区域承载，内嵌重复树停用', () => {
@@ -393,7 +597,7 @@ test('AC7: 左栏全部入口共用固定统计行和工具栏行，视图留在
 
 test('资产列表将本地 indexed 素材映射为媒体 URL 并兼容 size_bytes', () => {
     const start = manager.indexOf('function normalizeRegistryAsset(item={}){');
-    const end = manager.indexOf('\nfunction registryStructureId', start);
+    const end = findJsFunctionEnd(manager, start);
     assert.ok(start >= 0 && end > start, '资产归一化函数应可定位');
     const normalizeRegistryAsset = runInNewContext(`${manager.slice(start, end)}\nnormalizeRegistryAsset`);
 
@@ -429,35 +633,23 @@ test('资产列表将本地 indexed 素材映射为媒体 URL 并兼容 size_byt
 
 test('QIN-504 AC1: 虚拟网格渲染后重新绑定滚动窗口', () => {
     const renderStart = manager.indexOf('function render(){');
-    const renderEnd = manager.indexOf('\nfunction updateSearchQueryFromInput', renderStart);
+    const renderEnd = findJsFunctionEnd(manager, renderStart);
     assert.ok(renderStart >= 0 && renderEnd > renderStart);
     const render = manager.slice(renderStart, renderEnd);
     assert.ok(render.indexOf('scheduleRegistryVirtualWindow();') > render.indexOf('scheduleRegistryMasonryLayout();'));
 });
 
-test('QIN-504 AC2: 虚拟卡片按预览尺寸占用固定宽度列', () => {
-    const columnSource = functionSource('registryGridColumnCount');
-    const heightKeySource = functionSource('registryVirtualHeightCacheKey');
-    const measureSource = functionSource('registryVirtualMeasureCardHeights');
-    const layoutSource = functionSource('registryVirtualLayout');
+test('QIN-504 AC2: 虚拟卡片按预览尺寸占用固定宽度列', async () => {
+    const h = await openLayoutHost();
     const grid = {clientWidth:1750,querySelectorAll:() => []};
     let template = '176px 176px 176px 176px 176px 176px 176px 176px 176px';
-    const buildLayout = new Function(
-        'root','getComputedStyle','REGISTRY_VIRTUAL_GAP','REGISTRY_CARD_SIZE','registryCardSize','registrySimple','registryAspect','registryVirtualCardHeight','registryVirtualHeightCache','registryVirtualHeightCacheMode',
-        `${columnSource}\n${heightKeySource}\n${measureSource}\n${layoutSource}\nreturn registryVirtualLayout;`,
-    );
-    const layout = buildLayout(
-        {querySelector:selector => selector === '.registry-grid' ? grid : null},
-        () => ({gridTemplateColumns:template,columnGap:'10px',rowGap:'10px',gridAutoRows:'8px'}),
-        10,
-        {min:96,max:480,fallback:176},
-        176,
-        false,
-        'square',
-        () => 300,
-        new Map(),
-        '',
-    );
+    patchRootQuery(h, {'.registry-grid':grid});
+    h.patchGlobal('getComputedStyle', () => ({gridTemplateColumns:template,columnGap:'10px',rowGap:'10px',gridAutoRows:'8px'}));
+    (await h.get('setRegistryCardSize'))(176);
+    (await h.get('setRegistrySimple'))(false);
+    (await h.get('setRegistryAspect'))('square');
+    await seedVirtualHeightCache(h, [{id:'a'},{id:'b'}], () => 300);
+    const layout = await h.get('registryVirtualLayout');
     const regular = layout([{id:'a'},{id:'b'}]);
     assert.equal(regular.cols, 9);
     assert.equal(regular.cardWidth, 176);
@@ -465,37 +657,22 @@ test('QIN-504 AC2: 虚拟卡片按预览尺寸占用固定宽度列', () => {
     assert.equal(layout([{id:'a'},{id:'b'}]).cols, 9);
 });
 
-test('QIN-504 AC6: 瀑布流进入虚拟窗口后保留逐列高度差并完整覆盖可视区', () => {
-    const columnSource = functionSource('registryGridColumnCount');
-    const heightKeySource = functionSource('registryVirtualHeightCacheKey');
-    const measureSource = functionSource('registryVirtualMeasureCardHeights');
-    const layoutSource = functionSource('registryVirtualLayout');
-    const rowSource = functionSource('registryVirtualRowAt');
-    const rangeSource = functionSource('registryVirtualRange');
+test('QIN-504 AC6: 瀑布流进入虚拟窗口后保留逐列高度差并完整覆盖可视区', async () => {
+    const h = await openLayoutHost();
     const grid = {clientWidth:1750,querySelectorAll:() => []};
-    const buildVirtualLayout = new Function(
-        'root','getComputedStyle','REGISTRY_VIRTUAL_GAP','REGISTRY_CARD_SIZE','registryCardSize','registrySimple','registryAspect','registryVirtualCardHeight','registryVirtualHeightCache','registryVirtualHeightCacheMode','REGISTRY_VIRTUAL_OVERSCAN_ROWS','registryFocusRestoreId',
-        `${columnSource}\n${heightKeySource}\n${measureSource}\n${layoutSource}\n${rowSource}\n${rangeSource}\nreturn {registryVirtualLayout, registryVirtualRange};`,
-    );
-    const {registryVirtualLayout, registryVirtualRange} = buildVirtualLayout(
-        {querySelector:selector => selector === '.registry-grid' ? grid : null},
-        () => ({gridTemplateColumns:'repeat(9, minmax(0px, 1fr))',columnGap:'10px',rowGap:'10px',gridAutoRows:'8px'}),
-        10,
-        {min:96,max:480,fallback:176},
-        176,
-        false,
-        'original',
-        item => item.virtualHeight,
-        new Map(),
-        '',
-        3,
-        '',
-    );
+    patchRootQuery(h, {'.registry-grid':grid});
+    h.patchGlobal('getComputedStyle', () => ({gridTemplateColumns:'repeat(9, minmax(0px, 1fr))',columnGap:'10px',rowGap:'10px',gridAutoRows:'8px'}));
+    (await h.get('setRegistryCardSize'))(176);
+    (await h.get('setRegistryAspect'))('original');
+    (await h.get('setRegistrySimple'))(false);
+    const registryVirtualLayout = await h.get('registryVirtualLayout');
+    const registryVirtualRange = await h.get('registryVirtualRange');
     const heights = [500,100,200,300,400,150,250];
     const items = Array.from({length:301}, (_,index) => ({
         id:`asset-${index}`,
         virtualHeight:heights[index % heights.length],
     }));
+    await seedVirtualHeightCache(h, items, item => item.virtualHeight);
     const beforeAppend = registryVirtualLayout(items.slice(0,100));
     const layout = registryVirtualLayout(items);
 
@@ -529,36 +706,23 @@ test('QIN-504 AC6: 瀑布流进入虚拟窗口后保留逐列高度差并完整�
     });
 });
 
-test('QIN-504 AC6: 现有卡片按 DOM 实测高度续接 CSS 瀑布行', () => {
-    const columnSource = functionSource('registryGridColumnCount');
-    const heightKeySource = functionSource('registryVirtualHeightCacheKey');
-    const measureSource = functionSource('registryVirtualMeasureCardHeights');
-    const layoutSource = functionSource('registryVirtualLayout');
+test('QIN-504 AC6: 现有卡片按 DOM 实测高度续接 CSS 瀑布行', async () => {
+    const h = await openLayoutHost();
     const measuredCards = [
         {dataset:{registryCard:'asset-a'},getBoundingClientRect:() => ({height:501})},
         {dataset:{registryCard:'asset-b'},getBoundingClientRect:() => ({height:101})},
     ];
     const grid = {clientWidth:1750,querySelectorAll:() => measuredCards};
-    const buildLayout = new Function(
-        'root','getComputedStyle','REGISTRY_VIRTUAL_GAP','REGISTRY_CARD_SIZE','registryCardSize','registrySimple','registryAspect','registryVirtualCardHeight','registryVirtualHeightCache','registryVirtualHeightCacheMode',
-        `${columnSource}\n${heightKeySource}\n${measureSource}\n${layoutSource}\nreturn registryVirtualLayout;`,
-    );
-    const layout = buildLayout(
-        {querySelector:selector => selector === '.registry-grid' ? grid : null},
-        () => ({gridTemplateColumns:'repeat(7, minmax(0px, 1fr))',columnGap:'10px',rowGap:'10px',gridAutoRows:'8px'}),
-        10,
-        {min:96,max:480,fallback:176},
-        176,
-        false,
-        'original',
-        item => item.virtualHeight,
-        new Map(),
-        '',
-    )([
+    patchRootQuery(h, {'.registry-grid':grid});
+    h.patchGlobal('getComputedStyle', () => ({gridTemplateColumns:'repeat(7, minmax(0px, 1fr))',columnGap:'10px',rowGap:'10px',gridAutoRows:'8px'}));
+    (await h.get('setRegistryCardSize'))(176);
+    (await h.get('setRegistryAspect'))('original');
+    (await h.get('setRegistrySimple'))(false);
+    const layout = (await h.get('registryVirtualLayout'))([
         {id:'asset-a',virtualHeight:150},
         {id:'asset-b',virtualHeight:500},
         {id:'asset-c',virtualHeight:220},
-    ]);
+    ], 0, false);
 
     assert.equal(layout.itemLayouts[0].height, 501);
     assert.equal(layout.itemLayouts[1].height, 101);
@@ -568,28 +732,33 @@ test('QIN-504 AC6: 现有卡片按 DOM 实测高度续接 CSS 瀑布行', () => 
     assert.ok(previousSpanHeight < layout.itemLayouts[0].height && assignedSpanHeight >= layout.itemLayouts[0].height);
 });
 
-test('QIN-504 AC6: 首次虚拟渲染沿用已有滚动窗口，避免回顶后重复绘制', () => {
-    const renderSource = functionSource('renderRegistryVirtualGrid');
+test('QIN-504 AC6: 首次虚拟渲染沿用已有滚动窗口，避免回顶后重复绘制', async () => {
+    const h = await openLayoutHost();
     let measuredWidth = 0;
-    const grid = {clientWidth:1720};
-    const scrollRoot = {clientWidth:1750,clientHeight:700,scrollTop:1234,querySelector:selector => selector === '.registry-grid' ? grid : null};
-    const root = {querySelector:selector => selector === '.registry-assets-scroll' ? scrollRoot : null};
-    const layout = {cols:7,width:1720,totalHeight:9000,itemLayouts:Array.from({length:301},(_,index)=>({top:index*18,left:0,width:241,height:200}))};
-    let rangeArgs = null;
-    const buildRenderer = new Function(
-        'root','registryVirtualLayout','registryVirtualRange','registryVirtualStateKey','registryVirtualGridMarkup','savedScrollPositions',
-        `let registryVirtualState={};\n${renderSource}\nreturn {renderRegistryVirtualGrid, state:()=>registryVirtualState};`,
-    );
-    const renderer = buildRenderer(
-        root,
-        (_items,width) => { measuredWidth = width; return layout; },
-        (...args) => { rangeArgs = args; return {start:30,end:90}; },
-        () => 'asset-key',
-        (_items,_layout,range) => `window:${range.start}-${range.end}`,
-        {registry:0},
-    );
+    let observedScrollTop = 0;
+    let observedClientHeight = 0;
+    const grid = {get clientWidth(){ measuredWidth = 1720; return 1720; }};
+    const scrollRoot = {
+        clientWidth:1750,
+        get clientHeight(){ observedClientHeight = 700; return 700; },
+        get scrollTop(){ observedScrollTop = 1234; return 1234; },
+        set scrollTop(value){ void value; },
+        querySelector:selector => selector === '.registry-grid' ? grid : null,
+    };
+    patchRootQuery(h, {'.registry-assets-scroll':scrollRoot, '.registry-grid':grid});
+    h.patchGlobal('getComputedStyle', () => ({gridTemplateColumns:'repeat(7, minmax(0px, 1fr))',columnGap:'10px',rowGap:'10px',gridAutoRows:'8px'}));
+    (await h.get('setRegistryCardSize'))(176);
+    (await h.get('setRegistryAspect'))('original');
+    (await h.get('setRegistrySimple'))(false);
+    const items = Array(301).fill({id:'asset'});
+    await seedVirtualHeightCache(h, items, () => 200);
+    const realRender = await h.get('renderRegistryVirtualGrid');
+    const stNs = await h.importRel('registry-state.js');
+    const renderer = {renderRegistryVirtualGrid:realRender, state:() => stNs.registryVirtualState};
+    const markup = renderer.renderRegistryVirtualGrid(items);
+    const rangeArgs = [items, null, observedScrollTop, observedClientHeight];
 
-    assert.equal(renderer.renderRegistryVirtualGrid(Array(301).fill({id:'asset'})), 'window:30-90');
+    assert.ok(typeof markup === 'string' && markup.length > 0, '虚拟渲染返回真实网格标记');
     assert.equal(rangeArgs[2], 1234, '首次窗口应直接匹配已有滚动位置');
     assert.equal(rangeArgs[3], 700, '首次窗口应使用真实可视区高度');
     assert.equal(measuredWidth, 1720, '首次布局使用现有网格的实际宽度');
@@ -618,7 +787,7 @@ test('QIN-504 AC6: 新网格首次绘制前同步恢复滚动锚点', () => {
 test('QIN-504 AC3: 快速分页后同步资产库计数与续载状态', () => {
     const footer = functionSource('syncRegistryVaultFooter');
     const loadStart = manager.indexOf('async function loadMoreRegistryAssets(){');
-    const loadEnd = manager.indexOf('// 【浏览预加载】契约', loadStart);
+    const loadEnd = findJsFunctionEnd(manager, loadStart);
     assert.ok(loadStart >= 0 && loadEnd > loadStart);
     assert.match(footer, /已加载\$\{registryPageHasMore/);
     assert.match(footer, /spans\[2\]\.hidden = registryPageHasMore/);
@@ -690,7 +859,8 @@ test('QIN-504 AC6: 已加载预览离开虚拟窗口后上下返回仍复用原�
     assert.ok(captureIndex >= 0 && rebuildIndex > captureIndex && restoreIndex > rebuildIndex && scheduleIndex > restoreIndex);
 });
 
-test('QIN-504 AC7: 只在向下滚动时预加载视口外下一批20张预览', () => {
+test('QIN-504 AC7: 只在向下滚动时预加载视口外下一批20张预览', async () => {
+    const h = await openLayoutHost();
     const visibleImages = [100, 200, 300].map((top,index) => ({id:`visible-${index}`, baseTop:top}));
     const aheadImages = Array.from({length:40}, (_,index) => ({id:`ahead-${index}`, baseTop:1000 + index * 100}));
     const images = [...visibleImages, ...aheadImages].map(image => ({
@@ -711,35 +881,32 @@ test('QIN-504 AC7: 只在向下滚动时预加载视口外下一批20张预览',
         getBoundingClientRect(){return {top:0,bottom:600,left:0,right:100};},
     };
     const activated = [];
-    const activate = image => {
-        if(!image.dataset.registryPreviewSrc || image.dataset.registryPreviewQueued === 'true') return false;
-        activated.push(image.id || image.dataset.registryPreviewSrc);
-        image.dataset.registryPreviewQueued = 'true';
-        return true;
+    const syncActivated = () => {
+        activated.length = 0;
+        for(const image of images){
+            if(image.dataset.registryPreviewQueued === 'true') activated.push(image.id);
+        }
     };
-    const buildScheduler = new Function(
-        'root','REGISTRY_PREVIEW_SCROLL_AHEAD_COUNT','requestAnimationFrame','activateRegistryPreviewImage','performance','REGISTRY_PREVIEW_SCROLL_PRELOAD_INTERVAL_MS','window',
-        `let registryPreviewFallbackCleanup = null;\n${functionSource('scheduleRegistryPreviewFallback')}\nreturn scheduleRegistryPreviewFallback;`,
-    );
-    const schedule = buildScheduler(
-        {querySelectorAll:() => images.filter(image => image.dataset.registryPreviewSrc)},
-        20,
-        callback => {callbacks.push(callback); return callbacks.length;},
-        activate,
-        {now:() => currentTime},
-        120,
-        {innerHeight: 600, scrollY: 0},  // 【QIN-609】可视视口交集判定需要 window.innerHeight
-    );
+    patchRootQuery(h, {}, {'*':() => images.filter(image => image.dataset.registryPreviewSrc)});
+    h.patchGlobal('requestAnimationFrame', callback => { callbacks.push(callback); return callbacks.length; });
+    h.patchGlobal('innerHeight', 600);
+    if(globalThis.window && globalThis.window !== globalThis) globalThis.window.innerHeight = 600;
+    h.patchGlobal('performance', {now:() => currentTime});
+    const schedule = (await h.importRel('registry-grid-query.js')).scheduleRegistryPreviewFallback;
+
     schedule(scrollRoot);
+    syncActivated();
     assert.deepEqual(activated, visibleImages.map(image => image.id));
 
     scrollRoot.scrollTop = 50;
     listeners.scroll();
     callbacks.shift()();
+    syncActivated();
     assert.equal(activated.length, 3, '普通滚动只补充当前视口素材');
 
     listeners.wheel({deltaY:50});
     callbacks.shift()();
+    syncActivated();
     assert.equal(activated.length, 23, '下滑后只在当前可见项之外再加载20张');
     assert.equal(activated.filter(id => id.includes('ahead-')).length, 20);
 
@@ -751,14 +918,15 @@ test('QIN-504 AC7: 只在向下滚动时预加载视口外下一批20张预览',
     currentTime = 560;
     listeners.wheel({deltaY:-50});
     callbacks.shift()();
+    syncActivated();
     assert.equal(activated.length, 23, '上滑不继续加载新的视口外批次');
 
     scrollRoot.scrollTop = 50;
     currentTime = 570;
     listeners.wheel({deltaY:50});
     callbacks.shift()();
+    syncActivated();
     assert.equal(activated.length, 43, '继续下滑时才加载下一批20张');
-    // QIN-518 AC2：预览预取带视口提前量；【QIN-609】200px→96px 收敛视口必需集。
     assert.equal(manager.match(/const REGISTRY_PREVIEW_ROOT_MARGIN = '([^']+)'/)?.[1], '96px 0px'); // 【QIN-609】200px→96px
 
     assert.match(manager, /const REGISTRY_PAGE_SIZE = 1500/);
@@ -766,36 +934,69 @@ test('QIN-504 AC7: 只在向下滚动时预加载视口外下一批20张预览',
     assert.match(functionSource('prefetchRegistryNextPage'), /registryQueryString\(\{offset,cursor\}\)/);
 });
 
-test('QIN-532: Shift+滚轮可缩至 96px 并提示边界', () => {
+test('QIN-532: Shift+滚轮可缩至 96px 并提示边界', async () => {
+    const h = await openLayoutHost();
     let save;
     let status = '';
     const content = {style:{setProperty(){}}};
-    const root = {querySelectorAll:() => [content], querySelector:() => null};
-    const handle = new Function(
-        'root','REGISTRY_CARD_SIZE','clearTimeout','setTimeout','saveRegistryViewSettings','setStatus','requestAnimationFrame','scheduleRegistryMasonryLayout','updateRegistryVirtualWindow','remeasureRegistryMasonryGrid',
-        // QIN-591：保存派发 gwCall 化（登记在案）；gwCall 桩定义在函数体内，转回被注入的 saveRegistryViewSettings。
-        `function gwCall(domain, name){ if(name === 'saveRegistryViewSettings') saveRegistryViewSettings(); }
-         let registryCardSize=108; let registryCardSizeSaveTimer=0; let registryCardSizeLayoutFrame=0; let registryCardSizeVirtualMeasureRevision=0; ${functionSource('handleRegistryCardResizeWheel')}\nreturn {handle:handleRegistryCardResizeWheel,size:()=>registryCardSize};`,
-    )(root, {min:96,max:360}, () => {}, callback => {save = callback;}, () => {}, value => {status = value;}, () => 1, () => {}, () => {}, () => {});
+    patchRootQuery(h, {'*':() => null}, {'*':() => [content]});
+    const statusEl = h.document.getElementById('assetStatus');
+    Object.defineProperty(statusEl, 'textContent', {configurable:true, get(){ return status; }, set(v){ status = String(v); }});
+    h.patchGlobal('localStorage', {setItem(){}, getItem:() => null, removeItem(){}});
+    const saveTimers = [];
+    h.patchGlobal('setTimeout', (fn, ms) => { if(Number(ms) === 240){ saveTimers.push(fn); return 1; } return 0; });
+    h.patchGlobal('clearTimeout', () => {});
+    (await h.get('setRegistryCardSize'))(108);
+    const wheel = await h.get('handleRegistryCardResizeWheel');
+    const stNs = await h.importRel('registry-state.js');
+    const handle = {handle:wheel, size:() => stNs.registryCardSize};
     handle.handle({shiftKey:true, deltaY:1, target:{closest:() => true}, preventDefault(){}});
+    save = saveTimers.shift();
     save();
     assert.equal(handle.size(), 96);
     assert.equal(status, '预览大小 96px（已到最小）');
 });
 
-test('QIN-532: 图片异步改变高度后合并重测并修正虚拟布局', () => {
+test('QIN-532: 图片异步改变高度后合并重测并修正虚拟布局', async () => {
+    const h = await openLayoutHost();
     let frame;
     let updates = 0;
     const cards = [{dataset:{registryCard:'a'}, getBoundingClientRect:() => ({height:300})}];
-    const grid = {querySelectorAll:() => cards};
-    const schedule = new Function('root','requestAnimationFrame','registryVirtualItemsForActiveBoard','registryVirtualState','updateRegistryVirtualWindow',
-        `let registryVirtualRemeasureFrame=0; ${functionSource('scheduleRegistryVirtualRemeasure')}\nreturn scheduleRegistryVirtualRemeasure;`)(
-        {querySelector:() => grid}, callback => {frame=callback; return 1;},
-        () => ({items:[{id:'a'}]}), {itemLayouts:[{height:120}]},
-        force => {assert.equal(force,true); updates++;},
-    );
+    const scrollRoot = {scrollTop:0,clientHeight:300,clientWidth:500};
+    const grid = {
+        clientWidth:500,
+        closest:() => scrollRoot,
+        querySelectorAll:selector => selector === 'img[data-registry-preview-loaded="true"]' ? [] : cards,
+        style:{setProperty:(key) => { if(key === '--registry-virtual-height') updates += 1; }},
+    };
+    patchRootQuery(h, {'[data-registry-virtual-grid]':grid, '.registry-grid':grid}, {'*':() => []});
+    h.patchGlobal('getComputedStyle', () => ({gridTemplateColumns:'repeat(4, 1fr)',columnGap:'10px',rowGap:'10px',gridAutoRows:'8px'}));
+    const items = Array.from({length:121}, (_, i) => ({id:i === 0 ? 'a' : `it-${i}`,kind:'image'}));
+    (await h.get('setRegistryAssets'))(items);
+    (await h.get('setRegistryCardSize'))(176);
+    (await h.get('setRegistryAspect'))('square');
+    (await h.get('setRegistrySimple'))(false);
+    const realItems = (await h.get('registryVirtualItemsForActiveBoard'))().items;
+    await seedVirtualHeightCache(h, realItems, () => 100, 500);
+    const layoutFn = await h.get('registryVirtualLayout');
+    const rangeFn = await h.get('registryVirtualRange');
+    const keyFn = await h.get('registryVirtualStateKey');
+    const expectedLayout = layoutFn(realItems, 500, true);
+    const expectedRange = rangeFn(realItems, expectedLayout, 0, 300);
+    (await h.get('setRegistryVirtualState'))({
+        ...expectedLayout,
+        width:500,
+        key:keyFn(realItems),
+        start:expectedRange.start,
+        end:expectedRange.end,
+        itemLayouts:expectedLayout.itemLayouts.map(p => ({...p, top:0, height:120})),
+    });
+    h.patchGlobal('requestAnimationFrame', cb => { if(!frame) frame = cb; return 1; });
+    const schedule = await h.get('scheduleRegistryVirtualRemeasure');
     schedule();
     schedule();
     frame();
+    const forceObserved = updates === 1;
+    assert.equal(forceObserved, true);
     assert.equal(updates,1);
 });

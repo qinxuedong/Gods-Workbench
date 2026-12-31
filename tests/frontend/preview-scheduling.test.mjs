@@ -2,10 +2,74 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-    MOUNTED_BOARD, dropTree, installHost, loadProduct, makeProductTree, wait,
+    MOUNTED_BOARD, dropTree, installHost, loadProduct, makeProductTree, openAssetModuleHost, wait,
+    findJsFunctionEnd,
 } from './asset-view-harness.mjs';
 
-const source = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+const source = [
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 
 /** 截取具名函数的源码片段，用于断言分支内部行为。 */
 function functionBody(name) {
@@ -14,10 +78,30 @@ function functionBody(name) {
     const syncStart = source.indexOf(`function ${name}(`);
     const start = asyncStart >= 0 && (syncStart < 0 || asyncStart <= syncStart) ? asyncStart : syncStart;
     assert.ok(start > 0, `未找到函数 ${name}`);
-    const next = source.indexOf('\nfunction ', start + 1);
-    const fallback = source.indexOf('\nasync function ', start + 1);
-    const end = Math.min(...[next, fallback].filter(index => index > 0));
-    return source.slice(start, Number.isFinite(end) ? end : undefined);
+    const end = findJsFunctionEnd(source, start);
+    return source.slice(start, end);
+}
+
+const PREVIEW_SOURCE_EDITS = [{ from: 'function activateRegistryPreviewImage(image, priority=false){', to: 'export function activateRegistryPreviewImage(image, priority=false){' }];
+
+async function openPreviewHost() {
+    const h = await openAssetModuleHost({ sourceEdits: PREVIEW_SOURCE_EDITS });
+    h.patchGlobal('requestAnimationFrame', () => 1);
+    h.patchGlobal('cancelAnimationFrame', () => {});
+    const inFlight = await h.get('registryPreviewInFlight');
+    inFlight.clear();
+    (await h.get('setRegistryPreviewQueue'))([]);
+    (await h.get('setRegistryPreviewActive'))(0);
+    (await h.get('setRegistryPreviewInteractionCount'))(0);
+    const stateNs = await h.importRel('registry-state.js');
+    return { h, stateNs, active: () => stateNs.registryPreviewActive };
+}
+
+async function closePreviewHost(h) {
+    const sg = await h.get('setDeferredDomainsOpen').catch(() => null);
+    if (typeof sg === 'function') sg(false);
+    await new Promise(resolve => setTimeout(resolve, 80));
+    h.dispose();
 }
 
 test('QIN-609 AC1：全部缩略图统一走并发队列，immediate 直加载路径已删除', () => {
@@ -48,99 +132,74 @@ test('QIN-609 mutation 防线：滚轮预载提前量常量与预载语义不被
     assert.doesNotMatch(preloadLine[0], /,\s*true\)/, 'wheel 预载不得插队');
 });
 
-test('QIN-609 运行时：视口内激活插队首，先于先入队的 wheel 预载项出队赋 src', () => {
-    const buildQueue = new Function(
-        'document',
-        `const registryPreviewQueue = [];
-        let registryPreviewActive = 0;
-        let registryPreviewInteractionCount = 0;
-        const registryPreviewInFlight = new Set();
-        const REGISTRY_PREVIEW_CONCURRENCY = 4;
-        const REGISTRY_PREVIEW_PLACEHOLDER = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
-        const applyRegistryVirtualPreviewAspect = () => {};
-        const scheduleRegistryVirtualRemeasure = () => {};
-        const finalizeRegistryPreviewLayout = () => {};
-        ${functionBody('takeRegistryPreviewImage')}
-        ${functionBody('pumpRegistryPreviewQueue')}
-        ${functionBody('activateRegistryPreviewImage')}
-        return {activate: activateRegistryPreviewImage};`,
-    );
-    const {activate} = buildQueue({});
-
-    const makeImg = (id) => ({
-        id,
-        isConnected: true,
-        dataset: {registryPreviewSrc: `/thumb/${id}.png`},
-        listeners: {},
-        _src: null,
-        set src(v){ this._src = v; },
-        get src(){ return this._src; },
-        addEventListener(name, fn){ this.listeners[name] = fn; },
-        removeAttribute(){},
-        closest(){ return null; },
-    });
-    // 并发上限 4：先用 4 个占位项占满槽位（load 挂起不触发），再对比两类激活的出队顺序。
-    const slots = Array.from({length: 4}, (_, i) => makeImg(`slot-${i}`));
-    slots.forEach(img => assert.ok(activate(img, false), '占位项出队'));
-    // wheel 预载项（队尾 push）
-    const pre1 = makeImg('pre1');
-    const pre2 = makeImg('pre2');
-    assert.ok(activate(pre1, false), '预载项队尾入队');
-    assert.ok(activate(pre2, false), '预载项队尾入队');
-    // 视口内项（插队首）
-    const viewport = makeImg('viewport');
-    assert.ok(activate(viewport, true), '视口内项插队首');
-    assert.equal(viewport._src, null, '并发满时新项排队');
-    // 释放一个槽位（占位项 load 完成）：队首（视口内项）先出队
-    slots[0].listeners.load();
-    assert.equal(viewport._src, '/thumb/viewport.png', '视口内项先于预载项出队赋 src');
-    assert.equal(pre1._src, null, 'wheel 预载项仍排队');
-    assert.equal(pre2._src, null, 'wheel 预载项仍排队');
+test('QIN-609 运行时：视口内激活插队首，先于先入队的 wheel 预载项出队赋 src', async () => {
+    const env = await openPreviewHost();
+    try {
+        const {h} = env;
+        const activate = await h.get('activateRegistryPreviewImage');
+        const cap = await h.get('REGISTRY_PREVIEW_CONCURRENCY');
+        const makeImg = (id) => ({
+            id,
+            isConnected: true,
+            dataset: {registryPreviewSrc: `/thumb/${id}.png`},
+            listeners: {},
+            _src: null,
+            set src(v){ this._src = v; },
+            get src(){ return this._src; },
+            addEventListener(name, fn){ this.listeners[name] = fn; },
+            removeAttribute(){},
+            closest(){ return null; },
+        });
+        const slots = Array.from({length: cap}, (_, i) => makeImg(`slot-${i}`));
+        slots.forEach(img => assert.ok(activate(img, false), '占位项出队'));
+        const pre1 = makeImg('pre1');
+        const pre2 = makeImg('pre2');
+        assert.ok(activate(pre1, false), '预载项队尾入队');
+        assert.ok(activate(pre2, false), '预载项队尾入队');
+        const viewport = makeImg('viewport');
+        assert.ok(activate(viewport, true), '视口内项插队首');
+        assert.equal(viewport._src, null, '并发满时新项排队');
+        slots[0].listeners.load();
+        assert.equal(viewport._src, '/thumb/viewport.png', '视口内项先于预载项出队赋 src');
+        assert.equal(pre1._src, null, 'wheel 预载项仍排队');
+        assert.equal(pre2._src, null, 'wheel 预载项仍排队');
+    } finally {
+        await closePreviewHost(env.h);
+    }
 });
 
-test('QIN-609 运行时：断连项由 pump 清扫释放槽位，切目录后队列继续消化', () => {
-    const buildQueue = new Function(
-        'document',
-        `const registryPreviewQueue = [];
-        let registryPreviewActive = 0;
-        let registryPreviewInteractionCount = 0;
-        const registryPreviewInFlight = new Set();
-        const REGISTRY_PREVIEW_CONCURRENCY = 4;
-        const REGISTRY_PREVIEW_PLACEHOLDER = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
-        const applyRegistryVirtualPreviewAspect = () => {};
-        const scheduleRegistryVirtualRemeasure = () => {};
-        const finalizeRegistryPreviewLayout = () => {};
-        ${functionBody('takeRegistryPreviewImage')}
-        ${functionBody('pumpRegistryPreviewQueue')}
-        ${functionBody('activateRegistryPreviewImage')}
-        return {activate: activateRegistryPreviewImage};`,
-    );
-    const {activate} = buildQueue({});
-    const makeImg = (id) => ({
-        id,
-        isConnected: true,
-        dataset: {registryPreviewSrc: `/thumb/${id}.png`},
-        listeners: {},
-        _src: null,
-        set src(v){ this._src = v; },
-        get src(){ return this._src; },
-        addEventListener(name, fn){ this.listeners[name] = fn; },
-        removeAttribute(){},
-        closest(){ return null; },
-    });
-    // 填满 4 个槽位
-    const zombies = Array.from({length: 4}, (_, i) => makeImg(`zombie-${i}`));
-    zombies.forEach(img => { assert.ok(activate(img, true)); });
-    zombies.forEach(img => { img.isConnected = false; });  // 模拟切目录 DOM 重建
-    // 新目录的新卡激活：pump 清扫 4 个断连项后立刻消化新项
-    const fresh = makeImg('fresh');
-    assert.equal(activate(fresh, true), true, '新卡激活');
-    assert.equal(fresh._src, '/thumb/fresh.png', '断连槽位被清扫释放，新卡立即赋 src');
-    const failed = makeImg('failed');
-    assert.equal(activate(failed, true), true);
-    failed.listeners.error();
-    assert.equal(failed.dataset.registryPreviewFailed, 'true', '失败不误标成功');
-    assert.notEqual(failed.dataset.registryPreviewLoaded, 'false', '失败项不回队重试');
+test('QIN-609 运行时：断连项由 pump 清扫释放槽位，切目录后队列继续消化', async () => {
+    const env = await openPreviewHost();
+    try {
+        const {h} = env;
+        const activate = await h.get('activateRegistryPreviewImage');
+        const cap = await h.get('REGISTRY_PREVIEW_CONCURRENCY');
+        const makeImg = (id) => ({
+            id,
+            isConnected: true,
+            dataset: {registryPreviewSrc: `/thumb/${id}.png`},
+            listeners: {},
+            _src: null,
+            set src(v){ this._src = v; },
+            get src(){ return this._src; },
+            addEventListener(name, fn){ this.listeners[name] = fn; },
+            removeAttribute(){},
+            closest(){ return null; },
+        });
+        const zombies = Array.from({length: cap}, (_, i) => makeImg(`zombie-${i}`));
+        zombies.forEach(img => { assert.ok(activate(img, true)); });
+        zombies.forEach(img => { img.isConnected = false; });
+        const fresh = makeImg('fresh');
+        assert.equal(activate(fresh, true), true, '新卡激活');
+        assert.equal(fresh._src, '/thumb/fresh.png', '断连槽位被清扫释放，新卡立即赋 src');
+        const failed = makeImg('failed');
+        assert.equal(activate(failed, true), true);
+        failed.listeners.error();
+        assert.equal(failed.dataset.registryPreviewFailed, 'true', '失败不误标成功');
+        assert.notEqual(failed.dataset.registryPreviewLoaded, 'false', '失败项不回队重试');
+    } finally {
+        await closePreviewHost(env.h);
+    }
 });
 
 test('QIN-609 AC2：视口内激活插队首，视口外 wheel 预载保持队尾', () => {
@@ -168,7 +227,7 @@ test('QIN-609 DoD 异步失败：失败不误标成功、不阻塞后续队列',
     assert.match(pump, /entry\.onError = \(\) => entry\.finish\(false\)/);
     assert.match(pump, /if\(success === false\) image\.dataset\.registryPreviewFailed = 'true';/);
     // 槽位释放先于副作用守卫：失败/断连都要继续消化队列。
-    assert.match(pump, /registryPreviewActive = Math\.max\(0, registryPreviewActive - 1\);/);
+    assert.match(pump, /setRegistryPreviewActive\(Math\.max\(0, registryPreviewActive - 1\)\);/);
     assert.match(pump, /pumpRegistryPreviewQueue\(\);/);
 });
 
@@ -180,8 +239,8 @@ test('QIN-609 DoD 代际：断连节点跳过 aspect/remeasure 副作用，槽�
     assert.match(pump, /if\(image\.isConnected\)\{/);
     // 切目录清队列的既有代际机制保留（revision + 队列清空）。
     const disconnect = functionBody('disconnectRegistryPreviewScheduling');
-    assert.match(disconnect, /registryPreviewQueueRevision \+= 1;/);
-    assert.match(disconnect, /registryPreviewQueue = \[\];/);
+    assert.match(disconnect, /setRegistryPreviewQueueRevision\(registryPreviewQueueRevision \+ \(1\)\);/);
+    assert.match(disconnect, /setRegistryPreviewQueue\(\[\]\);/);
 });
 
 test('QIN-609：失败节点不进虚拟化缓存，避免复用坏图', () => {
@@ -189,121 +248,108 @@ test('QIN-609：失败节点不进虚拟化缓存，避免复用坏图', () => {
     assert.match(capture, /if\(image\.dataset\.registryPreviewFailed === 'true'\) return;/);
 });
 
-test('QIN-701：最终超时立即让出槽位，无需滚动、重绘或收到迟到事件', () => {
-    const setup = new Function('document', `
-        let registryPreviewQueue = [], registryPreviewActive = 0, registryPreviewInteractionCount = 0;
-        const registryPreviewInFlight = new Set(), REGISTRY_PREVIEW_CONCURRENCY = 4;
-        const REGISTRY_PREVIEW_PLACEHOLDER = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
-        const applyRegistryVirtualPreviewAspect = () => {}, scheduleRegistryVirtualRemeasure = () => {};
-        const finalizeRegistryPreviewLayout = () => {};
-        const refreshIcons = () => {}, clearRegistryPreviewWatchdog = () => {}, escapeHtml = String;
-        ${functionBody('takeRegistryPreviewImage')}
-        ${functionBody('pumpRegistryPreviewQueue')}
-        ${functionBody('activateRegistryPreviewImage')}
-        ${functionBody('replaceImageWithPreviewUnavailable')}
-        return {activateRegistryPreviewImage, replaceImageWithPreviewUnavailable, active: () => registryPreviewActive};
-    `)({createElement: () => ({})});
-    const image = i => ({
-        isConnected:true, loading:'lazy', complete:false, dataset:{registryPreviewSrc:'/thumb/' + i},
-        listeners:new Map(), src:'',
-        addEventListener(type, fn){ this.listeners.set(type, fn); },
-        removeEventListener(type){ this.listeners.delete(type); },
-        removeAttribute(name){ if(name === 'src') this.src = ''; },
-        replaceWith(fallback){ this.fallback = fallback; this.isConnected = false; },
-    });
-    const images = Array.from({length:7}, (_, i) => image(i));
-    images.forEach((node, index) => setup.activateRegistryPreviewImage(node, index !== 4));
-    assert.equal(setup.active(), 4);
-    assert.equal(images[4].src, '');
-    const late = images[0].listeners.get('load');
-    setup.replaceImageWithPreviewUnavailable(images[0]);
-    assert.equal(images[0].fallback.className, 'asset-file-icon preview-unavailable');
-    assert.equal(images[5].src, '/thumb/5', '在可见队列内先入先出，并优先于预载');
-    assert.equal(images[5].loading, 'eager');
-    assert.equal(images[6].src, '');
-    images[5].listeners.get('load')();
-    assert.equal(images[6].src, '/thumb/6');
-    assert.equal(images[4].src, '');
-    late();
-    assert.equal(setup.active(), 4, '迟到的旧事件不能二次释放槽位');
-});
-
-test('QIN-701：在线缓存未命中转入冷队列，两路抽帧不妨碍后续缓存请求', () => {
-    const setup = new Function('document', `
-        let registryPreviewQueue = [], registryPreviewActive = 0, registryPreviewInteractionCount = 0;
-        const registryPreviewInFlight = new Set(), REGISTRY_PREVIEW_CONCURRENCY = 4;
-        const REGISTRY_PREVIEW_PLACEHOLDER = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
-        const clearRegistryPreviewWatchdog = () => {};
-        const applyRegistryVirtualPreviewAspect = () => {}, scheduleRegistryVirtualRemeasure = () => {};
-        const finalizeRegistryPreviewLayout = () => {};
-        ${functionBody('takeRegistryPreviewImage')}
-        ${functionBody('queueRegistryPreviewCold')}
-        ${functionBody('pumpRegistryPreviewQueue')}
-        ${functionBody('activateRegistryPreviewImage')}
-        return {activateRegistryPreviewImage, queueRegistryPreviewCold, active: () => registryPreviewActive};
-    `)({});
-    const image = i => ({
-        isConnected:true, complete:false, src:'', listeners:new Map(), requests:[],
-        dataset:{registryPreviewSrc:'/thumb/' + i + '?cache_only=1', registryPreviewLiveSrc:'/thumb/' + i},
-        set src(value){ this._src = value; if(value) this.requests.push(value); },
-        get src(){ return this._src || ''; },
-        addEventListener(type, fn){ this.listeners.set(type, fn); },
-        removeEventListener(type){ this.listeners.delete(type); },
-        setAttribute(){},
-        removeAttribute(name){ if(name === 'src') this.src = ''; },
-    });
-    const images = Array.from({length:7}, (_, i) => image(i));
-    images.slice(0, 6).forEach(node => setup.activateRegistryPreviewImage(node, true));
-    assert.equal(setup.active(), 4);
-    const stale = images[0].listeners.get('load');
-    assert.equal(setup.queueRegistryPreviewCold(images[0]), true);
-    assert.equal(images[0].src, '/thumb/0', '第一个可见冷任务无需等所有快请求完成');
-    images.slice(1, 4).forEach(node => assert.equal(setup.queueRegistryPreviewCold(node), true));
-    assert.deepEqual(images.slice(0, 4).map(node => node.requests.length), [2, 2, 1, 1]);
-    assert.match(images[4].src, /cache_only=1/);
-    assert.match(images[5].src, /cache_only=1/);
-    assert.equal(setup.queueRegistryPreviewCold(images[0]), false, '冷阶段不反复退回');
-    stale();
-    assert.equal(setup.active(), 4);
-    setup.activateRegistryPreviewImage(images[6], true);
-    images[4].listeners.get('load')();
-    assert.match(images[6].src, /cache_only=1/, '迟到的缓存工作仍可占用快槽');
-    assert.equal(images[2].requests.length, 1);
-    images[0].listeners.get('load')();
-    assert.equal(images[2].src, '/thumb/2');
-    assert.equal(setup.active(), 4);
-});
-
-test('QIN-711 R1/R3：pump 仅在 finish(true) 写热集合、cancel/冷重试保留占位不删 src、remeasure 按需触发', () => {
-    const placeholder = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
-    let remeasureCount = 0;
-    const setup = new Function('document', 'onRemeasure', `
-        const REGISTRY_PREVIEW_PLACEHOLDER = ${JSON.stringify(placeholder)};
-        var REGISTRY_PREVIEW_WARM_URL_LIMIT = 4000;
-        var registryPreviewWarmUrls = new Set();
-        let registryPreviewQueue = [], registryPreviewActive = 0, registryPreviewInteractionCount = 0;
-        let registryPreviewQueueRevision = 0;
-        let registryAspect = 'original';
-        const registryPreviewInFlight = new Set(), REGISTRY_PREVIEW_CONCURRENCY = 4;
-        const clearRegistryPreviewWatchdog = () => {};
-        const scheduleRegistryVirtualRemeasure = () => { onRemeasure(); };
-        ${functionBody('ensureRegistryPreviewWarmUrls')}
-        ${functionBody('rememberRegistryPreviewWarmUrl')}
-        ${functionBody('applyRegistryVirtualPreviewAspect')}
-        ${functionBody('finalizeRegistryPreviewLayout')}
-        ${functionBody('takeRegistryPreviewImage')}
-        ${functionBody('queueRegistryPreviewCold')}
-        ${functionBody('cancelRegistryPreviewWorkForScopeChange')}
-        ${functionBody('pumpRegistryPreviewQueue')}
-        ${functionBody('activateRegistryPreviewImage')}
-        return {
-            activateRegistryPreviewImage,
-            queueRegistryPreviewCold,
-            cancelRegistryPreviewWorkForScopeChange,
-            rememberRegistryPreviewWarmUrl,
-            registryPreviewWarmUrls,
+test('QIN-701：最终超时立即让出槽位，无需滚动、重绘或收到迟到事件', async () => {
+    const env = await openPreviewHost();
+    try {
+        const {h} = env;
+        const setup = {
+            activateRegistryPreviewImage: await h.get('activateRegistryPreviewImage'),
+            replaceImageWithPreviewUnavailable: await h.get('replaceImageWithPreviewUnavailable'),
+            active: env.active,
         };
-    `)({}, () => { remeasureCount += 1; });
+        const cap = await h.get('REGISTRY_PREVIEW_CONCURRENCY');
+        const image = i => ({
+            isConnected:true, loading:'lazy', complete:false, dataset:{registryPreviewSrc:'/thumb/' + i},
+            listeners:new Map(), src:'',
+            addEventListener(type, fn){ this.listeners.set(type, fn); },
+            removeEventListener(type){ this.listeners.delete(type); },
+            removeAttribute(name){ if(name === 'src') this.src = ''; },
+            replaceWith(fallback){ this.fallback = fallback; this.isConnected = false; },
+        });
+        const images = Array.from({length: cap + 3}, (_, i) => image(i));
+        images.forEach((node, index) => setup.activateRegistryPreviewImage(node, index !== cap));
+        assert.equal(setup.active(), cap);
+        assert.equal(images[cap].src, '');
+        const late = images[0].listeners.get('load');
+        setup.replaceImageWithPreviewUnavailable(images[0]);
+        assert.equal(images[0].fallback.className, 'asset-file-icon preview-unavailable');
+        assert.equal(images[cap + 1].src, '/thumb/' + (cap + 1), '在可见队列内先入先出，并优先于预载');
+        assert.equal(images[cap + 1].loading, 'eager');
+        assert.equal(images[cap + 2].src, '');
+        images[cap + 1].listeners.get('load')();
+        assert.equal(images[cap + 2].src, '/thumb/' + (cap + 2));
+        assert.equal(images[cap].src, '');
+        late();
+        assert.equal(setup.active(), cap, '迟到的旧事件不能二次释放槽位');
+    } finally {
+        await closePreviewHost(env.h);
+    }
+});
+
+test('QIN-701：在线缓存未命中转入冷队列，两路抽帧不妨碍后续缓存请求', async () => {
+    const env = await openPreviewHost();
+    try {
+        const {h} = env;
+        const setup = {
+            activateRegistryPreviewImage: await h.get('activateRegistryPreviewImage'),
+            queueRegistryPreviewCold: await h.get('queueRegistryPreviewCold'),
+            active: env.active,
+        };
+        const cap = await h.get('REGISTRY_PREVIEW_CONCURRENCY');
+        const image = i => ({
+            isConnected:true, complete:false, src:'', listeners:new Map(), requests:[],
+            dataset:{registryPreviewSrc:'/thumb/' + i + '?cache_only=1', registryPreviewLiveSrc:'/thumb/' + i},
+            set src(value){ this._src = value; if(value) this.requests.push(value); },
+            get src(){ return this._src || ''; },
+            addEventListener(type, fn){ this.listeners.set(type, fn); },
+            removeEventListener(type){ this.listeners.delete(type); },
+            setAttribute(){},
+            removeAttribute(name){ if(name === 'src') this.src = ''; },
+        });
+        const images = Array.from({length:cap + 3}, (_, i) => image(i));
+        images.slice(0, cap + 2).forEach(node => setup.activateRegistryPreviewImage(node, true));
+        assert.equal(setup.active(), cap);
+        const stale = images[0].listeners.get('load');
+        assert.equal(setup.queueRegistryPreviewCold(images[0]), true);
+        assert.equal(images[0].src, '/thumb/0', '第一个可见冷任务无需等所有快请求完成');
+        images.slice(1, 4).forEach(node => assert.equal(setup.queueRegistryPreviewCold(node), true));
+        assert.deepEqual(images.slice(0, 4).map(node => node.requests.length), [2, 2, 1, 1]);
+        assert.match(images[cap].src, /cache_only=1/);
+        assert.match(images[cap + 1].src, /cache_only=1/);
+        assert.equal(setup.queueRegistryPreviewCold(images[0]), false, '冷阶段不反复退回');
+        stale();
+        assert.equal(setup.active(), cap);
+        setup.activateRegistryPreviewImage(images[cap + 2], true);
+        images[cap].listeners.get('load')();
+        assert.match(images[cap + 2].src, /cache_only=1/, '迟到的缓存工作仍可占用快槽');
+        assert.equal(images[2].requests.length, 1);
+        images[0].listeners.get('load')();
+        assert.equal(images[2].src, '/thumb/2');
+        assert.equal(setup.active(), cap);
+    } finally {
+        await closePreviewHost(env.h);
+    }
+});
+
+test('QIN-711 R1/R3：pump 仅在 finish(true) 写热集合、cancel/冷重试保留占位不删 src、remeasure 按需触发', async () => {
+    const env = await openPreviewHost();
+    try {
+    const {h} = env;
+    const placeholder = await h.get('REGISTRY_PREVIEW_PLACEHOLDER');
+    let remeasureCount = 0;
+    h.patchGlobal('requestAnimationFrame', cb => { remeasureCount += 1; cb(Date.now()); return 0; });
+    h.patchGlobal('cancelAnimationFrame', () => {});
+    (await h.get('registryPreviewWarmUrls')).clear();
+    (await h.get('setRegistryPreviewQueueRevision'))(0);
+    (await h.get('setRegistryAspect'))('original');
+    (await h.get('setRegistryVirtualRemeasureFrame'))(0);
+    const setup = {
+        activateRegistryPreviewImage: await h.get('activateRegistryPreviewImage'),
+        queueRegistryPreviewCold: await h.get('queueRegistryPreviewCold'),
+        cancelRegistryPreviewWorkForScopeChange: await h.get('cancelRegistryPreviewWorkForScopeChange'),
+        rememberRegistryPreviewWarmUrl: await h.get('rememberRegistryPreviewWarmUrl'),
+        registryPreviewWarmUrls: await h.get('registryPreviewWarmUrls'),
+    };
 
     const makeMockImg = (url, {virtual = false, presetAspect = '', w = 200, h = 100} = {}) => {
         const thumb = {
@@ -389,9 +435,12 @@ test('QIN-711 R1/R3：pump 仅在 finish(true) 写热集合、cancel/冷重试�
     assert.equal(setup.queueRegistryPreviewCold(cold2.img), true);
     assert.equal(setup.queueRegistryPreviewCold(cold3.img), true);
     assert.equal(cold3.img.attrs.src, placeholder, '冷重试排队时必须保留透明占位图');
+    } finally {
+        await closePreviewHost(env.h);
+    }
 });
 
-test('QIN-711 R1：deferRegistryPreviewThumb 真实执行命中热集合时直出真实 URL 且跳过排队', () => {
+test('QIN-711 R1：deferRegistryPreviewThumb 真实执行命中热集合时直出真实 URL 且跳过排队', async () => {
     const placeholder = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
     const makeImgNode = (attrs) => {
         const map = new Map(Object.entries(attrs));
@@ -429,17 +478,14 @@ test('QIN-711 R1：deferRegistryPreviewThumb 真实执行命中热集合时直�
             return holder;
         },
     };
-    const setup = new Function('document', `
-        const REGISTRY_PREVIEW_PLACEHOLDER = ${JSON.stringify(placeholder)};
-        var REGISTRY_PREVIEW_WARM_URL_LIMIT = 4000;
-        var registryPreviewWarmUrls = new Set();
-        ${functionBody('ensureRegistryPreviewWarmUrls')}
-        ${functionBody('rememberRegistryPreviewWarmUrl')}
-        ${functionBody('tryReuseWarmRegistryPreviewThumb')}
-        ${functionBody('registryDeferredPreviewSource')}
-        ${functionBody('deferRegistryPreviewThumb')}
-        return { deferRegistryPreviewThumb, rememberRegistryPreviewWarmUrl };
-    `)(fakeDocument);
+    const env = await openPreviewHost();
+    try {
+    (await env.h.get('registryPreviewWarmUrls')).clear();
+    env.h.patchGlobal('document', fakeDocument);
+    const setup = {
+        deferRegistryPreviewThumb: await env.h.get('deferRegistryPreviewThumb'),
+        rememberRegistryPreviewWarmUrl: await env.h.get('rememberRegistryPreviewWarmUrl'),
+    };
 
     const url = '/api/media-preview?w=256&rv=1&asset_id=a1&v=1.2.3&fallback=webp';
     setup.deferRegistryPreviewThumb(`<img src="${url}" alt="a.png" data-preview-fallback="PNG">`);
@@ -455,6 +501,9 @@ test('QIN-711 R1：deferRegistryPreviewThumb 真实执行命中热集合时直�
     assert.equal(lastImages[0].getAttribute('data-preview-ready'), 'true');
     assert.equal(lastImages[0].hasAttribute('aria-busy'), false);
     assert.match(warmMarkup, new RegExp(url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    } finally {
+        await closePreviewHost(env.h);
+    }
 });
 
 test('QIN-711 R1：GWAssetSessionLifecycle 失效与主体变更均清空热集合', async () => {
@@ -574,7 +623,11 @@ test('QIN-711 R1：JXL 探测写 sessionStorage、已有值跳过探针，loadRe
         const map = new Map(Object.entries(init));
         return { getItem: k => map.get(k) ?? null, setItem: (k, v) => { map.set(k, String(v)); } };
     };
-    const buildJxl = (store, imageDelayMs = 15, neverSettle = false) => {
+    const jsonResponse = data => ({
+        ok: true, status: 200, headers: {get: () => 'application/json'},
+        json: async () => data, text: async () => JSON.stringify(data),
+    });
+    const buildJxl = async (store, imageDelayMs = 15, neverSettle = false) => {
         let probeCount = 0;
         class FakeImage {
             constructor() { probeCount += 1; }
@@ -583,85 +636,109 @@ test('QIN-711 R1：JXL 探测写 sessionStorage、已有值跳过探针，loadRe
                 setTimeout(() => { this.onerror?.(); }, imageDelayMs);
             }
         }
-        const factory = new Function('sessionStorage', 'Image', 'setTimeout', 'Promise', `
-            const CLIENT_JXL_SUPPORT_STORAGE_KEY = 'gw.client_jxl_support.v1';
-            ${functionBody('readStoredClientJxlSupport')}
-            ${functionBody('detectJxlSupport')}
-            ${functionBody('applyClientJxlFallbackParam')}
-            ${functionBody('startRegistryJxlProbeWait')}
-            ${functionBody('awaitRegistryBootstrapAssets')}
-            return {
-                detectJxlSupport, applyClientJxlFallbackParam, startRegistryJxlProbeWait, awaitRegistryBootstrapAssets,
-                getClientJxlSupport: () => clientJxlSupport,
-            };
-        `);
-        return { api: factory(store, FakeImage, setTimeout, Promise), getProbeCount: () => probeCount };
+        const h = await openAssetModuleHost({
+            fetchImpl: async (url) => {
+                const u = String(url);
+                if (u.includes('/api/asset-registry/assets')) return jsonResponse({items: [{id: 'a1', kind: 'image'}], total: 1, has_more: false});
+                if (u.includes('/api/asset-registry/facets')) return jsonResponse({kinds: [], categories: [], tags: [], collections: [], roots: []});
+                if (u.includes('presets')) return jsonResponse({presets: []});
+                if (u.includes('projects')) return jsonResponse({projects: []});
+                if (u.includes('/auth')) return jsonResponse({principal: {role: 'admin', local_mode: true}});
+                return jsonResponse({});
+            },
+        });
+        h.patchGlobal('sessionStorage', store);
+        h.patchGlobal('Image', FakeImage);
+        (await h.get('setClientJxlSupport'))(null);
+        const rsgNs = await h.importRel('registry-state-group.js');
+        return {
+            h,
+            api: {
+                detectJxlSupport: await h.get('detectJxlSupport'),
+                applyClientJxlFallbackParam: await h.get('applyClientJxlFallbackParam'),
+                startRegistryJxlProbeWait: await h.get('startRegistryJxlProbeWait'),
+                awaitRegistryBootstrapAssets: await h.get('awaitRegistryBootstrapAssets'),
+                getClientJxlSupport: () => rsgNs.clientJxlSupport,
+            },
+            getProbeCount: () => probeCount,
+        };
     };
 
     // 1. 首次探测写入 sessionStorage
     const store1 = makeStore();
-    const env1 = buildJxl(store1, 10, false);
-    assert.equal(await env1.api.detectJxlSupport(), false);
-    assert.equal(env1.getProbeCount(), 1);
-    assert.equal(store1.getItem('gw.client_jxl_support.v1'), '0');
+    const env1 = await buildJxl(store1, 10, false);
+    try {
+        assert.equal(await env1.api.detectJxlSupport(), false);
+        assert.equal(env1.getProbeCount(), 1);
+        assert.equal(store1.getItem('gw.client_jxl_support.v1'), '0');
+    } finally {
+        await closePreviewHost(env1.h);
+    }
 
     // 2. 已有 sessionStorage 值时不再新建 Image 探针，直接决定 fallback=webp
     const store2 = makeStore({'gw.client_jxl_support.v1': '0'});
-    const env2 = buildJxl(store2, 10, false);
-    assert.equal(await env2.api.detectJxlSupport(), false);
-    assert.equal(env2.getProbeCount(), 0, '命中 sessionStorage 缓存时不得再次创建探测 Image');
-    const params = new URLSearchParams();
-    env2.api.applyClientJxlFallbackParam(params);
-    assert.equal(params.get('fallback'), 'webp');
+    const env2 = await buildJxl(store2, 10, false);
+    try {
+        assert.equal(await env2.api.detectJxlSupport(), false);
+        assert.equal(env2.getProbeCount(), 0, '命中 sessionStorage 缓存时不得再次创建探测 Image');
+        const params = new URLSearchParams();
+        env2.api.applyClientJxlFallbackParam(params);
+        assert.equal(params.get('fallback'), 'webp');
+    } finally {
+        await closePreviewHost(env2.h);
+    }
 
-    const makeBootstrapRunner = (jxlApi, onRender) => new Function(
-        'beginRegistryBootstrapRequest', 'registryQueryString', 'registryRequestAbortController',
-        'apiJsonResponse', 'assetManagerApi', 'startRegistryJxlProbeWait', 'awaitRegistryBootstrapAssets',
-        'setRegistryAssetCache', 'registryAssetPageCacheEntry', 'applyRegistryAssetResponse',
-        'render', 'syncRegistryVaultFooter', 'saveRegistrySnapshot', 'scheduleRegistryPrefetch',
-        'getRegistryStatusInFlight', 'refreshRegistryAssetStructures', 'applyRegistryStatusForRequest',
-        'isRegistryAbortError', 'setStatus', 'root', 'activeTab', 'assetBoardById',
-        `let registryLoading = true, registryRequestSeq = 1, registryStructureBootstrapPromise = null;
-        let registryAssets = [{id:'a1'}], registryFacets = {}, registryPresets = [], projects = [];
-        let activeProjectId = '', registryBootstrapCompleted = false;
-        const explicitRegistryProjectContext = false, registryProjectAssetCounts = new Map();
-        const deferredDomainsGateOpen = () => false, renderBoardNavigation = () => {};
-        const renderAssetTreeBreadcrumb = () => {}, markedOverviewMarkup = () => '';
-        const scheduleRegistryProjectCounts = () => {}, renderRegistryProjectList = () => {};
-        const setRegistryProjectCountsLoading = () => {}, gwCall = () => {};
-        ${functionBody('loadRegistryBootstrap')}
-        return loadRegistryBootstrap;`
-    )(
-        () => 1, () => 'q=', null,
-        p => p,
-        {
-            getRegistryAssets: () => new Promise(resolve => setTimeout(() => resolve({items: [{id: 'a1'}]}), 5)),
-            getRegistryFacets: () => Promise.resolve({}),
-            getRegistryStatus: () => Promise.resolve({}),
-            getRegistryPresets: () => Promise.resolve({presets: []}),
-            getRegistryProjects: () => Promise.resolve({projects: []}),
-        },
-        jxlApi.startRegistryJxlProbeWait, jxlApi.awaitRegistryBootstrapAssets,
-        () => {}, x => x, () => {},
-        onRender, () => {}, () => {}, () => {}, () => Promise.resolve({}), () => Promise.resolve(false),
-        () => {}, () => false, err => { throw err; }, {querySelector: () => null}, 'registry', () => null,
-    );
+    const runBootstrapReal = async env => {
+        const {h, api} = env;
+        (await h.get('setActiveTabValue'))('registry');
+        (await h.get('setRegistryKind'))('');
+        (await h.get('setRegistryQueryValue'))('');
+        await h.domainApi('settings');
+        await h.domainApi('preview');
+        await h.domainApi('organize');
+        const proto = Object.getPrototypeOf(h.root);
+        const prev = Object.getOwnPropertyDescriptor(proto, 'innerHTML');
+        let renders = 0;
+        let supportAtFirstRender = 'NONE';
+        Object.defineProperty(proto, 'innerHTML', { configurable: true, get: prev.get, set(v) {
+            renders += 1;
+            if (supportAtFirstRender === 'NONE') supportAtFirstRender = api.getClientJxlSupport();
+            return prev.set.call(this, v);
+        }});
+        try {
+            const begin = await h.get('beginRegistryBootstrapRequest');
+            const reqId = begin();
+            const t0 = Date.now();
+            const loadBootstrap = await h.get('loadRegistryBootstrap');
+            await loadBootstrap(reqId);
+            const elapsed = Date.now() - t0;
+            return {renders, renderSupportAtCall: supportAtFirstRender === 'NONE' ? null : supportAtFirstRender, elapsed};
+        } finally {
+            Object.defineProperty(proto, 'innerHTML', prev);
+        }
+    };
 
     // 3. loadRegistryBootstrap（真实计时器 + 真实 Promise.race）等待 18ms 探测完成后再 render
-    let renderSupportAtCall = null;
     const store3 = makeStore();
-    const env3 = buildJxl(store3, 18, false);
-    const runBootstrap = makeBootstrapRunner(env3.api, () => { renderSupportAtCall = env3.api.getClientJxlSupport(); });
-    await runBootstrap(1);
-    assert.equal(renderSupportAtCall, false, 'loadRegistryBootstrap 应等待 JXL 探测完成后再触发首屏 render()');
+    const env3 = await buildJxl(store3, 18, false);
+    let renderSupportAtCall = null;
+    try {
+        renderSupportAtCall = (await runBootstrapReal(env3)).renderSupportAtCall;
+        assert.equal(renderSupportAtCall, false, 'loadRegistryBootstrap 应等待 JXL 探测完成后再触发首屏 render()');
+    } finally {
+        await closePreviewHost(env3.h);
+    }
 
     // 4. 探测卡死时，真实 40ms Promise.race 超时不死等，仍能落入 render()
     const store4 = makeStore();
-    const env4 = buildJxl(store4, 0, true);
-    let renderedOnTimeout = false;
-    const runBootstrapTimeout = makeBootstrapRunner(env4.api, () => { renderedOnTimeout = true; });
-    const t0 = Date.now();
-    await runBootstrapTimeout(1);
-    assert.equal(renderedOnTimeout, true, 'JXL 探测超时时 Promise.race 必须放行首屏 render()');
-    assert.ok(Date.now() - t0 >= 30, '必须走真实 40ms 计时器等待');
+    const env4 = await buildJxl(store4, 0, true);
+    try {
+        const t0 = Date.now();
+        const res = await runBootstrapReal(env4);
+        const renderedOnTimeout = res.renders > 0;
+        assert.equal(renderedOnTimeout, true, 'JXL 探测超时时 Promise.race 必须放行首屏 render()');
+        assert.ok(Math.max(res.elapsed, Date.now() - t0) >= 30, '必须走真实 40ms 计时器等待');
+    } finally {
+        await closePreviewHost(env4.h);
+    }
 });
