@@ -32,7 +32,13 @@ const read = relativePath => readFileSync(path.join(ROOT, relativePath), 'utf8')
 
 const vaultCss = read('web/css/pages/asset-vault.css');
 const managerCss = read('web/css/pages/asset-manager.css');
-const managerJs = read('web/js/modules/asset-manager.js');
+const managerJs = [
+    'web/js/modules/asset-manager/registry-filters.js',
+    'web/js/modules/asset-manager/registry-filters-folder.js',
+    'web/js/modules/asset-manager/registry-grid-group.js',
+    'web/js/modules/asset-manager/registry-grid-source.js',
+    'web/js/modules/asset-manager/registry-events.js',
+].map(read).join('\n');
 const assetsHtml = read('web/pages/assets.html');
 
 const PAGE_GUTTER = 40;
@@ -70,6 +76,7 @@ const overviewLayoutSource = [
     'const REGISTRY_OVERVIEW_STAT_GAP = 8;',
     'const REGISTRY_OVERVIEW_STAT_GAP_COUNT = 12;',
     'let registryOverviewStatsLayoutBusy = false;',
+    'const setRegistryOverviewStatsLayoutBusy = value => { registryOverviewStatsLayoutBusy = value; return value; };',
     extractFunction(managerJs, 'registryOverviewStatsTwoThirdsWidth'),
     extractFunction(managerJs, 'planRegistryOverviewStatsRow'),
     extractFunction(managerJs, 'registryOverviewShellContentWidth'),

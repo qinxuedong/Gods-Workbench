@@ -186,6 +186,8 @@ const REGISTRY_TAG_RECOMMENDATIONS = {
     font:['标题字','正文字','品牌字','可商用'],
     other:['参考','归档','待整理'],
 };
+// 原生 <select> 的系统下拉无法控制圆角、悬浮蓝底与焦点方框，
+// 排序/分组改为自绘 listbox：胶囊整体是触发器，菜单圆角、金色悬浮态、无三角箭头。
 const REGISTRY_SELECT_OPTIONS = {
     sort:[{value:'newest', label:'最近新增'}, {value:'oldest', label:'最早新增'}, {value:'name', label:'名称'}, {value:'size_desc', label:'大小降序'}],
     group:[{value:'none', label:'不分组'}, {value:'source', label:'素材来源'}, {value:'folder', label:'文件夹'}, {value:'custom', label:'自定义分组'}],

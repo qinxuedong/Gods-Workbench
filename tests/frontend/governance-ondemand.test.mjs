@@ -85,6 +85,9 @@ test('首屏无治理建议请求，只有打开治理抽屉才 GET', async () =
         await GW_DEFERRED.governance.openGovernanceDrawer(null);
         assert.equal(governanceGets().length, 1, '显式打开抽屉应按需读取治理建议');
     } finally {
+        const { GW_DEFERRED: deferred } = await import(stateModuleUrl(host.tree));
+        deferred.governance?.cancelGovernanceSuggestions?.({ render: false });
+        await new Promise(resolve => setTimeout(resolve, 0));
         host.dispose();
     }
 });
@@ -224,10 +227,11 @@ test('延后网关超时会真正中止治理建议请求', async () => {
 });
 
 test('目录替换与下一页加载都连到治理取消入口', async () => {
-    const source = await import('node:fs/promises').then(fs => fs.readFile(
-        path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/js/modules/asset-manager.js'),
-        'utf8',
-    ));
+    const moduleDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/js/modules/asset-manager');
+    const source = (await Promise.all([
+        import('node:fs/promises').then(fs => fs.readFile(path.join(moduleDir, 'registry-filters-group.js'), 'utf8')),
+        import('node:fs/promises').then(fs => fs.readFile(path.join(moduleDir, 'registry-filters-font.js'), 'utf8')),
+    ])).join('\n');
     assert.match(source, /function beginRegistryAssetRequest\(\)[\s\S]*?cancelGovernanceSuggestions\?\.\(\)/);
     assert.match(source, /async function loadMoreRegistryAssets\(\)[\s\S]*?cancelGovernanceSuggestions\?\.\(\)/);
 });

@@ -447,9 +447,9 @@ test('AC2: 根文件夹右键菜单提供「显示/隐藏空文件夹」并持�
 });
 
 test('AC2: asset-manager.js serializeAssetRackFolderNode 对仅索引叶子的折叠中间目录算出 hasNonEmptyDescendant=true', () => {
-  const managerSource = readText('web/js/modules/asset-manager.js');
+  const managerSource = readText('web/js/modules/asset-manager/registry-tree-group.js');
   const fnStart = managerSource.indexOf('function assetRackFolderTotalCount(rootId, relPath){');
-  const fnEnd = managerSource.indexOf('function gwAssetTreeSnapshot(){', fnStart);
+  const fnEnd = managerSource.indexOf('function renderAssetTreeMineTree(){', fnStart);
   assert.ok(fnStart >= 0 && fnEnd > fnStart, '定位 serializeAssetRackFolderNode');
   const snippet = managerSource.slice(fnStart, fnEnd);
 

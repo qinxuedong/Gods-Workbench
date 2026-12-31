@@ -656,17 +656,19 @@ function installHost({embedded = true, theme = 'dark', boards = MOUNTED_BOARD, f
     const nativeClearTimeout = globalThis.clearTimeout.bind(globalThis);
     const nativeSetInterval = globalThis.setInterval.bind(globalThis);
     const nativeClearInterval = globalThis.clearInterval.bind(globalThis);
+    const nativeQueueMicrotask = globalThis.queueMicrotask.bind(globalThis);
     put('setTimeout', (fn, ms, ...args) => {
+        if (timersDisposed) return 0;
         const id = nativeSetTimeout((...cbArgs) => {
             pendingTimeouts.delete(id);
             if (!timersDisposed && typeof fn === 'function') fn(...cbArgs);
         }, ms, ...args);
         pendingTimeouts.add(id);
-        if (Number(ms) >= 5000 && typeof id?.unref === 'function') id.unref();
         return id;
     });
     put('clearTimeout', id => { pendingTimeouts.delete(id); nativeClearTimeout(id); });
     put('setInterval', (fn, ms, ...args) => {
+        if (timersDisposed) return 0;
         const id = nativeSetInterval((...cbArgs) => {
             if (!timersDisposed && typeof fn === 'function') fn(...cbArgs);
         }, ms, ...args);
@@ -675,6 +677,10 @@ function installHost({embedded = true, theme = 'dark', boards = MOUNTED_BOARD, f
         return id;
     });
     put('clearInterval', id => { pendingIntervals.delete(id); nativeClearInterval(id); });
+    // 卸载后不再触发此前排队的微任务回调，避免测试结束拆卸 document 后访问已卸载全局。
+    put('queueMicrotask', fn => nativeQueueMicrotask(() => {
+        if (!timersDisposed && typeof fn === 'function') fn();
+    }));
     put('requestAnimationFrame', callback => globalThis.setTimeout(() => callback(Date.now()), 0));
     put('cancelAnimationFrame', id => globalThis.clearTimeout(id));
     // 空闲回调在本宿主不主动触发：收集箱/治理的投递请求因此不会抢在用例驱动之前
@@ -706,18 +712,23 @@ function installHost({embedded = true, theme = 'dark', boards = MOUNTED_BOARD, f
         return fetchImpl ? fetchImpl(url, init, entry) : defaultFetch(url, init);
     });
 
-    uninstallHost = () => {
+    // 只停止宿主计时器与后续调度，供 dispose 使用：全局桩（document 等）保留到下一次
+    // installHost 或 after 钩子，避免测试末尾已排队的微任务/动态导入访问已卸载全局。
+    const stopTimers = () => {
         timersDisposed = true;
         for (const id of pendingTimeouts) nativeClearTimeout(id);
         for (const id of pendingIntervals) nativeClearInterval(id);
         pendingTimeouts.clear();
         pendingIntervals.clear();
+    };
+    uninstallHost = () => {
+        stopTimers();
         for (const [key, descriptor] of saved) {
             if (descriptor) Object.defineProperty(globalThis, key, descriptor);
             else delete globalThis[key];
         }
     };
-    return {document, root: document.getElementById('assetManagerRoot'), storage: storageApi, requests};
+    return {document, root: document.getElementById('assetManagerRoot'), storage: storageApi, requests, stopTimers};
 }
 
 async function loadProduct(treeRoot) {
@@ -820,7 +831,7 @@ export async function createAssetViewHost({
             main.setActiveTab(nextTab);
             return main.renderRegistryToolbar(null, `标题-${nextTab}`, `副标题-${nextTab}`, {allowUrl: true, ...options});
         },
-        dispose() { if (uninstallHost) { uninstallHost(); uninstallHost = null; } dropTree(tree); },
+        dispose() { host.stopTimers(); dropTree(tree); },
     };
 }
 
@@ -1231,7 +1242,7 @@ async function openAssetModuleHost(options = {}) {
                 if (descriptor) Object.defineProperty(globalThis, key, descriptor);
                 else delete globalThis[key];
             }
-            if (uninstallHost) { uninstallHost(); uninstallHost = null; }
+            host.stopTimers();
             dropTree(tree);
         },
     };

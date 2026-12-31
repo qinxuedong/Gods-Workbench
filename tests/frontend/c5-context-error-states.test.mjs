@@ -32,7 +32,11 @@ const workflow = [
   'web/js/modules/workflow/workflow-events.js',
   'web/js/controllers/workflow-controller.js',
 ].map(read).join('\n');
-const assetManager = read('web/js/modules/asset-manager.js');
+const assetManager = [
+  'web/js/modules/asset-manager/registry-selection.js',
+  'web/js/modules/asset-manager/registry-filters.js',
+  'web/js/modules/asset-manager/registry-filters-tree.js',
+].map(read).join('\n');
 
 test('C5 画布列表显式 project_id 失效时不得静默回落到默认项目', () => {
   assert.match(canvasList, /initialCanvasContext\.projectId/);
