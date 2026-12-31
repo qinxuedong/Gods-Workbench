@@ -1,7 +1,7 @@
 @import url("./workflow-workbench-layout.css");
 @import url("./workflow-workbench-nodes.css");
 @import url("./workflow-workbench-panels.css");
-@import url("./workflow-workbench-theme.css");
+@import url("./light-theme-workflow-workbench.css");
 
 /* 最小受控非入层保护：对抗节点属性面板由脚本动态写入的内联暗色 style="color:..." */
 html[data-theme="light"] body .workflow-workbench [style*="color:rgba(255,255,255,0.65)"],

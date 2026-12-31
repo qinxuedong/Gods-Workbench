@@ -1,0 +1,518 @@
+/* 资产库亮色主题：壳层、侧栏、卡片与详情控件 */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .content-scroll { background: #eef0f3; background-image: repeating-linear-gradient(135deg, rgba(31,41,55,.025) 0, rgba(31,41,55,.025) 1px, transparent 1px, transparent 5px); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-btn,.asset-icon-btn) { background: linear-gradient(180deg,#fff,#e8ebef); color: #465366; box-shadow: inset 0 1px #fff, 0 2px 5px rgba(31,41,55,.08); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-card,
+  html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .prompt-card,
+  html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-entity-card { background: linear-gradient(165deg,#fff,#eef0f3); box-shadow: inset 0 1px #fff, 0 7px 18px rgba(31,41,55,.09); }
+/* Keep the optional light theme readable while retaining the hardware palette. */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) > .asset-nav { background: linear-gradient(180deg,var(--vault-surface),var(--vault-inset)); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) > .asset-detail { background: linear-gradient(180deg,var(--vault-card),var(--vault-card-deep)); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .content-toolbar { background: linear-gradient(180deg,var(--vault-card),var(--vault-card-deep)); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.manage-tools,.asset-clipboard-bar) { background: #f2f4f7; color: #566477; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.tree-row,.nav-row,.library-source-row,.local-library-tab).active { background: linear-gradient(180deg,rgba(119,86,23,.16),rgba(119,86,23,.045)); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.smart-class-group-btn,.smart-class-pill,.library-rule-row,.library-extension-list span) { background: #fff; color: #4b596d; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-thumb,
+  html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .prompt-card-media,
+  html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .upload-thumb { background: #e8ebef; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .upload-grid-card { background: repeating-linear-gradient(135deg,rgba(119,86,23,.035) 0,rgba(119,86,23,.035) 1px,transparent 1px,transparent 5px),#f7f8fa; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.empty-state,.detail-empty) { background: var(--vault-card); color: var(--vault-muted); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.detail-media,.detail-caption-card,.detail-meta,.detail-url,.prompt-block,.library-board-summary,.registry-ai-overview) { background: linear-gradient(165deg,#fff,#eef0f3); color: var(--vault-text); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.detail-meta span,.detail-caption-head) { color: var(--vault-muted); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-meta strong { color: var(--vault-text); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-media-frame { background: #e6e9ee; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gates { background: #f2f4f7; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-entity-card strong,
+  html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-card-title,
+  html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-assets-empty h3 { color: #1d2633; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-assets-panel { background: var(--vault-surface); background-image: none; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-asset-card { background: linear-gradient(165deg,var(--vault-card),var(--vault-card-deep)); box-shadow: inset 0 1px #fff, 0 8px 18px rgba(31,41,55,.09); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager :is(.storage-settings-head,.project-directory-template-sheet-head,.project-directory-template-list-head,.asset-operation-error-overlay header,.asset-operation-error-overlay footer) { background: var(--vault-surface); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager :is(.storage-settings-modal input,.storage-settings-modal textarea,.storage-settings-modal select,.project-directory-template-sheet textarea) { background: var(--vault-inset); color: var(--vault-text); border-color: var(--vault-line-soft); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) > .asset-panel { background: linear-gradient(180deg,var(--vault-surface),var(--vault-inset)); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.panel-head,.content-toolbar) { background: linear-gradient(180deg,var(--vault-card),var(--vault-card-deep)); }
+/*
+  验收（浅色主题）：同样的材质对调——概览卡改为立体卡面（上白下灰 + 顶部 1px 高光 + 落影），
+   工具栏按钮与下拉胶囊改为扁平浅底深字，分段控件底座同步转浅，下落菜单跟随变浅。
+  */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-stat-card {
+      border: 1px solid rgb(31 41 55 / .26);
+      border-top-color: #fff;
+      background: linear-gradient(180deg,#fff,#eef1f6);
+      box-shadow: inset 0 1px 0 #fff, 0 2px 6px rgb(31 41 55 / .12), 0 1px 0 rgb(31 41 55 / .06);
+  }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-stat-card:hover {
+      border-color: var(--vault-accent);
+      background: linear-gradient(180deg,#fff,#f6f8fb);
+      box-shadow: inset 0 1px 0 #fff, 0 4px 10px rgb(31 41 55 / .16);
+  }
+/* 浅色主题保留类型色描边与淡底。 */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-stat-card.active {
+      border-color: var(--stat-type-color);
+      background: color-mix(in srgb, var(--stat-type-color) 12%, #fff);
+      box-shadow: none;
+  }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-stat-card strong { color: #1d2633; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-toolbar .hw-btn:not(.btn-segmented-item) { color: #465366; }
+/* 验收（浅色主题）：工具栏按钮常驻激活态——只转金色描边与深金文字/图标，底色与普通按键一致。 */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-toolbar .hw-btn:not(.btn-segmented-item):is(.is-active,.engaged,[aria-pressed="true"]) {
+      border-color: var(--vault-gold);
+      color: var(--vault-gold);
+  }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-layout-switch {
+      border-color: rgb(31 41 55 / .12);
+      background: var(--vault-well);
+      box-shadow: inset 0 1px rgb(255 255 255 / .7), 0 1px 2px rgb(31 41 55 / .08);
+  }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .btn-segmented-item { color: #6b7788; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .btn-segmented-item:hover { color: var(--vault-gold); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .btn-segmented-item:is(.active,.is-active,[aria-pressed="true"]) {
+      border-color: rgb(223 195 132 / .6);
+      background: linear-gradient(180deg,#fff,#e9ecf2);
+      color: var(--vault-gold);
+      box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgb(31 41 55 / .14), 0 0 6px rgb(223 195 132 / .22);
+  }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-menu {
+      border-color: rgb(31 41 55 / .12);
+      background: linear-gradient(180deg,#fff,#f4f6fa);
+      box-shadow: 0 18px 38px rgb(31 41 55 / .18), inset 0 1px #fff;
+  }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option { color: #465366; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option:is(:hover,:focus-visible) { background: rgb(223 195 132 / .24); color: #7a5c14; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option.is-selected { background: rgb(223 195 132 / .2); color: #7a5c14; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-panel {
+      border-color: rgb(31 41 55 / .12);
+      background: linear-gradient(180deg,#fff,#f4f6fa);
+      color: #1d2633;
+      box-shadow: 0 18px 38px rgb(31 41 55 / .18), inset 0 1px #fff;
+  }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-panel-head { border-bottom-color: rgb(31 41 55 / .1); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-panel-head strong { color: #7a5c14; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-group + .registry-meta-tags-group { border-top-color: rgb(31 41 55 / .08); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-option { color: #465366; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-option:hover { background: rgb(223 195 132 / .22); color: #7a5c14; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-meta-tags-error { border-color: rgb(185 28 28 / .35); background: rgb(254 226 226 / .8); color: #991b1b; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-aspect-original .registry-card .registry-card-format-inline { color: #566477; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-aspect-original .registry-card .registry-card-meta-tag { border-color: rgb(31 41 55 / .12); background: rgb(31 41 55 / .04); color: #465366; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-aspect-original .registry-card .registry-card-meta-tag.is-source { border-color: rgb(140 104 40 / .35); background: rgb(223 195 132 / .22); color: #7a5c14; }
+/* These light-theme rules intentionally follow the shared dark chassis above. */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) {
+      background: var(--vault-inset);
+      background-image: repeating-linear-gradient(135deg, rgba(31,41,55,.025) 0, rgba(31,41,55,.025) 1px, transparent 1px, transparent 5px);
+  }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-btn,.asset-icon-btn) {
+      border-color: rgba(119,86,23,.45);
+      background: linear-gradient(180deg,#fff,#e8ebef);
+      color: #465366;
+      box-shadow: inset 0 1px #fff, 0 2px 5px rgba(31,41,55,.08);
+  }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-btn,.asset-icon-btn):is(:hover,:focus-visible,.primary) {
+      border-color: #775617;
+      background: linear-gradient(180deg,#fff6e5,#d5b36f);
+      color: #2b2112;
+      box-shadow: 0 0 10px rgba(119,86,23,.18), inset 0 1px #fff;
+  }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.tree-row,.nav-row,.library-source-row,.local-library-tab).active { color: #4c3814; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-thumb,.prompt-card-media,.upload-thumb,.detail-media-frame) { background: #e8ebef; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.detail-empty,.empty-state) { background: var(--vault-card); color: var(--vault-muted); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-assets-empty { background: var(--vault-card); border-color: var(--vault-line-gold); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-smart-filter-scroll .registry-facet-basic { color: #4b596d; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-smart-filter-scroll .registry-facet-basic:is(:hover,.active) { color: #4c3814; background: linear-gradient(180deg,rgba(119,86,23,.16),rgba(119,86,23,.045)); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-smart-filter-ai { border-color: rgba(8,127,140,.22); background: linear-gradient(135deg,rgba(8,127,140,.08),rgba(8,127,140,.02)); }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-smart-filter-ai strong { color: #1d2633; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-smart-filter-ai small { color: #566477; }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-assets-empty { background: var(--vault-card); }
+/* 压过 asset-manager.css 高特异度输入框深渐变 !important 规则（实测级联根因） */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap,
+html[data-theme="light"] body #assetManagerRoot .asset-search-wrap {
+  background: rgb(255, 255, 255);
+  background-image: none;
+  border-color: var(--gw-border);
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .06);
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap .asset-search,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot .asset-search {
+  background-color: transparent;
+  background-image: none;
+  border-color: transparent;
+  color: var(--gw-text);
+  box-shadow: none;
+}
+html[data-theme="light"] body .asset-tree-group-label > span,
+html[data-theme="light"] body .asset-tree-group-label {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-card .registry-card-format,
+html[data-theme="light"] body .registry-card-format {
+  background: var(--gw-surface-panel);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+  box-shadow: none;
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-card .registry-card-segment-badge,
+html[data-theme="light"] body .registry-card-segment-badge,
+html[data-theme="light"] body .registry-structure-badge {
+  background: var(--gw-surface-card);
+  background-image: none;
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+  box-shadow: 0 1px 3px rgb(45 42 34 / .12);
+}
+html[data-theme="light"] body .registry-structure-badge svg {
+  color: var(--gold-primary);
+}
+html[data-theme="light"] body .asset-kind-badge {
+  background: rgba(252, 251, 248, .94);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+  box-shadow: 0 1px 3px rgb(45 42 34 / .12);
+}
+html[data-theme="light"] body .registry-stat-meter {
+  background: var(--gw-control-bg);
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .2);
+}
+/* 压过 asset-manager.css 高特异度输入框深渐变 !important 规则（实测级联根因） */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .tree-empty,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .nav-empty,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .tree-empty p,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .tree-empty small,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .nav-empty p,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .nav-empty small {
+  color: var(--gw-text-muted);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body .registry-structure-context-title,
+html[data-theme="light"] body .registry-structure-context-title span {
+  color: var(--gw-text);
+  background: transparent;
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body .registry-structure-context-title b {
+  color: var(--gold-primary);
+}
+html[data-theme="light"] body .asset-organize-menu select[data-move-project],
+html[data-theme="light"] body select[data-move-project] {
+  background-color: var(--gw-control-bg);
+  background-image: none;
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] body #assetManagerBootSkeleton,
+html[data-theme="light"] body .asset-page #assetManagerBootSkeleton {
+  background: var(--gw-surface-card);
+  background-image: none;
+  color: var(--gw-text);
+}
+html[data-theme="light"] body #assetManagerBootSkeleton strong {
+  color: var(--gw-text);
+}
+html[data-theme="light"] body #assetManagerBootSkeleton span {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body #assetManagerBootSkeleton .asset-boot-spinner {
+  border-color: rgb(185, 154, 96);
+  border-top-color: var(--gold-primary);
+}
+/* 资产库卡片选中态 / 视频无预览缩略 / LUT 缩略图亮色兜底（iframe 内正文） */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-content .registry-card.active,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-content .registry-card.selected {
+  border-color: var(--gold-primary);
+  background: linear-gradient(165deg, rgb(252 251 248) 0%, rgb(241 232 210) 100%);
+  background-image: linear-gradient(165deg, rgb(252 251 248) 0%, rgb(241 232 210) 100%);
+  box-shadow: 0 0 0 1px var(--gold-glow), 0 4px 12px rgb(45 42 34 / .12);
+  --asset-type-ink: var(--gw-text);
+}
+html[data-theme="light"] body .registry-card.active .asset-card-body,
+html[data-theme="light"] body .registry-card.selected .asset-card-body,
+html[data-theme="light"] body .registry-card.active :is(.asset-card-name, .asset-card-meta, .registry-card-subline, .registry-card-format-inline, .registry-card-source),
+html[data-theme="light"] body .registry-card.selected :is(.asset-card-name, .asset-card-meta, .registry-card-subline, .registry-card-format-inline, .registry-card-source) {
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .registry-card.active .registry-card-meta-tag,
+html[data-theme="light"] body .registry-card.selected .registry-card-meta-tag {
+  border-color: var(--gw-border);
+  background: rgb(252 251 248 / .72);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .registry-card-recycle {
+  border-color: var(--gw-border);
+  background: rgb(252 251 248 / .94);
+  background-image: none;
+  color: var(--gw-text);
+  box-shadow: 0 1px 4px rgb(45 42 34 / .18);
+}
+html[data-theme="light"] body .registry-card-recycle:hover:not(:disabled) {
+  border-color: var(--gw-error);
+  background: rgb(253 236 234);
+  background-image: none;
+  color: var(--gw-error);
+}
+html[data-theme="light"] body .registry-card.is-deleting,
+html[data-theme="light"] body .registry-list-row.is-deleting {
+  opacity: .46;
+  filter: grayscale(.65);
+  pointer-events: none;
+}
+html[data-theme="light"] body .registry-aspect-original .registry-card.asset-type-video .asset-thumb,
+html[data-theme="light"] body .registry-card.asset-type-video .asset-thumb {
+  background: var(--gw-control-bg);
+}
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-card.asset-type-video .asset-thumb::before,
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-card.asset-type-video .asset-thumb::after {
+  background-color: var(--gw-surface-panel);
+  background-image: radial-gradient(rgb(75 80 88 / .72) 38%, transparent 42%);
+  background-size: 8px 8px;
+}
+html[data-theme="light"] body .detail-media-frame > .detail-media-video-thumb {
+  background: var(--gw-control-bg);
+}
+html[data-theme="light"] body .registry-lut-thumb {
+  background: var(--gw-surface-panel);
+}
+html[data-theme="light"] body .registry-lut-thumb-badge,
+html[data-theme="light"] body .registry-lut-thumb.is-ready .registry-lut-thumb-badge {
+  background: rgb(252 251 248 / .94);
+  color: var(--gw-text);
+  box-shadow: 0 1px 2px rgb(45 42 34 / .18);
+}
+html[data-theme="light"] body .asset-workspace-panel-head {
+  border-bottom-color: var(--gw-border);
+}
+html[data-theme="light"] body .asset-workspace-panel-head p {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] .asset-detail-reference-title {
+  color: var(--gw-text);
+}
+html[data-theme="light"] .asset-detail-reference-title > svg,
+html[data-theme="light"] .asset-detail-reference-title.is-editing > svg {
+  color: var(--gold-primary);
+}
+html[data-theme="light"] .asset-detail-page-nav {
+  border-color: var(--gw-border);
+  background: var(--gw-surface-overlay);
+  color: var(--gw-text);
+  box-shadow: 0 2px 8px rgb(45 42 34 / .16);
+}
+html[data-theme="light"] .asset-detail-page-nav:hover:not(:disabled) {
+  border-color: var(--gold-primary);
+  background: var(--gold-deep);
+  color: var(--gold-primary);
+}
+html[data-theme="light"] .asset-detail-zoom-controls {
+  border-color: var(--gw-border);
+  background: var(--gw-surface-overlay);
+}
+html[data-theme="light"] .asset-detail-zoom-controls button {
+  color: var(--gw-text);
+}
+html[data-theme="light"] .asset-detail-zoom-controls button:hover {
+  background: var(--gold-deep);
+  color: var(--gold-primary);
+}
+/* LUT 详情查看器与 LUT 卡片缩略 */
+html[data-theme="light"] .asset-detail-lut-library {
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] .asset-detail-lut-item.is-active {
+  border-color: var(--gold-primary);
+  background: var(--gold-deep);
+  color: var(--gw-text);
+}
+html[data-theme="light"] .asset-detail-lut-item.is-active small {
+  color: var(--gw-text-muted);
+  opacity: 1;
+}
+html[data-theme="light"] .asset-detail-lut-compare {
+  border-color: var(--gw-border);
+  background: var(--gw-control-bg);
+}
+html[data-theme="light"] .asset-detail-lut-compare button {
+  color: var(--gw-text);
+}
+html[data-theme="light"] .asset-detail-lut-compare button + button {
+  border-left-color: var(--gw-border);
+}
+html[data-theme="light"] .asset-detail-lut-compare button:hover {
+  background: var(--gold-primary);
+  color: var(--gw-surface-overlay);
+}
+html[data-theme="light"] .asset-detail-lut-compare button.is-active {
+  background: var(--gold-deep);
+  color: var(--gold-primary);
+}
+html[data-theme="light"] .asset-detail-lut-error {
+  border-color: rgb(185 28 28 / .35);
+  background: rgb(254 242 242 / .96);
+  color: var(--danger);
+}
+html[data-theme="light"] .asset-detail-lut-controls {
+  border-top-color: var(--gw-border);
+  background: var(--gw-surface-card);
+  color: var(--gw-text);
+}
+html[data-theme="light"] .asset-detail-lut-facts {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] .asset-detail-lut-facts b {
+  color: var(--gw-text);
+}
+html[data-theme="light"] .scrubber-track-bar {
+  background: var(--gw-control-bg);
+  border-color: var(--gw-border);
+  box-shadow: inset 0 1px 2px rgb(45 42 34 / .18);
+}
+html[data-theme="light"] .scrubber-loaded {
+  background: rgb(117 85 28 / .2);
+}
+html[data-theme="light"] .asset-detail-model-stats {
+  color: var(--gw-text);
+}
+html[data-theme="light"] .asset-detail-model-stats > div {
+  border-bottom-color: var(--gw-border);
+}
+html[data-theme="light"] .asset-detail-model-stats dt {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] .asset-detail-model-pipeline > div {
+  border-right-color: var(--gw-border);
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] .asset-detail-model-pipeline .is-checked,
+html[data-theme="light"] .asset-detail-model-pipeline .is-pending {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] .asset-detail-model-pipeline .is-used {
+  color: var(--gw-text);
+  background: var(--gold-deep);
+  box-shadow: inset 0 3px 0 var(--gold-primary);
+}
+html[data-theme="light"] .asset-detail-model-pipeline small {
+  opacity: 1;
+}
+html[data-theme="light"] .asset-detail-structure-versions {
+  border-color: var(--gw-border);
+  background: var(--gw-surface-card);
+}
+html[data-theme="light"] .asset-detail-structure-versions > header {
+  border-bottom-color: var(--gw-border);
+}
+html[data-theme="light"] .asset-detail-structure-versions > header > span {
+  color: var(--gold-primary);
+}
+html[data-theme="light"] .asset-detail-structure-versions > header small {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] .asset-detail-structure-versions > header button {
+  border-color: var(--gw-border);
+  background: var(--gw-control-bg);
+  color: var(--gw-text);
+}
+html[data-theme="light"] .asset-detail-structure-versions > header button:hover {
+  border-color: var(--gold-primary);
+  color: var(--gold-primary);
+}
+html[data-theme="light"] .asset-detail-structure-version {
+  border-color: var(--gw-border);
+  background: var(--gw-surface-card);
+}
+html[data-theme="light"] .asset-detail-structure-version.is-current {
+  border-color: var(--gold-primary);
+  box-shadow: inset 0 0 0 1px var(--gold-primary);
+}
+html[data-theme="light"] .asset-detail-structure-version > button {
+  color: var(--gw-text);
+}
+html[data-theme="light"] .asset-detail-structure-version small {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body .asset-manager-root-scripts {
+  color: var(--gw-text);
+}
+/* 治理建议抽屉复用暗色 --asset-type-* 浅色字导致亮色下对比度不足，按语义令牌统一兜底。 */
+html[data-theme="light"] body .governance-suggestion-drawer {
+  --vault-text: var(--gw-text);
+  --vault-muted: var(--gw-text-muted);
+  --vault-accent: var(--gold-primary);
+  --vault-edge: var(--gw-border);
+  --vault-top: var(--gw-surface-panel);
+  --vault-bottom: var(--gw-surface-panel);
+  --vault-surface: var(--gw-surface-card);
+  --vault-card: var(--gw-surface-card);
+  /* 不在本文件重复定义 --asset-type-*，复用全局唯一类型色定义。 */
+
+  background: linear-gradient(180deg, var(--gw-surface-panel), var(--gw-surface-panel));
+  border-color: var(--gw-border);
+  color: var(--gw-text);
+  box-shadow: 0 22px 70px rgb(45 42 34 / .18);
+}
+html[data-theme="light"] body .governance-suggestion-drawer > header {
+  border-bottom-color: var(--gw-border);
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(h2, strong, code, summary) {
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(.governance-drawer-kicker, .governance-suggestion-group-icon) {
+  color: var(--gold-primary);
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(.governance-suggestion-card > p, .governance-suggestion-card > ul, .governance-suggestion-card-meta, .governance-suggestion-card-head > span, .governance-suggestion-readonly, .governance-suggestion-group-copy > span, .governance-suggestion-group-copy > small, .governance-suggestion-drawer > header p, .governance-drawer-state > div p, .governance-drawer-empty, .governance-suggestion-group-count, .governance-dedup-status) {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-card-head {
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-group-items {
+  background: transparent;
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(.governance-suggestion-group, .governance-suggestion-card, .governance-drawer-state, .governance-dedup-bar) {
+  border-color: var(--gw-border);
+  background: var(--gw-surface-card);
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-group-assets {
+  border-color: var(--gw-border);
+  background: var(--gw-surface-card);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .governance-suggestion-drawer :is(.governance-suggestion-no-issue, .governance-dedup-badge.is-confirmed, .governance-dedup-badge.is-suspected) {
+  border-color: color-mix(in srgb, var(--gw-success) 40%, transparent);
+  background: color-mix(in srgb, var(--gw-success) 8%, transparent);
+  color: var(--gw-success);
+}
+html[data-theme="light"] body .governance-suggestion-drawer .governance-suggestion-card.is-selected {
+  border-color: var(--gold-primary);
+  background: var(--gold-deep);
+  box-shadow: inset 0 0 0 1px var(--gold-primary);
+}
+/* 审阅批注浮层评论/审批/表单低对比兜底；.review-stage 媒体审阅画布沿用 深色豁免。 */
+html[data-theme="light"] body .asset-review-layer .review-empty,
+html[data-theme="light"] body .asset-review-layer .review-thread > header span,
+html[data-theme="light"] body .asset-review-layer #reviewCommentForm label,
+html[data-theme="light"] body .asset-review-layer .review-approval p,
+html[data-theme="light"] body .asset-review-layer .review-drawbar > span,
+html[data-theme="light"] body .asset-review-layer .review-comment footer button,
+html[data-theme="light"] body .asset-review-layer .review-comment footer span,
+html[data-theme="light"] body .asset-review-layer .review-comment time {
+  color: var(--gw-text-muted);
+}
+html[data-theme="light"] body .asset-review-layer .review-status,
+html[data-theme="light"] body .asset-review-layer .review-status.locked {
+  background-color: var(--gw-control-bg);
+  color: var(--gw-text);
+}
+html[data-theme="light"] body .asset-review-layer .review-status.approved {
+  background-color: var(--gw-success-bg);
+  color: var(--gw-success);
+}
+html[data-theme="light"] body .asset-review-layer .review-status.changes_requested {
+  background-color: var(--gw-warning-bg);
+  color: var(--gw-warning);
+}
+html[data-theme="light"] body .asset-review-layer #reviewCommentForm textarea {
+  background-color: var(--gw-surface-card);
+  color: var(--gw-text);
+  border-color: var(--gw-border);
+}
+/* 亮色禁用态与空统计卡文字需保持 WCAG AA，不再以低透明度压暗文字。 */
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-stat-card.is-empty {
+  opacity: 1;
+  border-style: dashed;
+}

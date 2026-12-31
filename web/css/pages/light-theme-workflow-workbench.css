@@ -1,5 +1,5 @@
+/* 工作流画布亮色主题覆写 */
 /* 工作流页过渡期浅色变量与硬编码覆盖（待 Tailwind 迁移后入层） */
-
 /* GW-UI-THM-01工作流页浅色变量与硬编码覆盖 */
 html[data-theme="light"] .workflow-workbench,
 html[data-theme="light"] body.workflow-workbench {

@@ -62,12 +62,17 @@ function bodyClasses(html) {
   return match ? match[1].split(/\s+/).filter(Boolean) : [];
 }
 
-/** 取公共层文本：从首条 :root:where(:has(> body.gw-signal:where(.gw-legacy-signal))) 规则起算。 */
+const LAYER_END_MARKER = '/* === GW_LEGACY_SIGNAL_LAYER_END === */';
+
+/** 取公共层文本：从首条 :root:where(:has(> body.gw-signal:where(.gw-legacy-signal))) 规则起算至公共层结束标记。 */
 function layerSource() {
   const css = read('web/css/base/hardware-design-system.css');
   const at = css.indexOf(LAYER_ENTRY_RULE);
   assert.ok(at >= 0, `公共层首条规则缺失：${LAYER_ENTRY_RULE}`);
-  return css.slice(at);
+  const end = css.indexOf(LAYER_END_MARKER, at);
+  assert.ok(end > at, `公共层结束标记缺失：${LAYER_END_MARKER}`);
+  // 去掉外层 @layer gw-components 的收尾花括号，只保留公共层内部规则
+  return css.slice(at, end).replace(/\n\}\s*$/, '\n');
 }
 
 /**
@@ -338,7 +343,7 @@ test('QIN-645：旧名别名不得在 body 级以普通声明出现', () => {
     /:root:where\(:has\(> body\.gw-signal:where\(\.gw-legacy-signal\)\)\)\s*\{/,
     '语义变量与旧名别名必须落在 :root 级，否则会盖掉页面在 <html> 上的 .theme-dark',
   );
-  // 逐块扫描：body.gw-signal 规则块内的旧名别名必须带 !important（只在明色块出现）。
+  // 逐块扫描：body.gw-signal 规则块内不得以无主题限定的普通声明覆盖旧名别名（只允许 :root 或明色主题限定块）。
   const legacyNames = [
     '--strong', '--strong-text', '--accent', '--accent-soft', '--accent-line',
     '--page', '--panel', '--panel-solid', '--card', '--card-solid',
@@ -355,11 +360,10 @@ test('QIN-645：旧名别名不得在 body 级以普通声明出现', () => {
       const decl = new RegExp(`(^|;|\\s)${name}\\s*:([^;]*)`, 'g');
       let declMatch;
       while ((declMatch = decl.exec(body)) !== null) {
-        const value = declMatch[2];
         assert.match(
-          value,
-          //,
-          `${selector} 在 body 级用普通声明覆盖了页面变量 ${name}，会破坏页面主题`,
+          selector,
+          /data-theme="light"|\.theme-light/,
+          `${selector} 在 body 级用无主题限定的普通声明覆盖了页面变量 ${name}，会破坏页面主题`,
         );
       }
     }
@@ -368,11 +372,23 @@ test('QIN-645：旧名别名不得在 body 级以普通声明出现', () => {
 
 test('QIN-645：窄屏控件高度白名单只含目标页页类', () => {
   const source = layerSource();
-  // 注释里也提到了该断点，按行首锚定真正的 at-rule。
-  const at = source.search(/^@media \(max-width: 900px\)/m);
+  // 注释里也提到了该断点，按行首（允许 @layer 缩进）锚定真正的 at-rule。
+  const at = source.search(/^\s*@media \(max-width: 900px\)/m);
   assert.ok(at > 0, '缺少 900px 断点');
   const mediaBlock = source.slice(at);
-  const block = mediaBlock.slice(0, mediaBlock.indexOf('\n}') + 2);
+  let depth = 0;
+  let endIdx = mediaBlock.length;
+  for (let i = 0; i < mediaBlock.length; i += 1) {
+    if (mediaBlock[i] === '{') depth += 1;
+    else if (mediaBlock[i] === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        endIdx = i + 1;
+        break;
+      }
+    }
+  }
+  const block = mediaBlock.slice(0, endIdx);
   const pageClasses = [...block.matchAll(/\.gw-page--[\w-]+/g)].map(match => match[0]);
   assert.ok(pageClasses.length > 0, '900px 断点缺少页类白名单');
   const allowed = new Set(Object.values(TARGETS).map(name => `.${name}`));

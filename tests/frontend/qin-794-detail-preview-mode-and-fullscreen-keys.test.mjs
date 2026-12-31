@@ -271,16 +271,16 @@ test('AC2：assets.html 与 index.html 嵌入式 iframe 具备 fullscreen 权限
     assert.match(indexIframe[0], /\ballow="[^"]*fullscreen[^"]*"/, 'index.html iframe 含 allow="fullscreen"');
     assert.match(indexIframe[0], /\ballowfullscreen\b/, 'index.html iframe 含 allowfullscreen');
 
-    // AC1 卡片 .active 外框增强必须高于 asset-vault.css 的 !important 规则（暗/亮双主题）
+    // AC1 卡片 .active 外框增强必须以更高权重选择器覆盖 asset-vault.css（暗/亮双主题，@layer 内零 !important）
     assert.match(
         ASSET_MANAGER_CSS,
         /html:not\(\[data-theme="light"\]\)\s+body\.gw-signal\.gw-page--asset-manager\s+\.registry-content\s+article\.asset-card\.registry-card\.active\s*\{[^}]*border-color:[^;]+;[^}]*box-shadow:[^;]+;/,
-        'asset-manager.css 暗色主网格 .registry-card.active 规则必须以更高权重 + !important 覆盖 asset-vault.css',
+        'asset-manager.css 暗色主网格 .registry-card.active 规则必须以高权重选择器定义边框与光晕以覆盖 asset-vault.css',
     );
     assert.match(
         ASSET_MANAGER_CSS,
         /html\[data-theme="light"\]\s+body\.gw-signal\.gw-page--asset-manager\s+\.registry-content\s+article\.asset-card\.registry-card\.active\s*\{[^}]*border-color:[^;]+;[^}]*box-shadow:[^;]+;/,
-        'asset-manager.css 亮色主网格 .registry-card.active 规则必须以更高权重 + !important 覆盖 asset-vault.css',
+        'asset-manager.css 亮色主网格 .registry-card.active 规则必须以高权重选择器定义边框与光晕以覆盖 asset-vault.css',
     );
 });
 

@@ -30,7 +30,7 @@ function inventory(){
    if((file==='web/js/modules/asset-manager.js'||/^web\/js\/modules\/asset-manager\/(?:media-canvas|preview)(?:-[a-z0-9-]+)?\.js$/.test(file))&&(/^(?:Math\.max\((?:8|24),|`\$\{Math\.max\(12,layer\.fontSize\*scaleY\)\}px`)/.test(value)||m[0]==='font-size:${fontSize')){category='user-content-canvas';reason='用户标注/画布文本的尺寸与缩放，非UI字号';}
    else if(file==='web/css/base/tailwind-utilities.css'){category='generated-snapshot';reason='本地Tailwind生成快照；页面与动态模板禁止使用字阶utility';}
    else if(file.endsWith('.css')&&m[0].startsWith('text-')){category='legacy-selector';reason='旧类兼容选择器，不是字号声明';}
-   else if(['web/css/pages/asset-manager.css','web/css/pages/asset-preview.css','web/css/pages/asset-drawer.css'].includes(file)&&preview.test(value)){category='user-content-preview';reason='用户标注或字体试样字号，独立于UI字号';}
+   else if(['web/css/pages/asset-manager.css','web/css/pages/asset-detail-fonts.css','web/css/pages/asset-detail-media.css'].includes(file)&&preview.test(value)){category='user-content-preview';reason='用户标注或字体试样字号，独立于UI字号';}
    else if(m[4]==='fontFamily'){category='dynamic-font';reason='字体预览动态选择，非UI字号';}
    else if(m[1]==='font'&&/var\(--(?:gw-type-|sf-fs-)/.test(value)){
     const usedTypeTokens = [...value.matchAll(/var\((--gw-type-[\w-]+)/g)].map(x => x[1]);

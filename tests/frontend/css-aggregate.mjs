@@ -16,12 +16,31 @@ const SPLIT_SHELLS = new Set([
     'web/css/pages/episode-pipeline.css',
 ]);
 
-const LOCAL_IMPORT_RE = /^@import\s+url\((['"])(\.\/[^'"]+)\1\)\s*;\s*$/gm;
+const LOCAL_IMPORT_RE = /^@import\s+url\((['"])((?:\.\/|\/static\/)[^'"]+)\1\)\s*;\s*$/gm;
 
 /**
- * 聚合读取拆分后的薄入口 CSS 壳与其本地子模块（不展开独立的 hardware-buttons.css）。
+ * 递归聚合读取拆分后的薄入口 CSS 壳与其本地/静态子模块（不展开独立的 hardware-buttons.css）。
  * 非拆分壳文件原样返回，统一规范化为 LF。
  */
+function expandImports(absPath, visited) {
+    const raw = readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
+    const baseDir = path.dirname(absPath);
+    return raw.replace(LOCAL_IMPORT_RE, (full, _q, relTarget) => {
+        const cleanTarget = relTarget.split('?')[0];
+        if (cleanTarget === './hardware-buttons.css') {
+            return full;
+        }
+        const targetAbs = cleanTarget.startsWith('/static/')
+            ? path.resolve(REPO_ROOT, 'web', cleanTarget.slice('/static/'.length))
+            : path.resolve(baseDir, cleanTarget);
+        if (visited.has(targetAbs)) {
+            return '';
+        }
+        visited.add(targetAbs);
+        return expandImports(targetAbs, visited);
+    });
+}
+
 export function readCssAggregate(repoRootOrUrl, relativePath) {
     let absPath;
     if (relativePath === undefined) {
@@ -36,22 +55,9 @@ export function readCssAggregate(repoRootOrUrl, relativePath) {
         absPath = path.resolve(repoRootOrUrl, relativePath);
     }
     const normalized = path.relative(REPO_ROOT, absPath).replace(/\\/g, '/');
-    const raw = readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
     if (!SPLIT_SHELLS.has(normalized)) {
-        return raw;
+        return readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
     }
-    const baseDir = path.dirname(absPath);
     const visited = new Set([path.resolve(absPath)]);
-    return raw.replace(LOCAL_IMPORT_RE, (full, _q, relTarget) => {
-        const cleanTarget = relTarget.split('?')[0];
-        if (cleanTarget === './hardware-buttons.css') {
-            return full;
-        }
-        const targetAbs = path.resolve(baseDir, cleanTarget);
-        if (visited.has(targetAbs)) {
-            return '';
-        }
-        visited.add(targetAbs);
-        return readFileSync(targetAbs, 'utf8').replace(/\r\n/g, '\n');
-    });
+    return expandImports(absPath, visited);
 }

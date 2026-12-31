@@ -1,128 +1,54 @@
-/* 分集制片管线主布局、顶栏步骤条与标题行样式 */
-
+/* 剧集流水线页面壳层与阶段导航布局 */
 @layer gw-pages {
+  /* 分集制片管线主布局、顶栏步骤条与标题行样式 */
   /*
-  signal-flow.css 下线后，本页原先依赖其提供的样式在此承接，
-   变量取值来自 hardware-design-system.css 的内嵌页公共层。
-   规则保持 signal-flow 原文顺序并置于本页 CSS 顶部，对齐迁移前
-   signal-flow 先于本页规则加载的级联次序。
-  */
+    signal-flow.css 下线后，本页原先依赖其提供的样式在此承接，
+     变量取值来自 hardware-design-system.css 的内嵌页公共层。
+     规则保持 signal-flow 原文顺序并置于本页 CSS 顶部，对齐迁移前
+     signal-flow 先于本页规则加载的级联次序。
+    */
   body.gw-signal :is(.workspace-page, .asset-page, .page, .chat-shell, .workspace) { min-width: 0;
-    background: transparent;
-    color: var(--gw-text); }
+      background: transparent;
+      color: var(--gw-text); }
   body.gw-signal :is(.topbar, .episode-header, .center-titlebar, .asset-page-head, .page-head, .ws-topbar, .content-head, .observability-toolbar) { border-color: var(--gw-border);
-    background: rgba(18, 28, 38, .88);
-    backdrop-filter: blur(16px) saturate(1.08); }
-  body.gw-signal :is(.section-frame, .panel, .overview-panel, .agent-panel, .episode-create, .center-pane, .observability-panel, .settings-column, .settings-content, .side-card, .block, .graph-card, .result-frame, .upload-item, .masonry-item, .asset-tabs, .asset-manager-root) { border: 1px solid var(--gw-border);
-    border-radius: var(--gw-radius-panel);
-    background: var(--gw-surface-card);
-    box-shadow: none; }
+      background: rgba(18, 28, 38, .88);
+      backdrop-filter: blur(16px) saturate(1.08); }
   body.gw-signal :is(.section-head, .section-body, .panel-heading, .block-head, .content-head) { border-color: var(--gw-border); }
   body.gw-signal :is(.section-head, .panel-heading, .block-head) { background: var(--gw-surface-raised); }
   body.gw-page--episode-pipeline .episode-header { padding: 18px 22px; border-radius: var(--gw-radius-panel); }
   body.gw-page--episode-pipeline :is(.episode-page, #episodePipeline) { color: var(--gw-text); }
-  body.gw-page--episode-pipeline :is(.stage-card, .stage-panel, .stage-shell, .episode-card, .asset-detail-dialog, .asset-image-dialog) { border-color: var(--gw-border); background: var(--gw-surface-card); border-radius: var(--gw-radius-control); box-shadow: none; }
-  @media (max-width: 980px) {
-  body.gw-signal :is(.workspace-page, .asset-page, .page, .container-box) { padding-inline: 16px; }
-  }
-  @media (max-width: 980px) {
-  body.gw-signal :is(.topbar, .episode-header, .page-head, .center-titlebar) { flex-wrap: wrap; height: auto; min-height: 44px; gap: 10px; }
-  }
-  @media (max-width: 760px) {
-  body.gw-signal :is(.topbar, .episode-header, .page-head, .center-titlebar) { padding: 12px; }
-  }
-  @media (max-width: 760px) {
-  body.gw-signal :is(.two-col, .form-grid, .overview-charts, .metrics-grid) { grid-template-columns: 1fr; }
-  }
   @supports not (backdrop-filter: blur(1px)) {
-  body.gw-signal :is(.topbar, .episode-header, .center-titlebar, .asset-page-head, .page-head, .ws-topbar, .content-head, .observability-toolbar, .composer, .ws-board-actions, .ws-trash-head) { background: var(--gw-surface-card); }
-  }
+    body.gw-signal :is(.topbar, .episode-header, .center-titlebar, .asset-page-head, .page-head, .ws-topbar, .content-head, .observability-toolbar, .composer, .ws-board-actions, .ws-trash-head) { background: var(--gw-surface-card); }
+    }
   body.gw-signal:not(.gw-page--home) :is(.workspace-page, .container-box, .page, .wrap, .layout, .chat-shell, .workspace, .asset-page) { color: var(--gw-text); }
-  body.gw-signal:not(.gw-page--home) :is(.topbar, .episode-header, .center-titlebar, .asset-page-head, .page-head, .ws-topbar, .content-head, .observability-toolbar) { border-color: var(--gw-border);
+  body.gw-signal:not(.gw-page--home) :is(.topbar, .episode-header, .center-titlebar, .asset-page-head, .page-head, .ws-topbar, .content-head, .observability-toolbar) {
+    border-color: var(--gw-border);
+      background: var(--gw-surface-card);
+      color: var(--gw-text);
+      box-shadow: none;
     background: var(--gw-surface-card);
-    color: var(--gw-text);
-    box-shadow: none; }
-  body.gw-signal:not(.gw-page--home) :is(.panel, .section-frame, .block, .card, .stage-card, .stage-panel, .stage-shell, .production-project-summary, .production-filterbar, .production-board, .production-gate-grid, .production-jobs, .observability-panel, .task-table-wrap, .event-list, .overview-summary, .chart-wrap, .health-list, .failure-list, .context-list, .provider-list, .provider-item, .settings-column, .settings-content, .asset-manager-root, .asset-board, .asset-grid, .asset-card, .asset-detail, .graph-card, .workflow-list, .side-card) { border-color: var(--gw-border);
-    background: var(--gw-surface-card);
-    border-radius: var(--gw-radius-panel);
-    box-shadow: none; }
-  @media (max-width: 900px) {
-  body.gw-signal:not(.gw-page--home) :is(.workspace-page, .container-box, .page, .wrap, .layout) { padding-inline: 16px; }
+      background-color: var(--gw-surface-card);
+      background-image: none;
+      color: var(--gw-text);
   }
-  @media (max-width: 900px) {
-  body.gw-signal:not(.gw-page--home) :is(.topbar, .episode-header, .center-titlebar, .page-head, .asset-page-head) { min-height: 58px; height: auto; flex-wrap: wrap; gap: 12px; }
-  }
-  @media (max-width: 600px) {
-  body.gw-signal:not(.gw-page--home) :is(.workspace-page, .container-box, .page, .wrap, .layout) { padding: 12px; }
-  }
-  @media (max-width: 600px) {
-  body.gw-signal:not(.gw-page--home) :is(.topbar, .episode-header, .center-titlebar, .page-head, .asset-page-head) { padding: 10px 0; }
-  }
-  body.gw-signal:not(.gw-page--home) :is(.topbar, .episode-header, .center-titlebar, .asset-page-head, .page-head, .ws-topbar, .content-head, .observability-toolbar) { background: var(--gw-surface-card);
-    background-color: var(--gw-surface-card);
-    background-image: none;
-    color: var(--gw-text); }
   body.gw-signal:not(.gw-page--home) .topbar,
-  body.gw-signal:not(.gw-page--home) .ws-topbar,
-  body.gw-signal:not(.gw-page--home) .asset-page-head,
-  body.gw-signal:not(.gw-page--home) .page-head,
-  body.gw-signal:not(.gw-page--home) .episode-header,
-  body.gw-signal:not(.gw-page--home) .center-titlebar { background: var(--gw-surface-card);
-    background-color: var(--gw-surface-card);
-    background-image: none; }
+    body.gw-signal:not(.gw-page--home) .ws-topbar,
+    body.gw-signal:not(.gw-page--home) .asset-page-head,
+    body.gw-signal:not(.gw-page--home) .page-head,
+    body.gw-signal:not(.gw-page--home) .episode-header,
+    body.gw-signal:not(.gw-page--home) .center-titlebar { background: var(--gw-surface-card);
+      background-color: var(--gw-surface-card);
+      background-image: none; }
   body.gw-signal:not(.gw-page--home) :is(.workspace-page, .asset-page, .container-box, .page, .wrap, .layout) { width: 100%;
-    max-width: none;
-    margin-inline: 0;
-    box-sizing: border-box;
-    padding: 12px 24px 18px; }
-  @media (max-width: 620px) {
-  body.gw-signal:not(.gw-page--home) :is(.workspace-page, .asset-page, .container-box, .page, .wrap, .layout) { padding: 10px 12px 14px; }
-  }
-  @media (max-width: 620px) {
-  body.gw-signal :where(.page, .wrap, .layout, .content, .workspace-page, .home-page, .home-grid, .shell, .workspace, .ws-main) { width: 100%;
-      max-width: 100%;
-      min-width: 0;
-      box-sizing: border-box; }
-  }
+      max-width: none;
+      margin-inline: 0;
+      box-sizing: border-box;
+      padding: 12px 24px 18px; }
   body.gw-page--episode-pipeline .episode-header h1 { font: var(--gw-weight-bold) var(--gw-type-headline-md)/1.2 var(--gw-font-body); }
   body.gw-page--episode-pipeline .episode-header p { color: var(--gw-text-muted); font-size: var(--gw-type-body-md); }
   body.gw-page--episode-pipeline .panel-heading h2 { font-size: var(--gw-type-headline-sm); font-weight: var(--gw-weight-semibold); }
   body.gw-page--episode-pipeline .panel-heading p { color: var(--gw-text-muted); font-size: var(--gw-type-body-md); }
-  @media (min-width: 621px) {
-  body.gw-signal :is(
-      .workspace-page > .topbar,
-      .asset-page > .asset-page-head,
-      .page > .page-head,
-      .wrap > .page-head,
-      .workspace > .ws-main > .ws-topbar,
-      .episode-header
-    ) { min-height: var(--gw-context-header-height);
-      height: var(--gw-context-header-height);
-      margin-bottom: 10px;
-      padding: 0 2px 10px;
-      align-items: flex-end;
-      box-sizing: border-box;
-      border: 0;
-      border-bottom: 1px solid var(--gw-border);
-      border-radius: 0;
-      background: transparent;
-      background-color: transparent;
-      background-image: none;
-      box-shadow: none;
-      backdrop-filter: none; }
-  }
-  @media (min-width: 621px) {
-  html body.gw-signal:not(.gw-page--home):not(.studio-theme-dark):not(.theme-dark):not([data-theme="dark"]) :is(
-      .workspace-page > .topbar,
-      .asset-page > .asset-page-head,
-      .page > .page-head,
-      .wrap > .page-head,
-      .workspace > .ws-main > .ws-topbar,
-      .episode-header,
-      .center-titlebar,
-      .page-header
-    ),
-    html body.gw-signal:not(.gw-page--home) :is(
+  html body.gw-signal:not(.gw-page--home) :is(
       .workspace-page > .topbar,
       .asset-page > .asset-page-head,
       .page > .page-head,
@@ -136,322 +62,200 @@
       background-image: none;
       box-shadow: none;
       backdrop-filter: none; }
-  }
-  html body.gw-signal:not(.gw-page--home) :is(
-    .workspace-page > .topbar,
-    .asset-page > .asset-page-head,
-    .page > .page-head,
-    .wrap > .page-head,
-    .workspace > .ws-main > .ws-topbar,
-    .episode-header,
-    .center-titlebar,
-    .page-header
-  ) { background: transparent;
-    background-color: transparent;
-    background-image: none;
-    box-shadow: none;
-    backdrop-filter: none; }
   html body.gw-signal.gw-page--episode-pipeline { --episode-bg: var(--gw-surface-bg);
-    --episode-surface: var(--gw-surface-card);
-    --episode-surface-2: var(--gw-surface-raised);
-    --episode-surface-3: var(--gw-surface-card);
-    --episode-ink: var(--gw-text);
-    --episode-muted: var(--gw-text-muted);
-    --episode-line: var(--gw-line-strong);
-    --episode-line-soft: var(--gw-border);
-    --episode-accent: var(--gw-accent);
-    --episode-accent-strong: var(--gw-accent);
-    --episode-green: var(--gw-success);
-    --episode-warning: var(--gw-warning);
-    --episode-danger: var(--gw-error);
-    --episode-blue: var(--gw-accent);
-    --episode-accent-soft: rgba(105, 214, 255, .14);
-    background: var(--gw-surface-bg);
-    background-color: var(--gw-surface-bg);
-    color: var(--gw-text); }
+      --episode-surface: var(--gw-surface-card);
+      --episode-surface-2: var(--gw-surface-raised);
+      --episode-surface-3: var(--gw-surface-card);
+      --episode-ink: var(--gw-text);
+      --episode-muted: var(--gw-text-muted);
+      --episode-line: var(--gw-line-strong);
+      --episode-line-soft: var(--gw-border);
+      --episode-accent: var(--gw-accent);
+      --episode-accent-strong: var(--gw-accent);
+      --episode-green: var(--gw-success);
+      --episode-warning: var(--gw-warning);
+      --episode-danger: var(--gw-error);
+      --episode-blue: var(--gw-accent);
+      --episode-accent-soft: rgba(105, 214, 255, .14);
+      background: var(--gw-surface-bg);
+      background-color: var(--gw-surface-bg);
+      color: var(--gw-text); }
   html body.gw-signal.gw-page--episode-pipeline .episode-page { width: 100%;
-    max-width: none;
-    min-width: 0;
-    min-height: 100dvh;
-    margin: 0;
-    padding: 12px 24px 18px;
-    background: transparent;
-    color: var(--gw-text); }
+      max-width: none;
+      min-width: 0;
+      min-height: 100dvh;
+      margin: 0;
+      padding: 12px 24px 18px;
+      background: transparent;
+      color: var(--gw-text); }
   html body.gw-signal.gw-page--episode-pipeline .episode-header { min-height: var(--gw-context-header-height);
-    height: var(--gw-context-header-height);
-    margin: 0 0 10px;
-    padding: 0 2px 10px;
-    align-items: flex-end;
-    border: 0;
-    border-bottom: 1px solid var(--gw-border);
-    border-radius: 0;
-    background: transparent;
-    background-color: transparent;
-    background-image: none;
-    box-shadow: none;
-    backdrop-filter: none; }
-
-  /* GW-UI-TXT-01：剧集页文本控件与监视区统一使用中性曜石/语义底色，禁止冷蓝灰与锁死 textarea 字号 */
-  html body.gw-signal.gw-page--episode-pipeline .episode-page :is(select, input, textarea) { min-height: 36px;
-    border: 1px solid var(--gw-border);
-    border-radius: var(--gw-radius-control);
-    background: var(--gw-surface-bg);
-    background-color: var(--gw-surface-bg);
-    background-image: none;
-    color: var(--gw-text);
-    font-family: var(--gw-font-body);
-    font-weight: var(--gw-weight-regular); }
-  html body.gw-signal.gw-page--episode-pipeline .episode-page :is(select, input) {
-    font-size: var(--gw-type-body-md); }
-  html body.gw-signal.gw-page--episode-pipeline .episode-page :is(input, textarea)::placeholder { color: var(--gw-text-muted); opacity: 1; }
-  html body.gw-signal.gw-page--episode-pipeline .episode-page :is(select, input, textarea):focus-visible { border-color: var(--gold-medium, var(--gold-primary));
-    outline: 2px solid var(--gw-focus-color, var(--gold-medium, var(--gold-primary)));
-    outline-offset: 2px; }
-  html body.gw-signal.gw-page--episode-pipeline :is(
-    .panel, .pipeline-shell, .episode-create, .episode-loading, .episode-empty,
-    .stage, .editor-pane, .result-pane, .review-panel, .review-card,
-    .review-summary, .review-dimension-item, .review-surgery-row,
-    .review-example-body, .asset-card, .story-step, .video-script-card,
-    .outline-source, .outline-structured, .shot-card
-  ) { border-color: var(--gw-border);
-    border-radius: var(--gw-radius-control);
-    background: var(--gw-surface-card);
-    background-color: var(--gw-surface-card);
-    color: var(--gw-text);
-    box-shadow: none; }
+      height: var(--gw-context-header-height);
+      margin: 0 0 10px;
+      padding: 0 2px 10px;
+      align-items: flex-end;
+      border: 0;
+      border-bottom: 1px solid var(--gw-border);
+      border-radius: 0;
+      background: transparent;
+      background-color: transparent;
+      background-image: none;
+      box-shadow: none;
+      backdrop-filter: none; }
   html body.gw-signal.gw-page--episode-pipeline .workflow-steps { gap: 8px;
-    padding: 14px 0 10px; }
-  html body.gw-signal.gw-page--episode-pipeline :is(.asset-detail-dialog, .asset-image-dialog) { border-color: var(--gw-line-strong);
-    border-radius: var(--gw-radius-panel);
-    background: var(--gw-surface-card);
-    color: var(--gw-text);
-    box-shadow: var(--gw-shadow-float); }
-  html body.gw-signal.gw-page--episode-pipeline :is(.asset-detail-dialog, .asset-image-dialog)::backdrop { background: rgba(4, 9, 14, .76); }
+      padding: 14px 0 10px; }
   html body.gw-signal.gw-page--episode-pipeline .episode-toast { border-color: var(--gw-line-strong);
-    border-radius: var(--gw-radius-control);
-    background: var(--gw-surface-card);
-    color: var(--gw-text);
-    box-shadow: none; }
-  @media (max-width: 760px) {
-  html body.gw-signal.gw-page--episode-pipeline .episode-page { padding: 10px 12px 18px; }
-  }
-  @media (max-width: 760px) {
-  html body.gw-signal.gw-page--episode-pipeline .episode-header { min-height: 0; height: auto; padding: 12px 0; gap: 12px; }
-  }
-  @media (max-width: 760px) {
-  html body.gw-signal.gw-page--episode-pipeline .workflow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  @media (max-width: 420px) {
-  html body.gw-signal.gw-page--episode-pipeline .workflow-steps { grid-template-columns: 1fr; }
-  }
+      border-radius: var(--gw-radius-control);
+      background: var(--gw-surface-card);
+      color: var(--gw-text);
+      box-shadow: none; }
   html body.gw-signal[data-theme="light"] :is(.workspace-page, .asset-page, .page, .wrap, .layout, .container-box, .layout-container, .workspace, .shell, .chat-shell, .home-page, .center-page),
-  html body.gw-signal.theme-light :is(.workspace-page, .asset-page, .page, .wrap, .layout, .container-box, .layout-container, .workspace, .shell, .chat-shell, .home-page, .center-page) { background: var(--gw-surface-bg);
-    color: var(--gw-text); }
-  html body.gw-signal[data-theme="light"] :is(.panel, .section-frame, .block, .card, .stage-card, .stage-panel, .stage-shell, .production-board, .production-gate-grid, .production-jobs, .observability-panel, .task-table-wrap, .event-list, .overview-summary, .chart-wrap, .health-list, .failure-list, .context-list, .provider-list, .provider-item, .settings-column, .settings-content, .asset-manager-root, .asset-board, .asset-grid, .asset-card, .asset-detail, .graph-card, .workflow-list, .side-card, .tool-panel, .engine-panel, .console-card) { border-color: var(--gw-border);
-    background: var(--gw-surface-card);
-    color: var(--gw-text);
-    box-shadow: none; }
+    html body.gw-signal.theme-light :is(.workspace-page, .asset-page, .page, .wrap, .layout, .container-box, .layout-container, .workspace, .shell, .chat-shell, .home-page, .center-page) { background: var(--gw-surface-bg);
+      color: var(--gw-text); }
   html body.gw-signal[data-theme="light"] :is(.section-head, .panel-heading, .block-head, .content-head, .panel-head, .content-toolbar, .manage-tools, .asset-clipboard-bar, .stage-heading, .asset-toolbar) { border-color: var(--gw-border);
-    background: var(--gw-surface-raised);
-    color: var(--gw-text); }
-  html body.gw-signal[data-theme="light"] :is(.episode-page, .pipeline-shell, .stage, .workflow-step, .story-step, .video-script-card, .asset-card, .outline-source, .outline-structured, .outline-field, .shot-card) { background: var(--gw-surface-card);
-    border-color: var(--gw-border);
-    color: var(--gw-text); }
+      background: var(--gw-surface-raised);
+      color: var(--gw-text); }
   html body.gw-signal[data-theme="light"] :is(.stage, .pipeline-shell, .panel, .section-frame, .production-board, .observability-panel, .settings-content, .asset-manager-root, .container-box, .layout, .chat-shell) { --episode-bg: var(--gw-surface-bg);
-    --episode-surface: var(--gw-surface-card);
-    --episode-surface-2: var(--gw-surface-raised);
-    --episode-surface-3: var(--gw-surface-card);
-    --episode-ink: var(--gw-text);
-    --episode-muted: var(--gw-text-muted);
-    --episode-line: var(--gw-line-strong);
-    --episode-line-soft: var(--gw-border);
-    --episode-accent: var(--gw-accent);
-    --episode-accent-strong: var(--gw-accent);
-    --episode-green: var(--gw-success);
-    --episode-warning: var(--gw-warning);
-    --episode-danger: var(--gw-error);
-    --episode-blue: var(--gw-indigo); }
+      --episode-surface: var(--gw-surface-card);
+      --episode-surface-2: var(--gw-surface-raised);
+      --episode-surface-3: var(--gw-surface-card);
+      --episode-ink: var(--gw-text);
+      --episode-muted: var(--gw-text-muted);
+      --episode-line: var(--gw-line-strong);
+      --episode-line-soft: var(--gw-border);
+      --episode-accent: var(--gw-accent);
+      --episode-accent-strong: var(--gw-accent);
+      --episode-green: var(--gw-success);
+      --episode-warning: var(--gw-warning);
+      --episode-danger: var(--gw-error);
+      --episode-blue: var(--gw-indigo); }
   html body.gw-signal[data-theme="light"] :is(.episode-toast, .chat-rail, .composer, .model-picker-popover, .resolution-picker-popover, .system-prompt-popover) { background: var(--gw-surface-card);
-    border-color: var(--gw-line-strong);
-    color: var(--gw-text);
-    box-shadow: var(--gw-shadow-float); }
+      border-color: var(--gw-line-strong);
+      color: var(--gw-text);
+      box-shadow: var(--gw-shadow-float); }
   html body.gw-signal[data-theme="light"].gw-page--episode-pipeline,
-  html body.gw-signal.theme-light.gw-page--episode-pipeline,
-  html[data-theme="light"] body.gw-signal.gw-page--episode-pipeline,
-  html.theme-light body.gw-signal.gw-page--episode-pipeline { --episode-surface: var(--gw-surface-card);
-    --episode-surface-2: var(--gw-surface-raised);
-    --episode-surface-3: var(--gw-surface-card); }
+    html body.gw-signal.theme-light.gw-page--episode-pipeline,
+    html[data-theme="light"] body.gw-signal.gw-page--episode-pipeline,
+    html.theme-light body.gw-signal.gw-page--episode-pipeline { --episode-surface: var(--gw-surface-card);
+      --episode-surface-2: var(--gw-surface-raised);
+      --episode-surface-3: var(--gw-surface-card); }
   :root {
-    --episode-bg: #090a0d;
-    --episode-surface: #0f1117;
-    --episode-surface-2: #141720;
-    --episode-surface-3: #171920;
-    --episode-ink: #f0eee9;
-    --episode-muted: var(--gw-text-muted);
-    --episode-line: rgba(223, 195, 132, 0.18);
-    --episode-line-soft: rgba(255, 255, 255, 0.08);
-    --episode-accent: var(--gw-keycap-gold);
-    --episode-accent-strong: #fcdf9d;
-    --episode-green: #22c55e;
-    --episode-warning: #f97316;
-    --episode-danger: #ef4444;
-    --episode-blue: var(--gw-keycap-gold);
-  }
+      --episode-bg: #090a0d;
+      --episode-surface: #0f1117;
+      --episode-surface-2: #141720;
+      --episode-surface-3: #171920;
+      --episode-ink: #f0eee9;
+      --episode-muted: var(--gw-text-muted);
+      --episode-line: rgba(223, 195, 132, 0.18);
+      --episode-line-soft: rgba(255, 255, 255, 0.08);
+      --episode-accent: var(--gw-keycap-gold);
+      --episode-accent-strong: #fcdf9d;
+      --episode-green: #22c55e;
+      --episode-warning: #f97316;
+      --episode-danger: #ef4444;
+      --episode-blue: var(--gw-keycap-gold);
+    }
   * { box-sizing: border-box; }
   html {
-    scroll-behavior: smooth;
-    overflow-y: auto;
-    overflow-x: hidden;
-    height: auto;
-    min-height: 100vh;
-  }
+      scroll-behavior: smooth;
+      overflow-y: auto;
+      overflow-x: hidden;
+      height: auto;
+      min-height: 100vh;
+    }
   html body.gw-signal.gw-page--episode-pipeline {
-    scroll-behavior: smooth;
-    overflow-y: auto;
-    overflow-x: hidden;
-    height: auto;
-    min-height: 100vh;
-  }
+      scroll-behavior: smooth;
+      overflow-y: auto;
+      overflow-x: hidden;
+      height: auto;
+      min-height: 100vh;
+    }
   body.gw-page--episode-pipeline {
-    scroll-behavior: smooth;
-    overflow-y: auto;
-    overflow-x: hidden;
-    height: auto;
-    min-height: 100vh;
-  }
+      scroll-behavior: smooth;
+      overflow-y: auto;
+      overflow-x: hidden;
+      height: auto;
+      min-height: 100vh;
+    }
   main.episode-page {
-    scroll-behavior: smooth;
-    overflow-y: auto;
-    overflow-x: hidden;
-    height: auto;
-    min-height: 100vh;
-  }
-
+      scroll-behavior: smooth;
+      overflow-y: auto;
+      overflow-x: hidden;
+      height: auto;
+      min-height: 100vh;
+    }
   /* 优雅曜石香槟金滚轮滑轨与滑块 */
   html body.gw-signal.gw-page--episode-pipeline::-webkit-scrollbar {
-    width: 8px;
-  }
+      width: 8px;
+    }
   html::-webkit-scrollbar {
-    width: 8px;
-  }
+      width: 8px;
+    }
   html body.gw-signal.gw-page--episode-pipeline::-webkit-scrollbar-track {
-    background: #090a0d;
-  }
+      background: var(--gw-surface-bg);
+    }
   html::-webkit-scrollbar-track {
-    background: #090a0d;
-  }
+      background: var(--gw-surface-bg);
+    }
   html body.gw-signal.gw-page--episode-pipeline::-webkit-scrollbar-thumb {
-    background: rgba(223, 195, 132, 0.28);
-    border-radius: 4px;
-    border: 1px solid rgba(223, 195, 132, 0.35);
-  }
+      background: rgba(223, 195, 132, 0.28);
+      border-radius: 4px;
+      border: 1px solid rgba(223, 195, 132, 0.35);
+    }
   html::-webkit-scrollbar-thumb {
-    background: rgba(223, 195, 132, 0.28);
-    border-radius: 4px;
-    border: 1px solid rgba(223, 195, 132, 0.35);
-  }
+      background: rgba(223, 195, 132, 0.28);
+      border-radius: 4px;
+      border: 1px solid rgba(223, 195, 132, 0.35);
+    }
   html body.gw-signal.gw-page--episode-pipeline::-webkit-scrollbar-thumb:hover {
-    background: rgba(223, 195, 132, 0.55);
-  }
+      background: rgba(223, 195, 132, 0.55);
+    }
   html::-webkit-scrollbar-thumb:hover {
-    background: rgba(223, 195, 132, 0.55);
-  }
+      background: rgba(223, 195, 132, 0.55);
+    }
   body { margin: 0; background: var(--episode-bg); color: var(--episode-ink); font: var(--gw-type-body-md)/1.5 var(--gw-font-body); }
   .episode-page { min-height: 100vh; padding: var(--gw-space-section, 32px) var(--gw-space-outer, 24px) 64px; max-width: 1760px; margin: 0 auto; background: var(--episode-bg); }
-  body.is-script-step .episode-header {
-    display: none;
-  }
   body.is-assets-step .episode-header {
-    display: none;
-  }
+      display: none;
+    }
   body.is-embedded .episode-header {
-    display: none;
-  }
-  body.is-script-step #episodeStepNav {
-    display: none;
-  }
+      display: none;
+    }
   body.is-assets-step #episodeStepNav {
-    display: none;
-  }
+      display: none;
+    }
   body.is-embedded #episodeStepNav {
-    display: none;
-  }
-  body.is-script-step {
-    overflow-y: auto;
-    height: auto;
-    min-height: 100%;
-  }
+      display: none;
+    }
   body.is-assets-step {
-    overflow-y: auto;
-    height: auto;
-    min-height: 100%;
-  }
-  html:has(body.is-script-step) {
-    overflow-y: auto;
-    height: auto;
-    min-height: 100%;
-  }
+      overflow-y: auto;
+      height: auto;
+      min-height: 100%;
+    }
   html:has(body.is-assets-step) {
-    overflow-y: auto;
-    height: auto;
-    min-height: 100%;
-  }
-  body.is-script-step main.episode-page {
-    padding: 16px 20px 48px;
-    max-width: 100%;
-    margin: 0;
-    background: transparent;
-    height: auto;
-    min-height: 100%;
-  }
+      overflow-y: auto;
+      height: auto;
+      min-height: 100%;
+    }
   body.is-assets-step main.episode-page {
-    padding: 16px 20px 48px;
-    max-width: 100%;
-    margin: 0;
-    background: transparent;
-    height: auto;
-    min-height: 100%;
-  }
+      padding: 16px 20px 48px;
+      max-width: 100%;
+      margin: 0;
+      background: transparent;
+      height: auto;
+      min-height: 100%;
+    }
   body.is-embedded main.episode-page {
-    padding: 16px 20px 48px;
-    max-width: 100%;
-    margin: 0;
-    background: transparent;
-    height: auto;
-    min-height: 100%;
-  }
-  body.is-script-step #episodePipeline {
-    width: 100%;
-    max-width: 100%;
-  }
+      padding: 16px 20px 48px;
+      max-width: 100%;
+      margin: 0;
+      background: transparent;
+      height: auto;
+      min-height: 100%;
+    }
   body.is-assets-step #episodePipeline {
-    width: 100%;
-    max-width: 100%;
-  }
-  body.is-script-step .episode-page select {
-    border: initial;
-    box-shadow: none;
-  }
-  body.is-script-step .episode-page input {
-    border: initial;
-    box-shadow: none;
-  }
-  body.is-script-step .episode-page textarea {
-    border: initial;
-    box-shadow: none;
-  }
-  body.is-assets-step .episode-page select {
-    border: initial;
-    box-shadow: none;
-  }
-  body.is-assets-step .episode-page input {
-    border: initial;
-    box-shadow: none;
-  }
-  body.is-assets-step .episode-page textarea {
-    border: initial;
-    box-shadow: none;
-  }
+      width: 100%;
+      max-width: 100%;
+    }
   .episode-header { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 18px; margin-bottom: 18px; padding: 10px 0; background: var(--episode-bg); border-bottom: 1px solid var(--episode-line); box-shadow: 0 10px 18px -16px rgba(0, 0, 0, .85); }
   #createPanel { scroll-margin-top: 96px; }
   #episodePipeline { scroll-margin-top: 96px; }
@@ -462,29 +266,16 @@
   .breadcrumbs span + span::before { content: "/"; margin-right: 16px; color: var(--episode-line); }
   .episode-header h1 { margin: 0; font: 700 var(--gw-type-headline-lg)/1.15 var(--gw-font-body); letter-spacing: -.025em; text-wrap: balance; }
   .episode-header p { margin: 7px 0 0; color: var(--episode-muted); max-width: 70ch; }
-
   /*
-  顶栏单区：四步 stepbar（v3.1 项目名并入 kicker 行，顶栏右侧不再有项目元素）。
-   stepbar 需以 #id 特异性覆盖 signal-flow.css 中对 .workflow-steps/.workflow-step 的
-   !important 栅格与尺寸。
-  */
+    顶栏单区：四步 stepbar（v3.1 项目名并入 kicker 行，顶栏右侧不再有项目元素）。
+     stepbar 需以 #id 特异性覆盖 signal-flow.css 中对 .workflow-steps/.workflow-step 的
+     !important 栅格与尺寸。
+    */
   html body.gw-signal.gw-page--episode-pipeline #episodeStepNav.episode-stepbar { flex: 1 1 auto; min-width: 0; margin: 0 18px; display: grid; grid-template-columns: repeat(4, 100px); justify-content: safe center; gap: 200px; padding: 0; overflow-x: auto; scrollbar-width: thin; }
   html body.gw-signal.gw-page--episode-pipeline #episodeStepNav[hidden] { display: none; }
   html body.gw-signal.gw-page--episode-pipeline #episodeStepNav .workflow-step { min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; text-align:center; }
   html body.gw-signal.gw-page--episode-pipeline #episodeStepNav .workflow-step strong { white-space:nowrap; }
   html body.gw-signal.gw-page--episode-pipeline #episodeStepNav .workflow-step small { white-space:nowrap; }
-  .episode-page select { width: 100%; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; background: #08090d; color: var(--episode-ink); padding: 9px 11px; font: inherit; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8); }
-  .episode-page input { width: 100%; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; background: #08090d; color: var(--episode-ink); padding: 9px 11px; font: inherit; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8); }
-  .episode-page textarea {
-    width: 100%; border: 1px solid var(--gw-border); border-radius: 6px; background: var(--gw-surface-bg); color: var(--gw-text); padding: 9px 11px; box-shadow: none;
-    resize: vertical;
-  }
-  .episode-page select { height: 40px; }
-  .episode-page input::placeholder { color: #6b7280; }
-  .episode-page textarea::placeholder { color: #6b7280; }
-  .episode-page input:focus-visible { outline: 1px solid var(--episode-accent); outline-offset: 1px; border-color: var(--episode-accent); }
-  .episode-page select:focus-visible { outline: 1px solid var(--episode-accent); outline-offset: 1px; border-color: var(--episode-accent); }
-  .episode-page textarea:focus-visible { outline: 1px solid var(--episode-accent); outline-offset: 1px; border-color: var(--episode-accent); }
   .panel { background: linear-gradient(180deg, #13151c 0%, #0a0b10 100%); border: 1px solid rgba(223, 195, 132, 0.2); border-radius: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
   .pipeline-shell { padding: 24px; background: linear-gradient(180deg, #13151c 0%, #0a0b10 100%); border: 1px solid rgba(223, 195, 132, 0.22); border-radius: 12px; }
   .episode-create { margin-bottom: 20px; padding: 18px; }
@@ -504,23 +295,19 @@
   .episode-empty p { color: var(--episode-muted); margin: 0 auto 18px; max-width: 56ch; }
   .pipeline-shell { padding: 22px; }
   .pipeline-title-row { display: flex; align-items: start; justify-content: space-between; gap: 20px; border-bottom: 1px solid var(--episode-line); padding-bottom: 18px; }
-  .pipeline-status-side { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; padding-top: 1px; }
-
   /*
-  v3.2：卡片左上「剧集制片 / 项目名」标题行（原 kicker 字号 2 倍，标题字体栈），
-   其下为待开始 chip 与整体进度；EP01-集名称为信息卡主标题。
-  */
+    v3.2：卡片左上「剧集制片 / 项目名」标题行（原 kicker 字号 2 倍，标题字体栈），
+     其下为待开始 chip 与整体进度；EP01-集名称为信息卡主标题。
+    */
   .pipeline-title-side { display: flex; flex-direction: column; gap: 10px; flex: 0 0 auto; min-width: 0; }
   .pipeline-page-title { margin: 0; font: 700 var(--gw-type-headline-md)/var(--gw-leading-headline-md) var(--gw-font-body); letter-spacing: -.01em; overflow-wrap: anywhere; }
-
   /*
-  signal-flow.css 以 (0,2,2)+!important 把 .pipeline-title-row h2 压到 --gw-type-headline-sm(15px)，
-   需以 #episodePipeline 提升至 (1,2,2) 夺回字号：页标题 22px（kicker 的 2 倍），
-   EP 集名标题保持视觉主标题 24px。
-  */
+    signal-flow.css 以 (0,2,2)+!important 把 .pipeline-title-row h2 压到 --gw-type-headline-sm(15px)，
+     需以 #episodePipeline 提升至 (1,2,2) 夺回字号：页标题 22px（kicker 的 2 倍），
+     EP 集名标题保持视觉主标题 24px。
+    */
   html body.gw-signal.gw-page--episode-pipeline #episodePipeline .pipeline-page-title { font-size:var(--gw-type-headline-md);  font-weight:var(--gw-weight-bold); line-height:var(--gw-leading-headline-md);}
   html body.gw-signal.gw-page--episode-pipeline #episodePipeline .pipeline-episode-title { font-size:var(--gw-type-headline-md);  font-weight:var(--gw-weight-bold); line-height:var(--gw-leading-headline-md);}
-
   /* v3.3-2：「剧集制片」前缀用现有链接蓝（与原提示词链路行同色系），项目名保持 ink 色。 */
   .pipeline-page-title .accent { color: var(--episode-blue); }
   .stage-kicker { color: var(--episode-green); font: 700 var(--gw-type-label-md)/1.3 var(--gw-font-mono); letter-spacing: .08em; text-transform: uppercase; }
@@ -528,15 +315,6 @@
   .pipeline-title-row p { margin: 8px 0 0; color: var(--episode-muted); max-width: 80ch; overflow-wrap: anywhere; }
   .pipeline-title-row p span { color: var(--episode-blue); font-size: var(--gw-type-body-sm); }
   .pipeline-meta-side { display: grid; justify-items: end; gap: 7px; color: var(--episode-muted); white-space: nowrap; }
-  .pipeline-meta-side select { width: 200px; min-height:40px; height:auto; font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-regular); letter-spacing: 0; text-transform: none; }
-  .status { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 9px; border: 1px solid var(--episode-line); border-radius: 999px; background: #0c0e13; color: var(--episode-muted); font-size: var(--gw-type-body-sm); font-weight: 700; white-space: nowrap; }
-  .status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-  .status.succeeded { color: var(--episode-green); border-color: rgba(24,201,139,.55); background: rgba(24,201,139,.08); }
-  .status.running { color: var(--episode-warning); border-color: rgba(243,180,49,.55); background: rgba(243,180,49,.08); }
-  .status.failed { color: var(--episode-danger); border-color: rgba(228,108,102,.55); background: rgba(228,108,102,.08); }
-  .status.canceled { color: var(--episode-danger); border-color: rgba(228,108,102,.55); background: rgba(228,108,102,.08); }
-  .status.interrupted { color: var(--episode-danger); border-color: rgba(228,108,102,.55); background: rgba(228,108,102,.08); }
-  .status.cancel_requested { color: #d69b40; border-color: rgba(214,155,64,.58); background: rgba(214,155,64,.1); }
   .workflow-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 18px 0 14px; }
   .workflow-step { min-width:0; display:grid; grid-template-columns:32px 1fr; grid-template-rows:auto auto; column-gap:10px; align-items:center; text-align:left; cursor:pointer; }
   .workflow-step > span { grid-row:1 / -1; align-self:center; }
@@ -552,50 +330,301 @@
   .stage-heading { display: flex; justify-content: space-between; gap: 16px; align-items: start; padding-bottom: 14px; border-bottom: 1px solid var(--episode-line-soft); }
   .stage-heading-tools { display: flex; align-items: end; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
   .stage-model-picker { display: grid; gap: 4px; min-width: 220px; color: var(--episode-muted); font-size: var(--gw-type-label-md); font-weight: 700; }
-  .stage-model-picker select { width: 100%; min-width: 220px; min-height:40px; height:auto; padding: 6px 9px; font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-regular); letter-spacing: 0; text-transform: none; }
   .stage-heading h2 { margin: 5px 0 0; font-size: var(--gw-type-headline-sm);  font-weight:var(--gw-weight-medium); line-height:var(--gw-leading-headline-sm);}
   .stage-heading p { margin: 5px 0 0; color: var(--episode-muted); font-size: var(--gw-type-body-sm); overflow-wrap: anywhere; }
-  .stage-heading .status { flex: 0 0 auto; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
-  .script-grid { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); gap: 16px; margin-top: 16px; }
-  .editor-pane { min-width: 0; background: linear-gradient(175deg, #171920 0%, #101217 60%, #0c0d10 100%); border: 1px solid var(--episode-line); box-shadow: 0 12px 28px rgba(0,0,0,0.8), inset 0 1px 1px rgba(255,255,255,0.07); padding: 15px; border-radius: 8px; }
-  .result-pane { min-width: 0; background: linear-gradient(175deg, #171920 0%, #101217 60%, #0c0d10 100%); border: 1px solid var(--episode-line); box-shadow: 0 12px 28px rgba(0,0,0,0.8), inset 0 1px 1px rgba(255,255,255,0.07); padding: 15px; border-radius: 8px; }
-  .review-panel { min-width: 0; background: linear-gradient(175deg, #171920 0%, #101217 60%, #0c0d10 100%); border: 1px solid var(--episode-line); box-shadow: 0 12px 28px rgba(0,0,0,0.8), inset 0 1px 1px rgba(255,255,255,0.07); padding: 15px; border-radius: 8px; }
+  .editor-pane { min-width: 0; background: linear-gradient(175deg, var(--gw-surface-card) 0%, var(--gw-surface-panel) 60%, var(--gw-surface-bg) 100%); border: 1px solid var(--episode-line); box-shadow: 0 12px 28px rgba(0,0,0,0.8), inset 0 1px 1px rgba(255,255,255,0.07); padding: 15px; border-radius: 8px; }
   .field-label { color: var(--episode-muted);   font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
   .inline-fields label { color: var(--episode-muted);   font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
-  .shot-card label { color: var(--episode-muted);   font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
-  .video-script-card label { color: var(--episode-muted);   font-size: var(--gw-type-body-md); line-height: var(--gw-leading-body-md); font-weight: var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
-  .script-input-heading { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
-  .script-mode-picker { display: grid; gap: 5px; width: min(100%, 290px); color: var(--episode-muted); font-size: var(--gw-type-body-sm); }
-  .script-mode-picker select { width: 100%; min-height: 36px; padding: 7px 9px; }
-  .script-input { min-height: 220px; margin-top: 7px; }
   .inline-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 10px; }
   .inline-fields label { display: grid; gap: 5px; }
-  .inline-fields input { height: 34px; padding: 7px 9px; }
   .helper { color: var(--episode-muted); margin: 9px 0 0; font-size: var(--gw-type-body-sm); }
   .pane-heading { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
   .pane-heading h3 { margin: 0;   font-size: var(--gw-type-headline-sm); line-height: var(--gw-leading-headline-sm); font-weight:var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
   .pane-heading h4 { margin: 0;   font-size: var(--gw-type-headline-sm); line-height: var(--gw-leading-headline-sm); font-weight:var(--gw-weight-medium); letter-spacing: 0; text-transform: none;}
   .pane-heading span { color: var(--episode-muted); font-size: var(--gw-type-body-sm); }
-  .result-dot { color: var(--episode-green); }
-  .review-agent { color: var(--episode-green); }
-  .result-editor { min-height: 300px; background: #171312; border-color: #4d3d2f; }
-  .result-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .stage-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .story-step-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .stage-footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .review-panel { margin-top: 16px; }
-  .review-empty { color: var(--episode-muted); border: 1px dashed var(--episode-line); padding: 18px; }
   .step-empty { color: var(--episode-muted); border: 1px dashed var(--episode-line); padding: 18px; }
-  .video-script-empty { color: var(--episode-muted); border: 1px dashed var(--episode-line); padding: 18px; }
-  .review-summary { display: flex; align-items: center; gap: 22px; padding: 12px; background: #171312; border: 1px solid #4d3d2f; }
-  .review-summary > div { display: grid; gap: 3px; }
-  .review-summary span { color: var(--episode-muted); font-size: var(--gw-type-label-md); }
-  .review-summary strong { color: var(--episode-green); font: 700 var(--gw-type-metric-md)/1 var(--gw-font-body); }
-  .review-summary strong small { color: var(--episode-muted); font: 400 var(--gw-type-label-md)/1 var(--gw-font-body); }
-  .review-summary time { margin-left: auto; color: var(--episode-muted); font-size: var(--gw-type-label-md); }
-  .review-decision { font-size: var(--gw-type-body-sm); }
-  .review-decision.pass { color: var(--episode-green); }
-  .review-decision.revise { color: var(--episode-warning); }
+  .stage-loading { display: flex; align-items: center; gap: 9px; margin: 12px 0 0; padding: 9px 11px; border: 1px solid rgba(243,180,49,.48); background: rgba(243,180,49,.08); color: var(--episode-warning); font-size: var(--gw-type-body-sm); }
+  .loading-spinner { display: inline-block; width: 15px; height: 15px; flex: 0 0 15px; border: 2px solid rgba(243,180,49,.28); border-top-color: var(--episode-warning); border-radius: 50%; animation: episode-spin .8s linear infinite; }
+  .inline-loading { display: inline-flex; align-items: center; gap: 5px; color: var(--episode-warning); white-space: nowrap; }
+  .inline-loading .loading-spinner { width: 11px; height: 11px; flex-basis: 11px; border-width: 1.5px; }
+  @keyframes episode-spin {
+    to { transform: rotate(360deg); } }
+  .asset-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 0; border-bottom: 1px solid var(--episode-line-soft); }
+  .asset-toolbar-summary { display: grid; gap: 10px; min-width: 0; }
+  .asset-toolbar-actions { display: flex; align-items: end; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+  .asset-toolbar-actions .stage-actions { margin-top: 0; }
+  .asset-toolbar-actions .stage-model-picker { min-width: 250px; }
+  .asset-toolbar strong { display: block; font-size: var(--gw-type-body-lg); }
+  .asset-toolbar span { display: block; margin: 3px 0 0; color: var(--episode-muted); font-size: var(--gw-type-body-sm); }
+  .asset-group-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+  .asset-group-button { display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+  .asset-group-button span { margin:0; }
+  .asset-grid { display: flex; gap: 10px; overflow-x: auto; padding: 16px 2px 8px; scroll-snap-type: x proximity; scrollbar-width: thin; }
+  .asset-placeholder { display: grid; gap: 3px; place-items: center; color: var(--episode-muted); font-size: var(--gw-type-body-sm); }
+  .asset-placeholder-loading .inline-loading { font-size: var(--gw-type-label-md); }
+  .asset-placeholder-loading::before { display: none; }
+  .asset-placeholder::before { content: "◫"; color: var(--episode-accent); font-size: var(--gw-icon-size-title); }
+  .asset-placeholder small { font-size: var(--gw-type-label-md); }
+  .asset-type { color: var(--episode-accent); font-size: var(--gw-type-label-md); }
+  .asset-generate-button { flex:0 0 auto; }
+  .asset-type-bottom { color: var(--episode-accent); font-size: var(--gw-type-label-md); font-weight: 700; }
+  .asset-empty { padding: 34px 20px; text-align: center; border: 1px dashed var(--episode-line); }
+  .asset-empty-mark { color: var(--episode-accent); font-size: var(--gw-type-headline-lg); }
+  .asset-empty h3 { margin: 4px 0; font-size: var(--gw-type-body-lg); }
+  .asset-empty h4 { margin: 4px 0; font-size: var(--gw-type-body-lg); }
+  .asset-empty p { color: var(--episode-muted); margin: 0 auto; max-width: 55ch; }
+  .asset-filter-empty { margin-top: 16px; padding: 24px; border: 1px dashed var(--episode-line); color: var(--episode-muted); text-align: center; }
+  .episode-toast { position: fixed; top: 18px; right: 24px; z-index: 30; max-width: min(520px, calc(100vw - 32px)); background: var(--gw-surface-panel); border: 1px solid var(--episode-accent); color: var(--episode-ink); border-radius: 3px; padding: 12px 16px; opacity: 0; transform: translateY(-8px); pointer-events: none; box-shadow: 0 6px 14px rgba(0,0,0,.22); transition: opacity .18s ease, transform .18s ease; }
+  .episode-toast.visible { opacity: 1; transform: translateY(0); }
+  .episode-toast.error { border-color: var(--episode-danger); color: #ffd6d2; }
+  /*
+    窄屏 sticky 修复：signal-flow.css @media (max-width: 620px) 给 html/body 设 overflow-x:hidden !important，
+     hidden 会使 body 成为滚动容器，后代的 position:sticky 只锚定在永不滚动的 body scrollport 上，顶栏吸顶失效。
+     改用 clip（不创建滚动容器）保留「禁止第二横向画布」的原始意图，sticky 恢复；仅作用于本页 body。
+     v3.1：顶栏工具栏移除后 stepbar 右缘贴近视口，canvas 的 56px 辉光余量在桌面宽度也会超出
+     文档滚动区（scrollWidth > innerWidth），故将 body 的 overflow-x: clip 提升为全宽度生效。
+    */
+  html body.gw-signal.gw-page--episode-pipeline { overflow-x: clip; }
+  /* Gods' Workbench 曜石香槟金拟物科技硬件机架设计系统 (Hardware Design System) */
+  /* 彻底中和 signal-flow 青冷扁平样式，重塑剧集制片四步流水线全部视觉元素 */
+  :root {
+
+      --episode-bg: #090a0d;
+      --episode-surface: #0e1015;
+      --episode-surface-2: #141720;
+      --episode-surface-3: #161922;
+      --episode-ink: #eddab3;
+      --episode-muted: var(--gw-text-muted);
+      --episode-line: rgba(223, 195, 132, 0.2);
+      --episode-line-soft: rgba(223, 195, 132, 0.12);
+      --episode-accent: var(--gw-keycap-gold);
+      --episode-accent-strong: var(--gw-keycap-flare);
+      --episode-green: #34d399;
+      --episode-warning: #fbbf24;
+      --episode-danger: #f87171;
+      --episode-blue: #38bdf8;
+    }
+  /* 1. 剧集流水线底色与排版基线（语义 Token 统一继承 hardware-tokens.css 唯一真源） */
+  html body.gw-signal.gw-page--episode-pipeline {
+      background: var(--gw-surface-bg) radial-gradient(circle at 50% 0%, rgba(223, 195, 132, 0.06) 0%, transparent 70%);
+      background-color: var(--gw-surface-bg);
+      color: var(--gold-light);
+      font-family: var(--gw-font-body);
+      overflow-x: clip;
+    }
+  .episode-page {
+      max-width: none;
+      padding: 16px 20px 48px;
+    }
+  html body.gw-signal.gw-page--episode-pipeline .pipeline-progress {
+      height: 6px;
+      background: var(--gw-surface-bg);
+      border: 1px solid rgba(223, 195, 132, 0.14);
+      border-radius: 9999px;
+      overflow: hidden;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.95);
+    }
+  html body.gw-signal.gw-page--episode-pipeline .pipeline-progress span {
+      background: linear-gradient(90deg, var(--gw-keycap-gold) 0%, #34d399 100%);
+      box-shadow: 0 0 10px rgba(223, 195, 132, 0.6);
+    }
+  html body.gw-signal.gw-page--episode-pipeline .asset-placeholder {
+      color: var(--gw-text-muted);
+    }
+  html body.gw-signal.gw-page--episode-pipeline .asset-placeholder::before {
+      content: "◫";
+      color: var(--gw-keycap-gold);
+      font-size:var(--gw-icon-size-title);
+    }
+  html body.gw-signal.gw-page--episode-pipeline :is(.asset-type, .asset-type-bottom) {
+      color: var(--gw-keycap-gold);
+      font-weight: 700;
+    }
+  html body.gw-signal.gw-page--episode-pipeline .episode-toast {
+      background: var(--gw-surface-panel);
+      border: 1px solid rgba(223, 195, 132, 0.4);
+      color: var(--gold-light);
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.8);
+    }
+  /* 8. 隐藏旧版废弃元素与顶栏冗余 */
+  html body.gw-signal.gw-page--episode-pipeline #episodeStepNav {
+      display: none;
+    }
+  #episodeStepNav {
+      display: none;
+    }
+  .episode-stepbar {
+      display: none;
+    }
+  .skip-link {
+      display: none;
+    }
+  .breadcrumbs {
+      display: none;
+    }
+  canvas.episode-liquid-canvas {
+      display: none;
+    }
+  .episode-header {
+      display: none;
+      margin-bottom: 0;
+      padding: 0;
+      border-bottom: none;
+    }
+  .pipeline-page-title .accent {
+      color: var(--gw-keycap-gold);
+    }
+  .pipeline-title-row p span {
+      color: var(--gold-light);
+    }
+  /* 9. Stitch 拟物科技机架专有原生纯 CSS 系统 (防外部 CDN 崩溃与 SVG 爆屏) */
+  .champagne-card {
+      background: linear-gradient(175deg, var(--gw-surface-card) 0%, var(--gw-surface-panel) 60%, var(--gw-surface-bg) 100%);
+      border: 1px solid rgba(223, 195, 132, 0.18);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.8), inset 0 1px 1px rgba(255, 255, 255, 0.07);
+    }
+  .bay-inset {
+      background: var(--gw-surface-bg);
+      box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.95), inset 0 1px 2px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+  /* 仪表盘圆形刻度物理约束 128px */
+  .gauge-dial {
+      width: 128px;
+      height: 128px;
+      min-width: 128px;
+      min-height: 128px;
+      max-width: 128px;
+      max-height: 128px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+  .gauge-dial svg {
+      width: 128px;
+      height: 128px;
+      display: block;
+      transform: rotate(-90deg);
+      pointer-events: none;
+    }
+  /* 通用香槟金拟物卡片 */
+  .champagne-card {
+      background: linear-gradient(180deg, #13151b 0%, #0c0d12 100%);
+      border: 1px solid rgba(223, 195, 132, 0.18);
+      border-radius: 8px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.7), inset 0 1px 1px rgba(255, 255, 255, 0.05);
+      box-sizing: border-box;
+    }
+  /* 内嵌机舱凹槽 */
+  .bay-inset {
+      background: var(--gw-surface-bg);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.85);
+      border-radius: 6px;
+      box-sizing: border-box;
+    }
+  /* STAGE 02: 资产生成 曜石黑金微晶拟物科技机架 (Design System 02_16_9) */
+  .milled-screw {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 35% 35%, #2a2e3b, var(--gw-inset-surface));
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.15), 0 1px 2px rgba(0, 0, 0, 0.9);
+      position: relative;
+      display: inline-block;
+      pointer-events: none;
+    }
+  .milled-screw::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 4px;
+      height: 0.75px;
+      background: var(--gw-surface-bg);
+      transform: translate(-50%, -50%) rotate(45deg);
+    }
+  /* 资产卡片滑轨容器横向滚动与阴影 */
+  #cardsSliderRack {
+      scrollbar-width: thin;
+      scrollbar-color: #1e222c #060709;
+    }
+  #cardsSliderRack::-webkit-scrollbar {
+      height: 6px;
+    }
+  #cardsSliderRack::-webkit-scrollbar-track {
+      background: var(--gw-surface-bg);
+      border-radius: 3px;
+    }
+  #cardsSliderRack::-webkit-scrollbar-thumb {
+      background: #1c202b;
+      border-radius: 3px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+  #cardsSliderRack::-webkit-scrollbar-thumb:hover {
+      background: var(--gw-keycap-gold);
+    }
+  /* 触觉拟物卡片微动与阴影 */
+  .asset-rack-card {
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+  .asset-rack-card:hover {
+      border-color: rgba(223, 195, 132, 0.35);
+      box-shadow: 0 18px 36px rgba(0, 0, 0, 0.9), 0 0 16px rgba(223, 195, 132, 0.12), inset 0 1px 1px rgba(255, 255, 255, 0.12);
+    }
+  /* 拟物推子与光纤导轨 */
+  #hardwareTrack {
+      user-select: none;
+    }
+  #trackThumb {
+      transition: transform 0.15s ease;
+    }
+  #trackThumb:active {
+      cursor: grabbing;
+    }
+  .metallic-bevel {
+      border: 1px solid rgba(223, 195, 132, 0.16);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.45) 100%);
+    }
+  .gold-radial-flare {
+      background: radial-gradient(circle at 50% 0%, rgba(223, 195, 132, 0.15) 0%, transparent 70%);
+    }
+  .chassis-groove {
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+  /* 审片综合决策印章 */
+  .decision-stamp {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.25rem 0.75rem;
+      font-family: var(--gw-font-mono);
+      font-size: var(--gw-type-label-md);
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      border-radius: 4px;
+      text-transform: uppercase;
+      border: 1.5px solid currentColor;
+      box-shadow: 0 0 12px currentColor;
+    }
+  .decision-stamp.passed {
+      color: var(--gw-success);
+      background: rgba(52, 211, 153, 0.12);
+      border-color: var(--gw-success);
+    }
+  .decision-stamp.failed {
+      color: #fbbf24;
+      background: rgba(251, 191, 36, 0.12);
+      border-color: #fbbf24;
+    }
+  /* B3：双行阶段导航保留导航行高度；普通动作沿用32/26/20共享尺寸。 */
+  html body.gw-signal.gw-page--episode-pipeline #episodeStepNav.episode-stepbar { gap:8px; grid-template-columns:repeat(4,minmax(100px,1fr)); }
+  html body.gw-signal.gw-page--episode-pipeline #episodeStepNav .workflow-step { height:auto; min-height:44px; padding:4px 10px; }
+  html body.gw-signal.gw-page--episode-pipeline :is(.pipeline-page-title,.pipeline-episode-title,h1,h2) { font-size:var(--gw-type-headline-md); line-height:var(--gw-leading-headline-md); font-weight:var(--gw-weight-bold); }
+  html body.gw-signal.gw-page--episode-pipeline :is(h3,h4) { font-size:var(--gw-type-headline-sm); line-height:var(--gw-leading-headline-sm); font-weight:var(--gw-weight-medium); }
 }

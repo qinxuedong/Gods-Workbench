@@ -250,13 +250,13 @@ test('QIN-505 AC2-AC5: 类型徽标承载分类色，简洁模式保留瀑布流
     assert.match(manager, /renderRegistryToolbar\(null, registryCategoryLabel[\s\S]*?\{allowUrl:true,hideHeading:true\}/);
     // QIN-531 修复：原生 select 换成自绘 listbox，改为断言触发器与圆角菜单。
     assert.match(managerCss, /\.registry-toolbar-select \.registry-select-menu \{[^}]*border-radius: 10px/);
-    assert.match(managerCss, /registry-toolbar-select > span \{[\s\S]*?display: flex;[\s\S]*?align-items: center;[\s\S]*?height: 32px/);
-    assert.match(managerCss, /\.registry-toolbar-select \{[\s\S]*?border: 0;[\s\S]*?background: transparent;[\s\S]*?box-shadow: none;[\s\S]*?transform: none;/);
+    assert.match(managerCss, /registry-toolbar-select > span \{[^}]*display: flex;[^}]*align-items: center;[^}]*height: 32px/);
+    assert.match(managerCss, /\.registry-toolbar-select \{[^}]*border: 0;[^}]*background: transparent;[^}]*box-shadow: none;[^}]*transform: none;/);
     assert.match(vaultCss, /registry-toolbar-select \{ height:32px; min-height:32px; align-items:center; \}/);
     assert.match(vaultCss, /registry-coverflow-open \{ order: -3;[^}]*\}/);
-    assert.match(managerCss, /\.registry-select-option:is\(:hover,:focus-visible\) \{[\s\S]*?background: rgb\(223 195 132 \/ \.14\)/);
+    assert.match(managerCss, /\.registry-select-option:is\(:hover,:focus-visible\) \{[^}]*background: rgb\(223 195 132 \/ \.14\)/);
     assert.match(managerCss, /\.asset-search-wrap \{[^}]*border: 0/);
-    assert.match(managerCss, /\.asset-search \{[\s\S]*?border: 1px solid rgb\(223 195 132 \/ \.2\)/);
+    assert.match(managerCss, /\.asset-search \{[^}]*border: 1px solid rgb\(223 195 132 \/ \.2\)/);
 });
 
 test('QIN-505 AC6: Shift+滚轮即时缩放卡片并保存设置', () => {
