@@ -62,6 +62,7 @@ _RESERVED_SEGMENTS = frozenset({"tmp", "temp", "backup", "draft", "drafts", "han
 _HANDOFF_SEGMENT = re.compile(r"handoff(?:[._-].*)?", re.IGNORECASE)
 _PHASE_SEGMENT = re.compile(r"phase[0-9]+(?:[._-].*)?", re.IGNORECASE)
 _BATCH_SUFFIX = re.compile(r"_b[0-9]+$", re.IGNORECASE)
+_TICKET_CODED_TEST = re.compile(r"c[0-9]+.*_t.*", re.IGNORECASE)
 
 # 只列已存在的路由文件路径；同一领域不得再加第二个顶层路由承载文件。
 _FROZEN_ROUTE_PATHS = frozenset(
@@ -192,6 +193,8 @@ def _path_segment_reasons(path: str) -> tuple[str, ...]:
             test_stem = stem[5:]
             if _PHASE_SEGMENT.fullmatch(test_stem):
                 reasons.add(f"phase测试名:{stem}")
+            if _TICKET_CODED_TEST.fullmatch(test_stem):
+                reasons.add(f"编号测试名:{stem}")
         if "v2" in {part.casefold() for part in re.split(r"[._-]+", stem) if part}:
             reasons.add(f"独立v2记号:{stem}")
         if _BATCH_SUFFIX.search(stem):
@@ -571,6 +574,33 @@ def test_path_segments_reject_only_named_markers_and_use_exact_exceptions() -> N
     assert _path_violations({"tests/contracts/auth/test_phase11_b1_unregistered.py"})
     assert _path_violations({"web/pages/attempt-v2.html"})
     assert _path_violations({"docs/handoff-notes.md"})
+
+
+def test_path_segments_reject_coded_c_t_tests_and_keep_english_words_clean() -> None:
+    # 区分 C<数字> 编号式 c_t 与宽通配 test_c*_t*.py：仅拦编号前缀，不误伤 canvas/chat/card 等英文词
+    coded_old_paths = (
+        "tests/contracts/god_canvas/test_c17_gate_node_topology.py",
+        "tests/contracts/media/test_c13_audio_timing.py",
+        "tests/contracts/test_c4_task_abandon.py",
+        "tests/contracts/test_c4_tasks_pagination.py",
+        "tests/contracts/timeline/test_c12_timeline_manifest.py",
+        "tests/e2e/test_c12_timeline_rough_cut.py",
+        "tests/e2e/test_c16_multi_topology_browser.py",
+        "tests/e2e/test_c7_text_loop_browser.py",
+    )
+    english_word_paths = (
+        "tests/contracts/god_canvas/test_canvas_catalog_and_persistent_tasks.py",
+        "tests/contracts/settings/test_chat_system_prompt_and_tokens.py",
+        "tests/e2e/test_card_meta_tags_browser.py",
+    )
+    violations = _path_violations(coded_old_paths)
+    assert set(violations) == set(coded_old_paths)
+    assert all(
+        any(reason.startswith("编号测试名:") for reason in reasons)
+        for reasons in violations.values()
+    )
+    assert _path_violations({"tests/contracts/test_c1_t.py"})
+    assert not _path_violations(english_word_paths)
 
 
 def test_no_new_path_uses_a_prohibited_segment_or_suffix() -> None:
