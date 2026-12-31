@@ -444,9 +444,12 @@
       font-weight: 700;
     }
   html body.gw-signal.gw-page--episode-pipeline .episode-toast {
-      background: var(--gw-surface-panel);
+      background: #12141a;
       border: 1px solid rgba(223, 195, 132, 0.4);
-      color: var(--gold-light);
+      --gw-bw: 1px;
+      --gw-bs: solid;
+      --gw-bc: rgba(223, 195, 132, 0.4);
+      color: #eddab3;
       box-shadow: 0 10px 25px rgba(0, 0, 0, 0.8);
     }
   /* 8. 隐藏旧版废弃元素与顶栏冗余 */

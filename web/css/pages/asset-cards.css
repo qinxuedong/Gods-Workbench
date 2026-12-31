@@ -216,4 +216,6 @@
   .project-board { min-width:0; }
   /* 看板分组 / 参考画布在 240px 内压缩，去掉大段内边距与灰字说明 */
   .asset-rack-board-extras { display:flex; flex-direction:column; gap:6px; }
+  .script-asset-meta{padding:11px 0;border-top:1px solid var(--line);margin-top:12px}
+  .script-asset-meta span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }

@@ -16,3 +16,16 @@ html[data-theme="light"] #stage-storyboard .storyboard-outline-card {
   --storyboard-card-border: var(--gw-border);
   --storyboard-card-border-hover: var(--gold-glow, var(--gw-line-strong, var(--gw-border)));
 }
+
+/* 零 !important 零特异度 (0,0,0) Toast 边框桥接：压过未入层 Tailwind Preflight，待后续 Tailwind 迁出清理 */
+.episode-toast {
+  border: var(--gw-bw, 1px) var(--gw-bs, solid) var(--gw-bc, rgba(223, 195, 132, 0.4));
+}
+
+/* 剧集空态主卡受控保护（4 处 !important）：对抗白名单外 embeds/episode-pipeline.html:85-89 内联 <style> .champagne-card !important 覆写，恢复原生四边与渐变底，待后续 Tailwind 迁出清理 */
+html:not([data-theme="light"]) body.gw-signal.gw-page--episode-pipeline .empty-pipeline-shell.champagne-card {
+  background: linear-gradient(165deg, rgb(21, 24, 33) 0%, rgb(13, 15, 20) 100%) rgb(13, 15, 20) !important; /* Why: 对抗白名单外 embeds/episode-pipeline.html:86 内联 .champagne-card !important 背景覆写，恢复原生 165deg 渐变底，待后续 Tailwind 迁出清理 */
+  border: 1px solid rgba(223, 195, 132, 0.2) !important; /* Why: 对抗白名单外 embeds/episode-pipeline.html:87 内联 .champagne-card !important 边框覆写，待后续 Tailwind 迁出清理 */
+  border-color: rgba(223, 195, 132, 0.42) rgba(223, 195, 132, 0.2) rgba(223, 195, 132, 0.2) rgba(223, 195, 132, 0.28) !important; /* Why: 恢复原生四边层次 (0.42/0.20/0.20/0.28)，不被内联 0.18 抹平，待后续 Tailwind 迁出清理 */
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important; /* Why: 对抗白名单外 embeds/episode-pipeline.html:88 内联 .champagne-card !important 阴影覆写，待后续 Tailwind 迁出清理 */
+}

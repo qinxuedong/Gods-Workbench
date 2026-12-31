@@ -1,6 +1,5 @@
 @import url('/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026');
 @import url("./asset-layout.css");
-@import url("./asset-tree.css");
 @import url("./asset-cards.css");
 @import url("./asset-detail-shell.css");
 @import url("./asset-drawer.css");

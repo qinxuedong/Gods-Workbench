@@ -451,7 +451,6 @@
   .asset-detail-audio-player > span { flex:0 0 auto; color:#3f4b43; display:flex; align-items:center; gap:6px; font-size: var(--gw-type-label-md); font-weight:800; }
   .asset-detail-audio-player > span svg { width:13px; height:13px; }
   .asset-detail-audio-player b { color:#f05a32; font-weight:950; }
-  .asset-detail-text-zoom,.asset-detail-markdown-tools { display:inline-flex; align-items:center; gap:4px; }
   .asset-detail-text-zoom button { min-width:32px; padding:0 7px; }
   .asset-detail-lut-stage[data-compare="split"] .asset-detail-lut-frame::after { content:""; position:absolute; left:50%; top:0; bottom:0; width:1px; background:rgb(255 255 255 / .9); box-shadow:0 0 0 1px rgb(0 0 0 / .4); }
   .asset-video-storyboard-panel { margin:16px 0 0; min-width:0; background:var(--panel); }

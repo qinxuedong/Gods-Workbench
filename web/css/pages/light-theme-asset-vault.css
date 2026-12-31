@@ -221,6 +221,10 @@ html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-content
   box-shadow: 0 0 0 1px var(--gold-glow), 0 4px 12px rgb(45 42 34 / .12);
   --asset-type-ink: var(--gw-text);
 }
+html[data-theme="light"] body.gw-signal.gw-page--asset-manager .registry-content article.asset-card.registry-card.active {
+  border-color: rgb(146 98 20);
+  box-shadow: 0 0 0 2px rgb(146 98 20 / .48), 0 8px 18px rgb(45 42 34 / .18);
+}
 html[data-theme="light"] body .registry-card.active .asset-card-body,
 html[data-theme="light"] body .registry-card.selected .asset-card-body,
 html[data-theme="light"] body .registry-card.active :is(.asset-card-name, .asset-card-meta, .registry-card-subline, .registry-card-format-inline, .registry-card-source),

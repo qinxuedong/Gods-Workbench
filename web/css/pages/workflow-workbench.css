@@ -15,11 +15,12 @@ html[data-theme="light"] body .workflow-workbench [style*="color: var(--primary)
   color: var(--gold-primary) !important; /* Why: 对抗 workflow 节点属性面板脚本动态写入的内联 style="color:var(--primary)" 在亮底下的低对比度，待后续 Tailwind 迁出清理 */
 }
 
-/* 保护暗色工作流主栏与画布区边框不受未入层 Tailwind Preflight 覆盖，保持与拆前等价的未入层优先级，待后续 Tailwind 迁出清理 */
-:where(html:not([data-theme="light"])) .workflow-workbench :is(.left-bus-sidebar, .center-actuator-rack, .env-diff-drawer, .right-canvas-bay) {
-  border: 1px solid rgba(223, 195, 132, 0.20);
-  border-top: 1px solid rgba(223, 195, 132, 0.40);
-  border-left: 1px solid rgba(223, 195, 132, 0.28);
+/* 零 !important 零特异度 (0,0,0) 自定义属性边框桥接：双主题压过未入层 Tailwind Preflight，保留各面板四边原生层次并让位于 light-theme-workflow-workbench.css，待后续 Tailwind 迁出清理 */
+:where(.workflow-workbench) :where(.left-bus-sidebar, .center-actuator-rack, .env-diff-drawer, .right-canvas-bay, .capsule-runway, .wf-tree-list, .action-deck, .actuator-pane, .canvas-toolbar, .canvas-footer-bar) {
+  border-top: var(--gw-bwt, var(--gw-bw, 1px)) var(--gw-bst, var(--gw-bs, solid)) var(--gw-bct, var(--gw-bc, transparent));
+  border-right: var(--gw-bwr, var(--gw-bw, 1px)) var(--gw-bsr, var(--gw-bs, solid)) var(--gw-bcr, var(--gw-bc, transparent));
+  border-bottom: var(--gw-bwb, var(--gw-bw, 1px)) var(--gw-bsb, var(--gw-bs, solid)) var(--gw-bcb, var(--gw-bc, transparent));
+  border-left: var(--gw-bwl, var(--gw-bw, 1px)) var(--gw-bsl, var(--gw-bs, solid)) var(--gw-bcl, var(--gw-bc, transparent));
 }
 :where(html:not([data-theme="light"])) .workflow-workbench .param-select {
   background-image: none;

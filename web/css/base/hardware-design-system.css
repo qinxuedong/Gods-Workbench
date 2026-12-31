@@ -25,17 +25,61 @@ html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-m
   color: rgb(176, 122, 20) !important; /* Why: 对抗白名单外 assets.html 侧栏内联 <style> 与 side-bus-unified.css 统一文字色覆盖，保障亮色树展开箭头琥珀金可见，待后续 Tailwind 迁出清理 */
 }
 
-/* 保护暗色通用表面边框不受未入层 Tailwind Preflight (*,::before,::after border-width:0;border-color:#e5e7eb) 覆盖，保持 (0,1,0) 未入层等价优先级，待后续 Tailwind 迁出清理 */
-:where(html:not([data-theme="light"])) .champagne-card {
-  border: 1px solid rgba(223, 195, 132, 0.2);
-  border-top: 1px solid rgba(223, 195, 132, 0.4);
-  border-left: 1px solid rgba(223, 195, 132, 0.28);
-}
-:where(html:not([data-theme="light"])) .bay-inset {
-  border: 1px solid rgba(223, 195, 132, 0.12);
+/* 零 !important 零特异度 (0,0,0) 自定义属性边框桥接：双主题压过未入层 Tailwind Preflight (border-width:0;border-color:#e5e7eb)，同时让位于 light-theme-*.css 与 Tailwind 工具类，保留四边原生层次，待后续 Tailwind 迁出清理 */
+:where(.champagne-card, .bay-inset, .recessed-deck-slot) {
+  border-top: var(--gw-bwt, var(--gw-bw, 1px)) var(--gw-bst, var(--gw-bs, solid)) var(--gw-bct, var(--gw-bc, transparent));
+  border-right: var(--gw-bwr, var(--gw-bw, 1px)) var(--gw-bsr, var(--gw-bs, solid)) var(--gw-bcr, var(--gw-bc, transparent));
+  border-bottom: var(--gw-bwb, var(--gw-bw, 1px)) var(--gw-bsb, var(--gw-bs, solid)) var(--gw-bcb, var(--gw-bc, transparent));
+  border-left: var(--gw-bwl, var(--gw-bw, 1px)) var(--gw-bsl, var(--gw-bs, solid)) var(--gw-bcl, var(--gw-bc, transparent));
 }
 
-:where(html:not([data-theme="light"])) body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"])) {
+/* 零 !important 未入层窄屏顶栏折行与主题切换按钮保护：对抗未入层 Tailwind .h-[116px]/.w-8 与 hardware-buttons.css .hw-btn，待后续 Tailwind 迁出清理 */
+@media (max-width: 900px) {
+  .topbar-master-deck:has(> .gw-topbar-wrap-project) { height: auto; }
+  .topbar-master-deck > .gw-topbar-wrap-project.flex { min-width: 0; flex-wrap: wrap; }
+  .topbar-master-deck .gw-topbar-wrap-project > .gw-topbar-msg-slot {
+    order: 1;
+    flex: 0 0 100%;
+    width: 100%;
+    max-width: 100%;
+    min-height: var(--gw-topbar-msg-height);
+    gap: 8px;
+  }
+}
+body .gw-shell-theme-toggle {
+  width: 36px;
+  height: 36px;
+  color: var(--gold-primary);
+}
+
+/* 零 !important 未入层侧栏导航卡保护（特异度 0,2,1 压过 Preflight/Tailwind 工具类/hardware-buttons.css .hw-btn，同时让位于 light-theme-surfaces.css 0,3,3），待后续 Tailwind 迁出清理 */
+.topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) {
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 8px;
+  background: #101319;
+  color: #f8fafc;
+  padding: 8px 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03);
+}
+.topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]):hover {
+  border-color: rgba(223, 195, 132, .4);
+}
+.topbar-master-deck ~ * > aside :is(.tree-node-card.active, [data-section].active, [data-asset-category][aria-pressed="true"]) {
+  background: #14171f;
+  border-color: var(--gold-primary);
+  color: var(--gold-primary);
+  box-shadow: 0 0 8px rgba(223, 195, 132, .12), inset 0 0 0 1px rgba(223, 195, 132, .08);
+}
+
+/* 浅色 .bay-inset 受控保护（3 处 !important）：对抗白名单外 hardware-tokens.css:358-361 的 .bay-inset !important 覆写，待后续 Tailwind 迁出清理 */
+/* 零 !important 未入层 legacy-signal 表单控件边框保护（仅非 gw-shell 嵌入页），对抗其后加载的 tailwind-utilities.css Preflight，待后续 Tailwind 迁出清理 */
+body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"])) {
   border: 1px solid var(--gw-border);
   background: var(--gw-surface-bg);
+}
+
+html[data-theme="light"] body .bay-inset {
+  background: var(--gw-inset-surface) !important; /* Why: 对抗白名单外 hardware-tokens.css:359 的 .bay-inset !important 背景覆写，恢复浅色微凹嵌槽底色，待后续 Tailwind 迁出清理 */
+  border-color: var(--gw-border) !important; /* Why: 对抗白名单外 hardware-tokens.css:360 的 .bay-inset !important 边框色覆写，恢复浅色边框色，待后续 Tailwind 迁出清理 */
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .1), 0 1px 0 rgb(255 255 255 / .8) !important; /* Why: 对抗白名单外 hardware-tokens.css:361 的 .bay-inset !important 阴影覆写，恢复浅色内凹阴影，待后续 Tailwind 迁出清理 */
 }

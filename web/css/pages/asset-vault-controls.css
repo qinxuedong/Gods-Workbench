@@ -88,7 +88,6 @@
     body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-caption-head { color: var(--vault-muted); }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .detail-meta strong { color: var(--vault-text); }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gates { padding: 9px 11px; background: var(--gw-surface-bg); border-bottom-color: var(--vault-line-soft); }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gate { min-height: 54px; }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gate.in_progress { border-color: rgba(34,197,213,.55); }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gate.approved { border-color: rgba(38,186,147,.55); }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gate.blocked { border-color: rgba(239,100,84,.6); }
@@ -114,26 +113,6 @@
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .canvas-asset-group-head strong { color: var(--vault-gold-light); }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .canvas-asset-group-head span { color: #748196; }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .canvas-asset-group-head small { border: 1px solid var(--vault-line-soft); border-radius: 3px; background: var(--gw-surface-bg); color: var(--vault-gold); }
-  body.gw-page--asset-manager .project-directory-template-list-row.is-selected {
-      border-color: color-mix(in srgb, var(--vault-gold) 48%, transparent);
-      background: color-mix(in srgb, var(--vault-gold) 14%, transparent);
-      color: var(--vault-gold);
-    }
-  body.gw-page--asset-manager .project-directory-template-list-row.is-selected small { color: var(--vault-text); }
-  body.gw-page--asset-manager .project-directory-template-editor-grid :is(input, select, textarea) {
-      width: 100%;
-      min-width: 0;
-      box-sizing: border-box;
-      border: 1px solid var(--vault-line-gold);
-      border-radius: var(--vault-radius-control);
-      background: var(--vault-surface);
-      color: var(--vault-text);
-      font: var(--gw-weight-regular) var(--gw-type-body-md)/1.45 var(--gw-font-body);
-    }
-  body.gw-page--asset-manager .project-directory-template-editor-grid :is(input, select) { min-height: 34px; padding: 6px 8px; }
-  body.gw-page--asset-manager .project-directory-template-editor-grid :is(input, select, textarea):focus-visible { border-color: var(--vault-gold); outline: 2px solid color-mix(in srgb, var(--vault-gold) 28%, transparent); outline-offset: 1px; }
-  body.gw-signal.gw-page--asset-manager :is(.storage-settings-modal input,.storage-settings-modal textarea,.storage-settings-modal select,.project-directory-template-sheet textarea) { border-color: var(--vault-line-soft); border-radius: 4px; background: var(--vault-inset); color: var(--vault-text); }
-  body.gw-signal.gw-page--asset-manager :is(.storage-settings-modal input,.storage-settings-modal textarea,.storage-settings-modal select,.project-directory-template-sheet textarea):focus { border-color: var(--vault-gold); outline: none; box-shadow: 0 0 0 1px rgba(223,195,132,.18); }
   /*
     Every asset board uses the same Stitch chassis. The board-specific markup and
      data actions stay intact; only the presentation of the shared work surfaces
@@ -403,6 +382,7 @@
         color: #dce2eb;
         box-shadow: inset 0 1px rgba(255,255,255,.045), 0 7px 18px rgba(0,0,0,.42);
     }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-gate { min-height: 54px; }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-card:hover,
     body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .prompt-card:hover,
     body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .project-entity-card:hover { border-color: var(--vault-gold); box-shadow: 0 0 0 1px rgba(223,195,132,.16), 0 12px 24px rgba(0,0,0,.62); transform: translateY(-2px); }
@@ -436,66 +416,6 @@
         background: linear-gradient(165deg, #161820, var(--gw-inset-surface));
         box-shadow: inset 0 1px rgba(255,255,255,.04);
     }
-  /* Standalone script archive page uses the same chassis without inventing a second UI. */
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts { display: block; background: var(--vault-inset); }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-assets-panel {
-        min-height: 100%;
-        padding: 15px;
-        border: 0;
-        border-radius: 0;
-        background: var(--vault-surface);
-        color: var(--vault-text);
-        background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.016) 0, rgba(255,255,255,.016) 1px, transparent 1px, transparent 5px);
-    }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .asset-workspace-panel-head { padding: 0 0 13px; border-bottom: 1px solid var(--vault-line-soft); }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .asset-panel-kicker { color: var(--vault-gold); font: var(--gw-type-label-md)/1.3 var(--gw-font-mono); letter-spacing: .08em; }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .asset-workspace-panel-head h2 { color: var(--vault-gold-light); font: 700 var(--gw-type-body-lg)/1.15 var(--gw-font-body); }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .asset-workspace-panel-head p { color: var(--gw-text-faint);   font-family:var(--gw-font-body); font-size:var(--gw-type-body-sm); line-height:var(--gw-leading-body-sm); font-weight:var(--gw-weight-medium); letter-spacing:0;}
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .asset-primary-action { min-height: 30px; border: 1px solid var(--vault-gold); border-radius: 4px; background: linear-gradient(180deg,#f8dfb1,#c49b58); color: #171109; box-shadow: 0 4px 10px rgba(223,195,132,.2); }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-asset-grid { grid-template-columns: repeat(auto-fill,minmax(250px,1fr)); gap: 10px; padding-top: 13px; }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-asset-card { border: 1px solid var(--vault-line-soft); border-top-color: var(--vault-line-gold); border-radius: 7px; background: linear-gradient(165deg,var(--vault-card),var(--vault-card-deep)); box-shadow: inset 0 1px rgba(255,255,255,.05), 0 8px 18px rgba(0,0,0,.42); }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-asset-card:hover { border-color: var(--vault-gold); background: linear-gradient(165deg,var(--vault-card),var(--vault-card-deep)); }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts :is(.script-card-title,.script-assets-empty h3) { color: #e3e8f0; }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts :is(.script-card-preview,.script-asset-meta,.script-date,.script-meta-file,.script-meta-project,.script-assets-empty p) { color: var(--gw-text-faint); }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-format-badge { border: 1px solid var(--vault-line-gold); border-radius: 3px; background: rgba(223,195,132,.12); color: var(--vault-gold-light); font: var(--gw-type-label-md) var(--gw-font-mono); }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-asset-meta { border-top-color: var(--vault-line-soft); }
-  body.gw-page--asset-manager .project-directory-template-editor-preview {
-      max-height: 245px;
-      overflow: auto;
-      padding: 10px 11px;
-      border: 1px solid var(--vault-line-soft);
-      border-radius: var(--vault-radius-control);
-      background: var(--vault-surface);
-    }
-  body.gw-page--asset-manager .project-directory-template-editor-preview > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 7px; border-bottom: 1px solid var(--vault-line-soft); }
-  body.gw-page--asset-manager .project-directory-template-editor-preview > header strong { color: var(--vault-text); font-size: var(--gw-type-body-sm); font-weight: var(--gw-weight-semibold); }
-  body.gw-page--asset-manager .project-directory-template-editor-preview > header span { color: var(--vault-muted); font: var(--gw-weight-medium) var(--gw-type-body-sm)/1.2 var(--gw-font-mono); }
-  @media (max-width: 760px) {
-      body.gw-page--asset-manager .project-directory-template-sheet-overlay { padding: 8px; }
-      body.gw-page--asset-manager .project-directory-template-sheet { width: 100%; height: min(900px, calc(100dvh - 16px)); }
-      body.gw-page--asset-manager .project-directory-template-sheet-head { padding: 11px 12px; }
-      body.gw-page--asset-manager .project-directory-template-sheet-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(154px, 31vh) minmax(0, 1fr); }
-      body.gw-page--asset-manager .project-directory-template-sheet-body > aside { border-right: 0; border-bottom: 1px solid var(--vault-line-soft); }
-      body.gw-page--asset-manager .project-directory-template-sheet-body > main { padding: 12px; }
-      body.gw-page--asset-manager .project-directory-template-editor-grid { grid-template-columns: minmax(0, 1fr); }
-      body.gw-page--asset-manager .project-directory-template-editor-wide { grid-column: auto; }
-      body.gw-page--asset-manager :is(.project-directory-template-discard-confirm, .project-directory-template-archive-confirm, .project-directory-template-editor > footer) { align-items: stretch; flex-direction: column; }
-      body.gw-page--asset-manager .project-directory-template-editor > footer > div,
-      body.gw-page--asset-manager :is(.project-directory-template-discard-confirm, .project-directory-template-archive-confirm) > div { width: 100%; }
-      body.gw-page--asset-manager .project-directory-template-editor > footer .asset-btn,
-      body.gw-page--asset-manager :is(.project-directory-template-discard-confirm, .project-directory-template-archive-confirm) .asset-btn { flex: 1 1 132px; }
-    }
-  @media (prefers-reduced-motion: reduce) {
-      body.gw-page--asset-manager .project-directory-template-manager-loading > svg { animation: none; }
-    }
-  /* Floating asset surfaces inherit the same hardware palette. */
-  body.gw-signal.gw-page--asset-manager :is(.storage-settings-modal,.project-directory-template-sheet,.asset-operation-error-overlay > section,.asset-lightbox-dialog,.asset-image-editor-shell) {
-        border-color: var(--vault-line-gold);
-        border-radius: 7px;
-        background: linear-gradient(165deg,var(--vault-card),var(--vault-card-deep));
-        color: var(--vault-text);
-        box-shadow: 0 28px 80px rgba(0,0,0,.72), inset 0 1px rgba(255,255,255,.06);
-    }
   body.gw-signal.gw-page--asset-manager :is(.asset-operation-error-overlay pre,.asset-image-editor-stage) { background: var(--vault-inset); }
   @media (max-width: 1180px) {
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) { grid-template-columns: 220px minmax(0,1fr) 280px; }
@@ -508,16 +428,14 @@
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) > .asset-detail { border: 0; border-bottom: 1px solid var(--vault-line-soft); }
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) > .asset-nav { min-height: 190px; }
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) > .asset-detail { min-height: 320px; }
-        body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts { grid-template-rows: 1fr; }
-    }
+  }
   @media (max-width: 560px) {
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .content-toolbar { align-items: stretch; flex-direction: column; }
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .content-toolbar .asset-tools { width: 100%; }
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-search-wrap { flex: 1 1 100%; min-width: 100%; }
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .asset-grid,
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .prompt-card-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
-        body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-asset-grid { grid-template-columns: 1fr; }
-    }
+  }
   @media (prefers-reduced-motion: reduce) {
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-card,.prompt-card,.project-entity-card,.asset-btn,.asset-icon-btn) { transition: none; }
     }
@@ -553,30 +471,6 @@
     }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-card-name,.prompt-card-title strong,.project-entity-card strong,.project-entity-group > header strong,.canvas-asset-group-head strong) { color: #e3e8f0; }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) :is(.asset-card-meta,.prompt-card-scene,.project-entity-code,.project-entity-card small,.canvas-asset-group-head span) { color: #8f9bad; }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-assets-panel { background: var(--vault-surface); background-image: none; }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-assets-empty {
-        min-height: 420px;
-        margin-top: 12px;
-        border: 1px dashed rgba(223,195,132,.22);
-        border-radius: 6px;
-        background: var(--vault-card);
-    }
-  /*
-    The non-registry boards use the same two-stage left rail as the dashboard:
-     smart filters first, then the board-specific hierarchy.
-    */
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts {
-        grid-template-columns: minmax(230px, 18vw) minmax(0, 1fr);
-    }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts > .asset-smart-filter-panel { grid-column: 1; min-width: 0; }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts > .script-assets-panel { grid-column: 2; min-width: 0; padding: 14px; }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-assets-panel { background: var(--vault-surface); background-image: none; border: 0; }
-  body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts .script-assets-empty { min-height: 360px; margin-top: 10px; }
-  @media (max-width: 900px) {
-        body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts { grid-template-columns: 1fr; grid-template-rows: minmax(190px,auto) minmax(390px,1fr); }
-        body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts > .asset-smart-filter-panel,
-        body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts > .script-assets-panel { grid-column: 1; }
-    }
   @media (min-width: 901px) and (max-width: 1280px) {
         body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) {
             grid-template-rows: minmax(0,1fr);
@@ -585,10 +479,6 @@
             grid-column: auto;
             min-height: 0;
         }
-    }
-  html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry):not(.asset-manager-root-library):not(.asset-manager-root-page-scripts):not(.asset-manager-root-page-projects):not(.asset-manager-root-page-prompts):not(.asset-manager-root-page-lut):not(.asset-manager-root-page-canvas-assets):not(.asset-manager-root-page-workflows):not(.asset-manager-root-page-inbox):not(.asset-manager-root-page-fonts) {
-        /* 内置提示词/画布/工作流/收集箱/字体库等视图首列均收为零宽，不再吃本条三列轨道。 */
-        grid-template-columns: 240px minmax(0,1fr) minmax(280px,320px);
     }
   html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot:is(.asset-manager-root-page-prompts,.asset-manager-root-page-lut,.asset-manager-root-page-canvas-assets,.asset-manager-root-page-workflows) {
         /*
@@ -608,21 +498,9 @@
             grid-template-columns: 0 minmax(0,1fr) 41px;
         }
     }
-  html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts {
-        /* 外壳已承接导航，嵌入剧本页收为单列网格，内容区吃满可用宽度。 */
-        grid-template-columns: minmax(0,1fr);
-    }
-  html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts > :is(.registry-overview-shell,.registry-toolbar) {
-        /* 单列布局下统计条与工具栏跨满唯一列（覆盖三列布局的 2/-1 起点）。 */
-        grid-column: 1 / -1;
-    }
   html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot > :is(.asset-workspace-panel,.script-assets-panel) {
         grid-column: 2 / -1;
         grid-row: 3;
-    }
-  html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts > .script-assets-panel {
-        /* 嵌入剧本页收为单列网格后，内容面板从第 1 列起始吃满余宽。 */
-        grid-column: 1 / -1;
     }
   html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot > :is(.asset-panel.asset-detail,.registry-detail-panel) {
         grid-column: 3;
@@ -680,9 +558,6 @@
             grid-column: 1;
             grid-row: 3;
         }
-        html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts {
-            grid-template-rows: auto auto auto minmax(390px,1fr);
-        }
         html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-library {
             /* 窄屏自定义资源库收为单列自适应，显式覆盖宽屏三列规则，消除内容区落入 0 宽首列塌陷 */
             grid-template-columns: minmax(0,1fr);
@@ -721,7 +596,7 @@
             grid-column: 1;
             grid-row: 4;
         }
-    }
+  }
   @media (max-width: 820px) {
         /*
     ≤820px 时 .content-toolbar 被 asset-manager.css 转成列方向（flex-direction:column），

@@ -560,49 +560,7 @@
   .governance-topbar-entry.has-error { border-color:color-mix(in srgb,var(--asset-type-model) 65%,transparent); color:var(--asset-type-model); }
   /* 建议弹窗由右侧抽屉改为屏幕居中，与其他两颗按钮的居中弹窗一致。 */
   .governance-drawer-overlay { position:fixed; inset:0; z-index:4050; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(3,5,4,.72); backdrop-filter:blur(5px); }
-  .governance-suggestion-drawer { width:min(760px,100%); height:min(86vh,760px); min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr); border:1px solid var(--vault-edge,#4b4435); border-radius:12px; background:linear-gradient(180deg,var(--vault-top,#191d24),var(--vault-bottom,var(--gw-surface-bg))); color:var(--vault-text,var(--text)); box-shadow:0 22px 70px rgba(0,0,0,.54); overflow:hidden; }
-  .governance-suggestion-drawer > header { min-width:0; padding:20px 22px 16px; border-bottom:1px solid var(--vault-edge,#4b4435); display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
-  .governance-suggestion-drawer > header > div { min-width:0; }
   .governance-drawer-kicker { color:var(--vault-accent,var(--gold-primary)); font:700 var(--gw-type-label-sm)/1.3 var(--gw-font-mono); letter-spacing:.08em; }
-  .governance-suggestion-drawer h2 { margin:5px 0 0; font:700 var(--gw-type-headline-sm)/var(--gw-leading-headline-sm) var(--gw-font-body); }
-  .governance-suggestion-drawer > header p { margin:6px 0 0; color:var(--vault-muted,var(--gw-text-muted)); font-size:var(--gw-type-body-sm); line-height:var(--gw-leading-body-sm); }
-  .governance-suggestion-drawer-body { min-height:0; overflow:auto; padding:16px 18px 24px; }
-  .governance-suggestion-groups { display:grid; gap:9px; }
-  .governance-suggestion-group { --governance-asset-color:var(--asset-type-other); border:1px solid var(--vault-edge,#393c43); border-radius:8px; background:linear-gradient(180deg,rgb(255 255 255 / .025),transparent),var(--vault-surface,var(--vault-card,#14171d)); overflow:hidden; }
-  .governance-suggestion-group[data-governance-asset-type="image"],.governance-suggestion-card[data-governance-asset-type="image"] { --governance-asset-color:var(--asset-type-image); }
-  .governance-suggestion-group[data-governance-asset-type="video"],.governance-suggestion-card[data-governance-asset-type="video"] { --governance-asset-color:var(--asset-type-video); }
-  .governance-suggestion-group[data-governance-asset-type="audio"],.governance-suggestion-card[data-governance-asset-type="audio"] { --governance-asset-color:var(--asset-type-audio); }
-  .governance-suggestion-group[data-governance-asset-type="font"],.governance-suggestion-card[data-governance-asset-type="font"] { --governance-asset-color:var(--asset-type-font); }
-  .governance-suggestion-group[data-governance-asset-type="model"],.governance-suggestion-card[data-governance-asset-type="model"] { --governance-asset-color:var(--asset-type-model); }
-  .governance-suggestion-group[data-governance-asset-type="text"],.governance-suggestion-card[data-governance-asset-type="text"] { --governance-asset-color:var(--asset-type-text); }
-  .governance-suggestion-group[data-governance-asset-type="document"],.governance-suggestion-card[data-governance-asset-type="document"] { --governance-asset-color:var(--asset-type-document); }
-  .governance-suggestion-group[data-governance-asset-type="workflow"],.governance-suggestion-card[data-governance-asset-type="workflow"] { --governance-asset-color:var(--asset-type-workflow); }
-  .governance-suggestion-group[data-governance-asset-type="project_file"],.governance-suggestion-card[data-governance-asset-type="project_file"] { --governance-asset-color:var(--asset-type-project_file); }
-  .governance-suggestion-group[data-governance-asset-type="other"],.governance-suggestion-card[data-governance-asset-type="other"] { --governance-asset-color:var(--asset-type-other); }
-  .governance-suggestion-group > summary { min-width:0; padding:12px; display:grid; grid-template-columns:34px minmax(0,1fr) auto auto auto; align-items:center; gap:10px; list-style:none; cursor:pointer; }
-  .governance-suggestion-group > summary::-webkit-details-marker { display:none; }
-  .governance-suggestion-group > summary:focus-visible { outline:2px solid var(--governance-asset-color); outline-offset:-2px; }
-  .governance-suggestion-group-icon { width:32px; height:32px; border:1px solid color-mix(in srgb,var(--governance-asset-color) 55%,transparent); border-radius:7px; background:color-mix(in srgb,var(--governance-asset-color) 12%,transparent); color:var(--governance-asset-color); display:grid; place-items:center; }
-  .governance-suggestion-group-icon svg { width:16px; height:16px; }
-  .governance-suggestion-group-copy { min-width:0; display:grid; gap:3px; }
-  .governance-suggestion-group-copy > strong { color:var(--vault-text,var(--gw-text)); font-size:var(--gw-type-body-md); font-weight:var(--gw-weight-semibold); }
-  .governance-suggestion-group-copy > span,.governance-suggestion-group-copy > small { color:var(--vault-muted,var(--gw-text-muted)); font-size:var(--gw-type-label-md); line-height:1.45; }
-  .governance-suggestion-group-copy > small { color:var(--vault-text,#c1c7cd); }
-  .governance-suggestion-group-count,.governance-suggestion-group-assets { padding:4px 7px; border:1px solid var(--vault-edge,var(--gw-border)); border-radius:5px; color:var(--vault-muted,var(--gw-text-muted)); font:600 var(--gw-type-label-sm)/1.2 var(--gw-font-body); white-space:nowrap; }
-  .governance-suggestion-group-assets { border-color:color-mix(in srgb,var(--governance-asset-color) 42%,transparent); color:var(--governance-asset-color); }
-  .governance-suggestion-no-issue { padding:4px 7px; border:1px solid color-mix(in srgb,var(--asset-type-audio) 42%,transparent); border-radius:5px; color:var(--asset-type-audio); font-size:var(--gw-type-label-sm); font-style:normal; white-space:nowrap; }
-  .governance-suggestion-group-items { padding:0 10px 10px 56px; display:grid; gap:8px; }
-  .governance-suggestion-card { --governance-asset-color:var(--asset-type-other); position:relative; min-width:0; padding:12px; border:1px solid color-mix(in srgb,var(--governance-asset-color) 32%,var(--vault-edge,var(--gw-border))); border-left:3px solid var(--governance-asset-color); border-radius:6px; background:color-mix(in srgb,var(--governance-asset-color) 5%,var(--vault-bottom,var(--gw-surface-bg))); }
-  .governance-suggestion-card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--governance-asset-color); }
-  .governance-suggestion-card-head strong { font-size:var(--gw-type-body-sm); }
-  .governance-suggestion-card-head > span { min-width:0; color:var(--vault-muted,var(--gw-text-muted)); font:var(--gw-type-label-sm)/1.3 var(--gw-font-mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .governance-suggestion-card > p,.governance-suggestion-card > ul { margin:8px 0 0; color:var(--vault-muted,#c1c7cd); font-size:var(--gw-type-body-sm); line-height:1.55; overflow-wrap:anywhere; }
-  .governance-suggestion-card code { color:var(--governance-asset-color); font-family:var(--gw-font-mono); }
-  .governance-suggestion-card-meta { margin-top:9px; display:grid; gap:4px; color:var(--vault-muted,var(--gw-text-muted)); font-size:var(--gw-type-label-md); line-height:1.45; }
-  .governance-suggestion-card-actions { margin-top:10px; display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:7px; }
-  .governance-suggestion-readonly { color:var(--vault-muted,var(--gw-text-muted)); font-size:var(--gw-type-label-md); }
-  .governance-suggestion-card-head { flex-wrap:wrap; }
-  .governance-suggestion-card.is-selected { border-color:var(--vault-accent); box-shadow:inset 0 0 0 1px var(--vault-accent); background:color-mix(in srgb,var(--vault-accent) 9%,var(--vault-bottom)); }
   .governance-dedup-bar { margin:0 10px 10px 56px; padding:10px 12px; border:1px solid var(--vault-edge); border-radius:7px; background:color-mix(in srgb,var(--vault-card,var(--vault-top,#191d24)) 92%,transparent); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; }
   .governance-dedup-bar-copy { min-width:0; flex:1 1 240px; display:grid; gap:4px; }
   .governance-dedup-counts { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
@@ -621,4 +579,200 @@
   .governance-drawer-state > div { min-width:0; flex:1; }
   .governance-drawer-state > div p { margin:4px 0 0; color:var(--vault-muted,var(--gw-text-muted)); font-size:var(--gw-type-body-sm); line-height:1.5; }
   .governance-drawer-state > .hw-btn { flex:0 0 auto; }
+  /* === 注册表工具栏（原分散于 asset-registry-items/asset-storage 聚合归位） === */
+  .registry-toolbar { align-items:center; }
+  .registry-toolbar .content-heading { flex:0 0 150px; }
+  .registry-toolbar-controls { min-width:0; flex:1; display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:5px; }
+  .registry-toolbar [data-transfer-open][hidden] { display:none; }
+  .registry-toolbar .asset-search-wrap { min-width:100px; flex:0 1 105px; width:105px; }
+  .registry-toolbar-group-actions { display:flex; flex:0 0 auto; align-items:center; gap:5px; max-width:100%; margin-left:auto; overflow-x:auto; white-space:nowrap; }
+  .registry-toolbar-shell-actions { display:flex; flex:0 0 auto; align-items:center; gap:5px; }
+  /* 资产勾选框、删除控件、版本缩略条与批量抽屉样式 */
+  .registry-toolbar-group-actions > .hw-btn,
+    .registry-toolbar-shell-actions > .hw-btn { flex:0 0 auto; white-space:nowrap; }
+  /* 排序/分组标签保留文字说明，边框只放在真实 select 上。 */
+  .registry-toolbar-select { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; padding: 0; gap: 5px; border: 0; border-radius: 0; background: transparent; box-shadow: none; transform: none; }
+  .registry-toolbar-select > span { color:var(--gw-text); font-size: var(--gw-type-label-md); }
+  .registry-toolbar-select .asset-sort-select { min-width:72px; height:32px; border:1px solid var(--line); border-radius:7px; background:var(--soft); color:var(--gw-text); padding:0 22px 0 8px; font-size: var(--gw-type-label-md); font-weight:800; }
+  /* 搜索框只保留输入框自身边框，外层标签不再叠加矩形外框。 */
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap {
+      flex: 0 1 calc(12.5% - 22px);
+      width: calc(12.5% - 22px);
+      min-width: 100px;
+      max-width: calc(12.5% - 22px);
+      height: 32px;
+      min-height: 32px;
+      position: relative;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: var(--gw-text-muted);
+      box-shadow: none;
+      padding: 0;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap > :is(i,svg) { position: absolute; z-index: 1; left: 9px; color: var(--gw-keycap-gold); pointer-events: none; }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap .asset-search {
+      box-sizing: border-box;
+      width: 100%;
+      height: 32px;
+      border: 1px solid rgb(223 195 132 / .2);
+      border-radius: 8px;
+      background: linear-gradient(180deg,var(--gw-surface-raised) 0%,var(--gw-surface-panel) 100%);
+      color: var(--gw-text);
+      box-shadow: none;
+      padding: 0 9px 0 30px;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap .asset-search:focus { border-color: rgb(223 195 132 / .55); }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar :is(.registry-toolbar-select, .registry-toolbar-select select, .asset-search) {
+      min-height: 0;
+      max-height: none;
+      font-family: var(--gw-font-body);
+      font-weight: var(--gw-weight-bold);
+      font-size: var(--gw-type-button-sm);
+    }
+  /*
+    排序 / 分组一体化下拉胶囊——标签与当前值收口在同一黑金圆角卡片内。
+     原生 select 的系统下拉无法做圆角与悬浮配色，改为自绘 listbox（菜单见下方规则）。
+    */
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 32px;
+      min-height: 32px;
+      padding: 0 8px;
+      border: 1px solid var(--vault-line);
+      border-radius: 7px;
+      background: linear-gradient(180deg,var(--vault-top),var(--vault-bottom));
+      box-shadow: inset 0 1px rgb(255 255 255 / .045), 0 1px 2px rgb(0 0 0 / .38);
+      transform: none;
+      transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+      color: var(--vault-text);
+      cursor: pointer;
+      user-select: none;
+    }
+  /* 悬浮 / 展开时高亮整颗圆角按钮的描边（底板与工具栏其它按钮同一材质，不再额外浮起）。 */
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select:is(:hover,:focus-within,.is-open) {
+      border-color: var(--vault-accent);
+      background: linear-gradient(180deg,var(--vault-top),var(--vault-bottom));
+      box-shadow: inset 0 1px rgb(255 255 255 / .06), 0 1px 3px rgb(0 0 0 / .42);
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select > span {
+      display: flex;
+      align-items: center;
+      height: 32px;
+      min-height: 0;
+      padding: 0;
+      line-height: 1;
+      color: var(--vault-muted);
+      white-space: nowrap;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select:is(:hover,:focus-within,.is-open) > span { color: var(--vault-text); }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select > svg {
+      width: 12px;
+      height: 12px;
+      flex: 0 0 auto;
+      color: var(--vault-muted);
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select:is(:hover,:focus-within,.is-open) > svg { color: var(--gw-keycap-gold); }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-trigger {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-start;
+      /* 固定最小宽度：切换 2~4 字选项时胶囊不抖动（对齐原生 select 的等宽行为）。 */
+      min-width: 4em;
+      height: 22px;
+      min-height: 0;
+      max-height: none;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      transform: none;
+      color: var(--vault-text);
+      font-family: var(--gw-font-body);
+      font-size: var(--gw-type-button-sm);
+      font-weight: var(--gw-weight-bold);
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select:is(:hover,:focus-within,.is-open) .registry-select-trigger { color: var(--vault-text); }
+  /* 去掉系统焦点方框：键盘焦点由整颗胶囊的金色描边表达。 */
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select :is(.registry-select-trigger,.registry-select-option):is(:focus,:focus-visible) {
+      outline: none;
+      outline-offset: 0;
+      box-shadow: none;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 90;
+      display: none;
+      width: max-content;
+      min-width: 100%;
+      padding: 4px;
+      border: 1px solid rgb(223 195 132 / .26);
+      border-radius: 10px;
+      background: linear-gradient(180deg,var(--gw-surface-raised),var(--gw-control-bg));
+      box-shadow: 0 18px 38px rgb(0 0 0 / .62), inset 0 1px rgb(255 255 255 / .05);
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select.is-open .registry-select-menu { display: block; }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select[data-registry-select-capsule="group"] .registry-select-menu { left: auto; right: 0; }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-menu[hidden] { display: none; }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      width: 100%;
+      min-height: 30px;
+      margin: 0;
+      padding: 6px 10px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      box-shadow: none;
+      transform: none;
+      color: var(--gw-text);
+      font-family: var(--gw-font-body);
+      font-size: var(--gw-type-button-sm);
+      font-weight: var(--gw-weight-regular);
+      line-height: 1.2;
+      text-align: left;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color .12s ease, color .12s ease;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option + .registry-select-option { margin-top: 1px; }
+  /* 悬浮用淡金底，不出现系统蓝。 */
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option:is(:hover,:focus-visible) {
+      background: rgb(223 195 132 / .14);
+      color: var(--gold-flare);
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option.is-selected {
+      background: rgb(223 195 132 / .1);
+      color: var(--gw-keycap-gold);
+      font-weight: var(--gw-weight-bold);
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-layout-switch {
+      height: auto;
+      min-height: 0;
+      padding: 3px;
+      gap: 0;
+      border: 1px solid rgb(255 255 255 / .08);
+      border-radius: 8px;
+      background: #07080c;
+      box-shadow: inset 0 2px 5px rgb(0 0 0 / .95),0 1px 0 rgb(255 255 255 / .05);
+    }
+  html.vault-shell-embedded .asset-manager-root.asset-tree-layout > :is(.registry-overview-shell,.registry-toolbar,.asset-content) { grid-column:2; }
+  .registry-toolbar :is(.governance-topbar-count,[data-unassigned-count]) { color:var(--faint); font:700 var(--gw-type-label-sm)/1 var(--gw-font-mono); font-variant-numeric:tabular-nums; }
+  @media (max-width: 820px) {
+        .registry-toolbar-controls { width:100%; justify-content:flex-start; flex-wrap:wrap; }
+        .registry-toolbar .asset-search-wrap { width:100%; max-width:none; }
+        .registry-toolbar-actions { flex:1 1 100%; }
+  }
 }

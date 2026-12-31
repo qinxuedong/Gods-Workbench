@@ -7,8 +7,11 @@
       flex-direction: column;
       gap: 5px;
       padding: 6px 8px;
-      background: var(--gw-surface-bg);
+      background: #080a0e;
       border: 1px solid rgba(223, 195, 132, 0.12);
+      --gw-bwt: 1px; --gw-bwr: 1px; --gw-bwb: 1px; --gw-bwl: 1px;
+      --gw-bst: solid; --gw-bsr: solid; --gw-bsb: solid; --gw-bsl: solid;
+      --gw-bct: rgba(223, 195, 132, 0.12); --gw-bcr: rgba(223, 195, 132, 0.12); --gw-bcb: rgba(223, 195, 132, 0.12); --gw-bcl: rgba(223, 195, 132, 0.12);
       border-radius: 8px;
       box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.95);
       min-height: 0;
@@ -326,6 +329,8 @@
   .workflow-workbench .wf-tree-list{
       padding-left: 2px;
       border-left: none;
+      --gw-bwl: 0px;
+      --gw-bsl: none;
       gap: 6px;
     }
   .workflow-workbench .wf-folder-group{
