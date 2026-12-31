@@ -19,3 +19,9 @@ html[data-theme="light"] body .project-card-item.active {
   background: linear-gradient(135deg, rgba(176, 122, 20, 0.12) 0%, rgba(255, 254, 250, 0.98) 100%) !important; /* Why: 覆盖白名单外项目页内联样式中 .project-card-item.active 的暗色渐变 !important */
   box-shadow: 0 8px 20px rgba(45, 42, 34, 0.12), 0 0 0 1px rgba(176, 122, 20, 0.25) !important; /* Why: 同步收敛项目选中卡片在亮底上的投影对比 */
 }
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"],
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"]:hover,
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"]:focus-visible,
+html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"] > svg {
+  color: rgb(176, 122, 20) !important; /* Why: 置于 assets.html 加载的共享外壳样式中，对抗侧栏统一文字色覆盖并保障亮色树展开箭头琥珀金可见 */
+}

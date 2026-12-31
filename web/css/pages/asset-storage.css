@@ -211,7 +211,7 @@
   .registry-toolbar-group-actions > .hw-btn,
     .registry-toolbar-shell-actions > .hw-btn { flex:0 0 auto; white-space:nowrap; }
   /* 排序/分组标签保留文字说明，边框只放在真实 select 上。 */
-  .registry-toolbar-select { position:relative; flex:0 0 auto; display:inline-flex; align-items:center; padding:0; gap:5px; border:0; border-radius:0; background:transparent; box-shadow:none; transform:none; }
+  .registry-toolbar-select { position: relative; flex: 0 0 auto; display: inline-flex; align-items: center; padding: 0; gap: 5px; border: 0; border-radius: 0; background: transparent; box-shadow: none; transform: none; }
   .registry-toolbar-select > span { color:var(--gw-text); font-size: var(--gw-type-label-md); }
   .registry-toolbar-select .asset-sort-select { min-width:72px; height:32px; border:1px solid var(--line); border-radius:7px; background:var(--soft); color:var(--gw-text); padding:0 22px 0 8px; font-size: var(--gw-type-label-md); font-weight:800; }
   .registry-nav .registry-facets > .registry-facet-section > .registry-facet-title,

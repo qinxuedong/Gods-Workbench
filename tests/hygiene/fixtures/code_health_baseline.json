@@ -281,7 +281,7 @@
   "css_important_total": 1530,
   "css_important_files": {
     "web/css/base/hardware-buttons.css": 159,
-    "web/css/base/hardware-design-system.css": 4,
+    "web/css/base/hardware-design-system.css": 5,
     "web/css/base/hardware-tokens.css": 67,
     "web/css/base/side-bus-unified.css": 52,
     "web/css/base/workspace-pages.css": 23,
@@ -296,7 +296,6 @@
     "web/css/pages/asset-review.css": 30,
     "web/css/pages/asset-share.css": 47,
     "web/css/pages/asset-transfer.css": 14,
-    "web/css/pages/asset-vault.css": 1,
     "web/css/pages/canvas-list.css": 278,
     "web/css/pages/canvas-overview.css": 204,
     "web/css/pages/canvas-workspace.css": 24,

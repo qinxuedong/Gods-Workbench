@@ -3,11 +3,3 @@
 @import url("./asset-vault-detail.css");
 @import url("./light-theme-asset-vault.css");
 @import url("./light-theme-asset-vault-viewers.css");
-
-/* 最小受控非入层保护：对抗白名单外侧栏统一文字色 !important 覆盖 */
-html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"],
-html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"]:hover,
-html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"]:focus-visible,
-html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"] > svg {
-  color: rgb(176, 122, 20) !important; /* Why: 对抗白名单外侧栏统一文字色 !important 覆盖，保障亮色树展开箭头琥珀金像素可见 */
-}
