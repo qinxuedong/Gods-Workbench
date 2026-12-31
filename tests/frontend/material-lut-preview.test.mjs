@@ -13,6 +13,16 @@ import {
 } from '../../web/js/modules/asset-manager/lut-preview.js';
 
 const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
+
+async function waitFor(predicate, timeout = 5000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+        if (predicate()) return true;
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    return predicate();
+}
+
 const cube = name => read(`web/vendor/luts/${name}`);
 const manager = [
     '../../web/js/modules/asset-manager.js',
@@ -460,12 +470,16 @@ test('QIN-580：LUT 不计入资产总量，但保留顶栏导航卡（排在提
     // 主渲染分发统一收口到 renderActiveAssetView() 后，按 qin-547 / qin-578 同口径改为
     // 等价行为断言：真实执行汇聚点，断言 LUT 看板确实调用 renderLutManager；不删除、不 skip、不削弱。
     const lutHost = await createAssetViewHost({tab: 'lut'});
-    // LUT 页独有的空态文案只由 renderLutManager 输出：出现即证明该看板走的是 LUT 渲染器。
-    assert.ok(
-        lutHost.root.innerHTML.includes('暂无 LUT'),
-        'LUT 看板应由主渲染分发执行 renderLutManager',
-    );
-    lutHost.dispose();
+    try {
+        // LUT 页独有的空态文案只由 renderLutManager 输出：出现即证明该看板走的是 LUT 渲染器。
+        await waitFor(() => lutHost.root.innerHTML.includes('暂无 LUT'));
+        assert.ok(
+            lutHost.root.innerHTML.includes('暂无 LUT'),
+            'LUT 看板应由主渲染分发执行 renderLutManager',
+        );
+    } finally {
+        lutHost.dispose();
+    }
     assert.match(manager, /function renderLutManager\(\)\{/);
     assert.match(manager, /function lutLibraryAssets\(\)\{/);
     assert.match(manager, /registryAssetCategory\(item\) === 'lut'/);

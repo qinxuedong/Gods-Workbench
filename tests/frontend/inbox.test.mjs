@@ -98,6 +98,15 @@ const source = [
 ].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
+async function waitFor(predicate, timeout = 5000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+        if (predicate()) return true;
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    return predicate();
+}
+
 function functionSource(name){
     const marker = `function ${name}(`;
     const start = source.indexOf(marker);
@@ -159,11 +168,18 @@ test('AC1/AC2: 收集箱视图读取真实接口并区分三类来源', async ()
     // 主渲染分发统一收口到 renderActiveAssetView()，改为真实执行汇聚点并断言落点，
     // 意图（主渲染分发接入收集箱）不变，且不再依赖源码字面量。
     const inboxHost = await createAssetViewHost({tab: 'inbox'});
-    assert.ok(inboxHost.root.innerHTML.includes('inbox-content'), '主渲染分发应接入收集箱');
-    inboxHost.dispose();
+    try {
+        await waitFor(() => inboxHost.root.innerHTML.includes('inbox-content'));
+        assert.ok(inboxHost.root.innerHTML.includes('inbox-content'), '主渲染分发应接入收集箱');
+    } finally {
+        inboxHost.dispose();
+    }
     const registryHost = await createAssetViewHost({tab: 'registry'});
-    assert.ok(!registryHost.root.innerHTML.includes('inbox-content'), '总览不得误调收集箱渲染');
-    registryHost.dispose();
+    try {
+        assert.ok(!registryHost.root.innerHTML.includes('inbox-content'), '总览不得误调收集箱渲染');
+    } finally {
+        registryHost.dispose();
+    }
 });
 
 test('AC1: 设置里可改位置并提示是否迁移已有文件', () => {

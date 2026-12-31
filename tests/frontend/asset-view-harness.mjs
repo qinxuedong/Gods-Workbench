@@ -712,21 +712,28 @@ function installHost({embedded = true, theme = 'dark', boards = MOUNTED_BOARD, f
         return fetchImpl ? fetchImpl(url, init, entry) : defaultFetch(url, init);
     });
 
-    // 只停止宿主计时器与后续调度，供 dispose 使用：全局桩（document 等）保留到下一次
-    // installHost 或 after 钩子，避免测试末尾已排队的微任务/动态导入访问已卸载全局。
+    const timerKeys = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask'];
+    const restoreSaved = key => {
+        if (!saved.has(key)) return;
+        const descriptor = saved.get(key);
+        saved.delete(key);
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else delete globalThis[key];
+    };
+    // 只停止宿主计时器并交还原生计时器，供 dispose 使用：全局桩（document 等）保留到下一次
+    // installHost 或 after 钩子，避免测试末尾已排队的微任务/动态导入访问已卸载全局；计时器
+    // 必须还原，否则 dispose 后测试代码的 await setTimeout 会落到已停用的包装器上永不兑现。
     const stopTimers = () => {
         timersDisposed = true;
         for (const id of pendingTimeouts) nativeClearTimeout(id);
         for (const id of pendingIntervals) nativeClearInterval(id);
         pendingTimeouts.clear();
         pendingIntervals.clear();
+        for (const key of timerKeys) restoreSaved(key);
     };
     uninstallHost = () => {
         stopTimers();
-        for (const [key, descriptor] of saved) {
-            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-            else delete globalThis[key];
-        }
+        for (const key of [...saved.keys()]) restoreSaved(key);
     };
     return {document, root: document.getElementById('assetManagerRoot'), storage: storageApi, requests, stopTimers};
 }
