@@ -643,4 +643,45 @@
         opacity:.72;
     }
   .asset-detail-thumbnail-fallback { width:min(960px,100%); height:min(720px,100%); min-height:300px; border:1px solid rgba(255,255,255,.28); background:var(--gw-text); overflow:hidden; }
+.asset-detail-video-controls {
+        position: static;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+  .asset-detail-video-controls button.asset-detail-video-play {
+        flex: 0 0 34px;
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        border-radius: 50%;
+        /* 双层倒角：外环暗金属壳 + 内圈金属盘，金色仅做边缘背光 */
+        background: linear-gradient(180deg, #1b1f28 0%, var(--gw-surface-bg) 100%);
+        border: 1px solid rgba(250, 226, 200, 0.32);
+        box-shadow:
+            0 2px 6px rgba(0, 0, 0, 0.85),
+            0 0 10px rgba(223, 195, 132, 0.18),
+            inset 0 1px 0 rgba(255, 255, 255, 0.22);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        color: var(--gw-keycap-flare);
+    }
+  .asset-detail-video-controls button.asset-detail-video-play .hw-play-tactile-inner {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: radial-gradient(circle at 50% 35%, #2b3140 0%, #141821 62%, #0a0c11 100%);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        box-shadow:
+            inset 0 1px 0 rgba(255, 255, 255, 0.28),
+            inset 0 -1px 2px rgba(0, 0, 0, 0.9),
+            0 1px 2px rgba(0, 0, 0, 0.8);
+        color: var(--gw-keycap-flare);
+        transition: all 0.15s ease;
+    }
 }

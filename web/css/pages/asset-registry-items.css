@@ -391,146 +391,8 @@
   .asset-manager-root.asset-tree-layout.asset-manager-root-page-lut.registry-detail-collapsed {
         grid-template-columns:240px minmax(0,1fr) 44px;
     }
-  .asset-detail-media-version-history .registry-detail-image-version.asset-detail-media-version-card {
-        position:relative;
-        grid-template-columns:minmax(0,1fr) repeat(2,30px);
-        padding-right:7px;
-        border:0;
-        border-radius:9px;
-        background:transparent;
-        box-shadow:none;
-        overflow:visible;
-    }
-  .asset-detail-media-version-history .registry-detail-image-version.asset-detail-media-version-card.is-selected {
-        background:var(--gw-surface-panel);
-        color:var(--vault-gold,var(--gold-primary));
-    }
-  .asset-detail-media-version-history .registry-detail-image-version.asset-detail-media-version-card.is-hidden {
-        opacity:1;
-    }
   .asset-manager-root.asset-manager-root-library { position:relative; grid-template-columns:360px minmax(0,1fr) var(--registry-detail-width,360px); }
   .asset-manager-root.asset-manager-root-library.registry-detail-collapsed { grid-template-columns:360px minmax(0,1fr) 44px; }
-  #storageSettingsBtn span { transform:translateY(1.5px); }
-  .asset-detail-viewer-body.asset-detail-media-library-layout { grid-template-columns:minmax(0,1fr) var(--media-library-width,420px); }
-  .asset-detail-viewer-body.asset-detail-media-library-collapsed { grid-template-columns:minmax(0,1fr) 44px; }
-  .asset-detail-media-library { position:relative; min-width:0; min-height:0; border-left:1px solid var(--text); background:var(--panel); overflow:visible; display:grid; }
-  .asset-detail-media-sidebar.is-library-view { grid-template-rows:38px auto 42px 32px minmax(0,1fr); }
-  /* 详情栏与画布可视区同顶对齐，不越过画布工具栏。 */
-  .asset-detail-viewer-body.asset-detail-media-library-layout > .asset-detail-media-sidebar { margin-top:var(--detail-canvas-toolbar-height,82px); height:calc(100% - var(--detail-canvas-toolbar-height,82px)); }
-  .asset-detail-media-library-resizer { position:absolute; z-index:8; left:-6px; top:0; bottom:0; width:12px; cursor:ew-resize; touch-action:none; outline:none; }
-  .asset-detail-media-library-resizer::after { content:""; position:absolute; left:5px; top:0; bottom:0; width:2px; background:transparent; }
-  .asset-detail-media-library-resizer:hover::after,.asset-detail-media-library-resizer:focus-visible::after,.asset-detail-media-library-resizer.is-resizing::after { background:var(--gw-accent); }
-  .asset-detail-media-library-controls { min-width:0; padding:10px; border-bottom:1px solid var(--line-2); display:grid; gap:8px; }
-  .asset-detail-media-library-search { min-width:0; height:32px; border:1px solid var(--line); background:var(--soft); display:grid; grid-template-columns:30px minmax(0,1fr); align-items:center; }
-  .asset-detail-media-library-search:focus-within { border-color:var(--gw-accent); }
-  .asset-detail-media-library-search svg { width:14px; height:14px; justify-self:center; color:var(--muted); }
-  .asset-detail-media-library-search input { min-width:0; width:100%; height:30px; padding:0 8px 0 0; border:0; outline:0; background:transparent; color:var(--text); font-size: var(--gw-type-body-lg); }
-  .asset-detail-media-library-controls > div { min-width:0; display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1.35fr) minmax(92px,.65fr); gap:7px; }
-  .asset-detail-media-library-controls > div > label { min-width:0; display:grid; gap:4px; color:var(--muted); font-size: var(--gw-type-body-sm); font-weight:850; }
-  .asset-detail-media-library-controls select { min-width:0; width:100%; height:34px; padding:0 24px 0 7px; border:1px solid var(--line); border-radius:0; background:var(--soft); color:var(--text); outline:none; font: 800 var(--gw-type-body-md)/1 var(--gw-font-body); }
-  .asset-detail-media-library-controls select:focus-visible { border-color:var(--gw-accent); outline:1px solid var(--gw-accent); }
-  .asset-detail-media-library-size { min-width:0; padding:0 10px; border-bottom:1px solid var(--line-2); display:grid; grid-template-columns:auto minmax(70px,1fr) 46px; align-items:center; gap:8px; color:var(--muted); font-size: var(--gw-type-body-md); font-weight:800; }
-  .asset-detail-media-library-size input { width:100%; height:18px; margin:0; appearance:none; -webkit-appearance:none; background:transparent; cursor:pointer; }
-  .asset-detail-media-library-size input::-webkit-slider-runnable-track { height:2px; background:var(--line); }
-  .asset-detail-media-library-size input::-webkit-slider-thumb { width:12px; height:12px; margin-top:-5px; border:0; border-radius:50%; background:var(--gw-accent); appearance:none; -webkit-appearance:none; }
-  .asset-detail-media-library-size input::-moz-range-track { height:2px; border:0; background:var(--line); }
-  .asset-detail-media-library-size input::-moz-range-thumb { width:12px; height:12px; border:0; border-radius:50%; background:var(--gw-accent); }
-  .asset-detail-media-library-size output { color:var(--text); text-align:right; font: 850 var(--gw-type-body-md)/1 var(--gw-font-mono); }
-  .asset-detail-media-library-summary { min-width:0; padding:0 10px; border-bottom:1px solid var(--line-2); display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--muted); font-size: var(--gw-type-body-sm); font-weight:750; }
-  .asset-detail-media-library-summary span,.asset-detail-media-library-summary small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .asset-detail-media-library-summary b { color:var(--text); font-weight:900; }
-  .asset-detail-media-library-grid { min-height:0; padding:10px; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill,var(--media-library-thumb-size,156px)); grid-auto-rows:max-content; align-content:start; justify-content:start; gap:9px; }
-  .asset-detail-media-library-grid article { position:relative; width:var(--media-library-thumb-size,156px); min-width:0; border:1px solid var(--line); background:var(--card); cursor:grab; overflow:hidden; }
-  .asset-detail-media-library-grid article:hover,.asset-detail-media-library-grid article:focus-visible { border-color:var(--gw-accent); outline:none; }
-  .asset-detail-media-library-grid article:active { cursor:grabbing; }
-  .asset-detail-media-library-grid article > div { position:relative; width:100%; aspect-ratio:1; background:var(--soft); overflow:hidden; }
-  .asset-detail-media-library-grid article.is-on-canvas > div::after { content:""; position:absolute; z-index:2; inset:0; background:rgba(255,90,38,.2); box-shadow:inset 0 0 0 3px var(--gw-accent); pointer-events:none; }
-  .asset-detail-media-library-grid article > div img,.asset-detail-media-library-grid article > div video { width:100%; height:100%; object-fit:cover; }
-  .asset-detail-media-library-grid article > b { position:absolute; left:4px; top:4px; min-height:22px; padding:0 6px; background:rgba(18,22,20,.88); color:var(--gw-text); display:flex; align-items:center; font-size: var(--gw-type-body-sm); font-weight:900; }
-  .asset-detail-media-library-grid article > span { display:block; padding:8px 9px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size: var(--gw-type-body-md); font-weight:800; }
-  .asset-detail-media-library-grid article > small { position:absolute; right:4px; top:4px; min-height:22px; padding:0 6px; background:var(--gw-accent); color:var(--gw-text); display:flex; align-items:center; font-size: var(--gw-type-body-sm); font-weight:var(--gw-weight-regular);  line-height:var(--gw-leading-body-sm);}
-  .asset-detail-media-library-grid article.is-on-canvas { border-color:var(--gw-line-strong); }
-  .asset-detail-media-library-grid article.is-selected { border-color:var(--gw-accent); box-shadow:inset 0 0 0 2px var(--gw-accent); }
-  .asset-detail-media-library.is-collapsed { min-width:44px; grid-template-rows:minmax(0,1fr); }
-  .asset-detail-audio-library { min-width:0; min-height:0; background:var(--panel); display:grid; grid-template-rows:54px minmax(0,1fr); overflow:hidden; }
-  .asset-detail-audio-library > header { padding:0 18px 0 22px; border-bottom:1px solid var(--line-2); display:flex; align-items:center; justify-content:space-between; }
-  .asset-detail-audio-library > header div { display:flex; flex-direction:column; gap:2px; }
-  .asset-detail-audio-library > header strong { color:var(--text); font-size: var(--gw-type-body-sm); font-weight:950; }
-  .asset-detail-audio-library > header span { color:var(--muted); font-size: var(--gw-type-label-md); font-weight:750; }
-  .asset-detail-audio-library > header em { min-width:26px; height:24px; padding:0 7px; border:1px solid var(--line-2); color:var(--text); font-size: var(--gw-type-label-md); font-style:normal; font-weight:900; display:grid; place-items:center; }
-  .registry-lut-thumb-badge { position:absolute; left:7px; bottom:7px; display:inline-flex; align-items:center; gap:4px; padding:1px 7px; background:rgba(15,19,17,.78); color:var(--gw-text); font:800 var(--gw-type-label-md)/1.5 var(--gw-font-mono); letter-spacing:.06em; }
-  .registry-lut-thumb-badge svg { width:11px; height:11px; color:#f05a32; }
-  .registry-lut-thumb.is-ready .registry-lut-thumb-badge { background:rgba(15,19,17,.6); }
-  /* LUT 详情查看器对齐黑金硬件标准——全部消费语义令牌与 rgb 通道，主名称 14/22/500，辅助 12/18/400，强调色统一为香槟金。 */
-  .asset-detail-lut-library { min-width:0; min-height:0; border:1px solid var(--line); border-right:0; background:var(--panel); display:grid; grid-template-rows:58px minmax(0,1fr); overflow:hidden; }
-  .asset-detail-lut-library > header { min-width:0; padding:0 12px; border-bottom:1px solid var(--line-2); display:flex; align-items:center; justify-content:space-between; gap:8px; }
-  .asset-detail-lut-library > header div { min-width:0; }
-  .asset-detail-lut-library > header strong,.asset-detail-lut-library > header span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .asset-detail-lut-library > header strong { color:var(--text); font-size:var(--gw-type-body-md); line-height:var(--gw-leading-body-md); font-weight:var(--gw-weight-medium); }
-  .asset-detail-lut-library > header span { margin-top:3px; color:var(--muted); font-size:var(--gw-type-label-md); font-weight:var(--gw-weight-regular); }
-  .asset-detail-lut-library > header em { min-width:26px; height:23px; border:1px solid var(--line-2); border-radius:4px; color:var(--text); display:grid; place-items:center; font-size:var(--gw-type-label-md); font-style:normal; font-weight:var(--gw-weight-medium); }
-  .storage-settings-overlay { position:fixed; inset:0; z-index:120; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(15,23,42,.42); backdrop-filter:blur(12px); color:var(--text); color-scheme:light; }
-  .storage-settings-modal { width:min(1120px, 96vw); max-height:min(840px, 92vh); display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--line); border-radius:18px; background:var(--panel); box-shadow:0 28px 80px rgba(15,23,42,.28); }
-  .storage-settings-modal-compact { width:min(780px, 94vw); }
-  .storage-settings-head { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:16px 18px; border-bottom:1px solid var(--line); }
-  .storage-settings-head strong { display:block; color:var(--text); font-size: var(--gw-type-body-lg); font-weight:950; }
-  .storage-settings-head span { display:block; margin-top:4px; color:var(--muted); font-size: var(--gw-type-body-sm); font-weight:700; }
-  .storage-settings-head button { width:34px; height:34px; border-radius:10px; display:flex; align-items:center; justify-content:center; color:var(--muted); background:var(--soft); }
-  .storage-settings-modal :is(button,input,select,textarea):focus-visible { outline:2px solid var(--strong); outline-offset:2px; }
-  .asset-pref-editor .storage-dir-row + .storage-dir-row { margin-top:10px; }
-  .storage-dir-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
-  .storage-dir-row { min-width:0; display:flex; flex-direction:column; gap:6px; }
-  /* 输入框 + 选夹按钮组合条：与目录设置页同一套行布局，浮窗内也保持一致。 */
-  .storage-dir-row .directory-input-row { display:flex; align-items:stretch; gap:6px; min-width:0; }
-  .storage-dir-row .directory-input-row input { flex:1 1 auto; min-width:0; }
-  .storage-dir-row .directory-input-row .directory-picker-btn { flex:0 0 auto; }
-  .storage-dir-row span { color:var(--muted); font-size: var(--gw-type-label-md); font-weight:900; }
-  .storage-dir-row input { width:100%; height:36px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--text); padding:0 10px; font-size: var(--gw-type-body-sm); font-weight:700; outline:none; }
-  .storage-dir-row select { width:100%; height:36px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--text); padding:0 10px; font-size: var(--gw-type-body-sm); font-weight:700; outline:none; }
-  .storage-dir-row textarea { width:100%; min-height:70px; border:1px solid var(--line); border-radius:10px; background:var(--soft); color:var(--text); padding:9px 10px; font-size: var(--gw-type-body-sm); line-height:1.5; font-weight:700; outline:none; resize:vertical; }
-  .storage-settings-actions { display:flex; justify-content:flex-end; padding:0 18px 12px; border-bottom:1px solid var(--line); }
-  .storage-settings-actions.inline { padding:12px 0 0; border-bottom:0; }
-  .storage-file-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 18px; border-bottom:1px solid var(--line); }
-  .storage-tabs { display:flex; gap:6px; padding:3px; border:1px solid var(--line); border-radius:11px; background:var(--soft); }
-  .storage-tabs button { height:30px; padding:0 11px; border-radius:8px; color:var(--muted); font-size: var(--gw-type-body-sm); font-weight:850; }
-  .storage-tabs button.active { background:var(--panel); color:var(--text); box-shadow:0 1px 2px rgba(15,23,42,.08); }
-  .storage-file-actions { display:flex; align-items:center; gap:8px; }
-  .storage-file-grid { flex:1; min-height:0; overflow:auto; padding:16px 18px; display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:12px; align-content:start; background:var(--soft); }
-  .storage-file-card { position:relative; min-width:0; display:flex; flex-direction:column; gap:6px; padding:8px; border:1px solid var(--line); border-radius:12px; background:var(--panel); cursor:pointer; }
-  .storage-file-card.selected { border-color:var(--text); box-shadow:0 0 0 2px rgba(15,23,42,.08); }
-  .storage-file-card input { position:absolute; left:8px; top:8px; z-index:2; }
-  .storage-file-card img { width:100%; aspect-ratio:1/1; object-fit:cover; border-radius:9px; background:var(--soft); }
-  .storage-file-card span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-size: var(--gw-type-label-md); font-weight:850; }
-  .storage-file-card em { color:var(--muted); font-size: var(--gw-type-label-md); font-style:normal; font-weight:700; }
-  .storage-empty { grid-column:1/-1; padding:48px 12px; color:var(--muted); text-align:center; font-size: var(--gw-type-body-sm); font-weight:var(--gw-weight-regular);  line-height:var(--gw-leading-body-sm);}
-  .storage-load-more { grid-column:1/-1; padding:12px; color:var(--muted); text-align:center; font-size: var(--gw-type-label-md); font-weight:850; }
-  .storage-load-more.done { color:var(--faint); }
-  .theme-dark .storage-settings-overlay { background:rgba(0,0,0,.62); color-scheme:dark; }
-  .theme-dark .storage-settings-modal { border-color:var(--line); background:var(--panel); box-shadow:0 28px 90px rgba(0,0,0,.54); }
-  .theme-dark .storage-settings-head,
-    .theme-dark .asset-pref-tabs,
-    .theme-dark .asset-pref-section,
-    .theme-dark .storage-file-head { border-color:var(--line); }
-  .theme-dark .storage-settings-head button,
-    .theme-dark .asset-pref-tabs,
-    .theme-dark .asset-pref-editor,
-    .theme-dark .storage-file-grid { background:var(--soft); }
-  .theme-dark .asset-pref-fold,
-    .theme-dark .storage-file-card { background:var(--card); }
-  .theme-dark .asset-pref-tabs button,
-    .theme-dark .storage-tabs button { color:var(--muted); background:transparent; }
-  .theme-dark .asset-pref-tabs button:hover,
-    .theme-dark .storage-tabs button:hover { color:var(--text); background:var(--soft-2); }
-  .theme-dark .asset-pref-tabs button.active,
-    .theme-dark .storage-tabs button.active { border-color:var(--strong); background:var(--strong); color:var(--strong-text); box-shadow:none; }
-  .theme-dark .storage-file-card.selected { border-color:rgba(232,232,234,.86); box-shadow:0 0 0 2px rgba(232,232,234,.12); }
-  .theme-dark .storage-tabs { background:var(--soft); border-color:rgba(148,163,184,.2); }
-  .storage-settings-actions.inline { gap:8px; }
-  .storage-tabs { flex-wrap:wrap; max-width:100%; }
-  .storage-dir-row-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-  .storage-dir-row-head span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .storage-dir-remove { flex:0 0 auto; border:0; background:transparent; color:var(--muted); font-size: var(--gw-type-label-md); line-height:1; font-weight:900; padding:2px 0; }
-  .storage-dir-remove:hover { color:var(--danger); text-decoration:underline; text-underline-offset:3px; }
   .registry-recycle-dialog > header {
         min-height: 66px;
         padding: 12px 16px;
@@ -674,4 +536,183 @@
   .library-folder-visibility { width:24px; height:28px; background:transparent; color:var(--faint); display:grid; place-items:center; }
   .library-folder-visibility:hover { background:var(--soft); color:var(--text); }
   .library-folder-visibility.is-hidden { color:#d94a27; }
+  /* 搜索框只保留输入框自身边框，外层标签不再叠加矩形外框。 */
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap {
+      flex: 0 1 calc(12.5% - 22px);
+      width: calc(12.5% - 22px);
+      min-width: 100px;
+      max-width: calc(12.5% - 22px);
+      height: 32px;
+      min-height: 32px;
+      position: relative;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: var(--gw-text-muted);
+      box-shadow: none;
+      padding: 0;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap > :is(i,svg) { position: absolute; z-index: 1; left: 9px; color: var(--gw-keycap-gold); pointer-events: none; }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap .asset-search {
+      box-sizing: border-box;
+      width: 100%;
+      height: 32px;
+      border: 1px solid rgb(223 195 132 / .2);
+      border-radius: 8px;
+      background: linear-gradient(180deg,var(--gw-surface-raised) 0%,var(--gw-surface-panel) 100%);
+      color: var(--gw-text);
+      box-shadow: none;
+      padding: 0 9px 0 30px;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .asset-search-wrap .asset-search:focus { border-color: rgb(223 195 132 / .55); }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar :is(.registry-toolbar-select, .registry-toolbar-select select, .asset-search) {
+      min-height: 0;
+      max-height: none;
+      font-family: var(--gw-font-body);
+      font-weight: var(--gw-weight-bold);
+      font-size: var(--gw-type-button-sm);
+    }
+  /*
+    排序 / 分组一体化下拉胶囊——标签与当前值收口在同一黑金圆角卡片内。
+     原生 select 的系统下拉无法做圆角与悬浮配色，改为自绘 listbox（菜单见下方规则）。
+    */
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 32px;
+      min-height: 32px;
+      padding: 0 8px;
+      border: 1px solid var(--vault-line);
+      border-radius: 7px;
+      background: linear-gradient(180deg,var(--vault-top),var(--vault-bottom));
+      box-shadow: inset 0 1px rgb(255 255 255 / .045), 0 1px 2px rgb(0 0 0 / .38);
+      transform: none;
+      transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+      color: var(--vault-text);
+      cursor: pointer;
+      user-select: none;
+    }
+  /* 悬浮 / 展开时高亮整颗圆角按钮的描边（底板与工具栏其它按钮同一材质，不再额外浮起）。 */
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select:is(:hover,:focus-within,.is-open) {
+      border-color: var(--vault-accent);
+      background: linear-gradient(180deg,var(--vault-top),var(--vault-bottom));
+      box-shadow: inset 0 1px rgb(255 255 255 / .06), 0 1px 3px rgb(0 0 0 / .42);
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select > span {
+      display: flex;
+      align-items: center;
+      height: 32px;
+      min-height: 0;
+      padding: 0;
+      line-height: 1;
+      color: var(--vault-muted);
+      white-space: nowrap;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select:is(:hover,:focus-within,.is-open) > span { color: var(--vault-text); }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select > svg {
+      width: 12px;
+      height: 12px;
+      flex: 0 0 auto;
+      color: var(--vault-muted);
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select:is(:hover,:focus-within,.is-open) > svg { color: var(--gw-keycap-gold); }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-trigger {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-start;
+      /* 固定最小宽度：切换 2~4 字选项时胶囊不抖动（对齐原生 select 的等宽行为）。 */
+      min-width: 4em;
+      height: 22px;
+      min-height: 0;
+      max-height: none;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      transform: none;
+      color: var(--vault-text);
+      font-family: var(--gw-font-body);
+      font-size: var(--gw-type-button-sm);
+      font-weight: var(--gw-weight-bold);
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select:is(:hover,:focus-within,.is-open) .registry-select-trigger { color: var(--vault-text); }
+  /* 去掉系统焦点方框：键盘焦点由整颗胶囊的金色描边表达。 */
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select :is(.registry-select-trigger,.registry-select-option):is(:focus,:focus-visible) {
+      outline: none;
+      outline-offset: 0;
+      box-shadow: none;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 90;
+      display: none;
+      width: max-content;
+      min-width: 100%;
+      padding: 4px;
+      border: 1px solid rgb(223 195 132 / .26);
+      border-radius: 10px;
+      background: linear-gradient(180deg,var(--gw-surface-raised),var(--gw-control-bg));
+      box-shadow: 0 18px 38px rgb(0 0 0 / .62), inset 0 1px rgb(255 255 255 / .05);
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select.is-open .registry-select-menu { display: block; }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select[data-registry-select-capsule="group"] .registry-select-menu { left: auto; right: 0; }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-menu[hidden] { display: none; }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      width: 100%;
+      min-height: 30px;
+      margin: 0;
+      padding: 6px 10px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      box-shadow: none;
+      transform: none;
+      color: var(--gw-text);
+      font-family: var(--gw-font-body);
+      font-size: var(--gw-type-button-sm);
+      font-weight: var(--gw-weight-regular);
+      line-height: 1.2;
+      text-align: left;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color .12s ease, color .12s ease;
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option + .registry-select-option { margin-top: 1px; }
+  /* 悬浮用淡金底，不出现系统蓝。 */
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option:is(:hover,:focus-visible) {
+      background: rgb(223 195 132 / .14);
+      color: var(--gold-flare);
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-toolbar-select .registry-select-option.is-selected {
+      background: rgb(223 195 132 / .1);
+      color: var(--gw-keycap-gold);
+      font-weight: var(--gw-weight-bold);
+    }
+  body.gw-signal.gw-page--asset-manager #assetManagerRoot .registry-toolbar .registry-layout-switch {
+      height: auto;
+      min-height: 0;
+      padding: 3px;
+      gap: 0;
+      border: 1px solid rgb(255 255 255 / .08);
+      border-radius: 8px;
+      background: #07080c;
+      box-shadow: inset 0 2px 5px rgb(0 0 0 / .95),0 1px 0 rgb(255 255 255 / .05);
+    }
+  .registry-project-empty {
+      padding: 6px 8px;
+      color: var(--muted);
+      font-size: var(--gw-type-label-md);
+    }
 }

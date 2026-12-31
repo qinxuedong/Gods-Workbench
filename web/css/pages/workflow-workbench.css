@@ -14,3 +14,13 @@ html[data-theme="light"] body .workflow-workbench [style*="color:var(--primary)"
 html[data-theme="light"] body .workflow-workbench [style*="color: var(--primary)"] {
   color: var(--gold-primary) !important; /* Why: 对抗 workflow 节点属性面板脚本动态写入的内联 style="color:var(--primary)" 在亮底下的低对比度，待后续 Tailwind 迁出清理 */
 }
+
+/* 保护暗色工作流主栏与画布区边框不受未入层 Tailwind Preflight 覆盖，保持与拆前等价的未入层优先级，待后续 Tailwind 迁出清理 */
+:where(html:not([data-theme="light"])) .workflow-workbench :is(.left-bus-sidebar, .center-actuator-rack, .env-diff-drawer, .right-canvas-bay) {
+  border: 1px solid rgba(223, 195, 132, 0.20);
+  border-top: 1px solid rgba(223, 195, 132, 0.40);
+  border-left: 1px solid rgba(223, 195, 132, 0.28);
+}
+:where(html:not([data-theme="light"])) .workflow-workbench .param-select {
+  background-image: none;
+}

@@ -107,8 +107,16 @@ test('AC4 中条最短宽度常量=实测 257.578125px 向上取整，CSS 以该
     assert.match(shell, /257\.578125/, '实现须记录实测基准宽度来源');
     const css = read('web/css/base/hardware-design-system.css');
     assert.match(css, /--gw-topbar-min-width\s*,\s*258px/, 'CSS 必须使用 258px 下限');
-    assert.match(css, /\.gw-topbar-msg-slot[\s\S]{0,200}?min-width:\s*0/, '中条外层须可收缩以免溢出');
-    assert.match(css, /@media \(max-width: 1320px\)[\s\S]{0,900}?\.gw-topbar-msg-bar\.is-narrow[\s\S]{0,240}?min-width:\s*0/,
+    assert.match(css, /\.gw-topbar-msg-slot\s*\{[^}]*min-width:\s*0/, '中条外层须可收缩以免溢出');
+    const media1320Blocks = [];
+    const m1320Re = /@media\s*\(max-width:\s*1320px\)\s*\{/g;
+    let m1320;
+    while ((m1320 = m1320Re.exec(css)) !== null) {
+        let d = 1, idx = m1320.index + m1320[0].length, s = idx;
+        while (idx < css.length && d > 0) { if (css[idx] === '{') d++; else if (css[idx] === '}') d--; idx++; }
+        media1320Blocks.push(css.slice(s, Math.max(s, idx - 1)));
+    }
+    assert.match(media1320Blocks.join('\n'), /\.gw-topbar-msg-bar\.is-narrow\s*\{[^}]*min-width:\s*0/,
         '窄屏空隙不足最短宽时须退让到实测空隙内，不得溢出 header');
     assert.match(shell, /bar\.classList\.toggle\('is-narrow',\s*!wide\)/,
         '运行时须按实测空隙切换窄屏退让态');
@@ -125,9 +133,9 @@ test('AC5 状态节点保底可视宽：页名先收缩/收起，slot 不被 fle
     assert.match(shell, /bar\.classList\.add\('is-compact'\)/, '须切换到 compact 态保住文案视口');
     assert.match(shell, /slot\.style\.width\s*=\s*`\$\{available\}px`/,
         'slot 必须显式定宽，避免 flex 收缩后 bar 溢出到相邻簇');
-    assert.match(css, /\[data-gw-topbar-title\][\s\S]{0,200}?flex:\s*0 1 auto/,
+    assert.match(css, /\[data-gw-topbar-title\]\s*\{[^}]*flex:\s*0 1 auto/,
         '页名须允许收缩，禁止把状态文本挤成 0 宽');
-    assert.match(css, /\.gw-topbar-msg-bar\.is-compact\s*\[data-gw-topbar-title\][\s\S]{0,160}?display:\s*none/,
+    assert.match(css, /\.gw-topbar-msg-bar\.is-compact\s+\[data-gw-topbar-title\][^{]*\{[^}]*display:\s*none/,
         'compact 态须收起页名与分隔线');
     assert.match(css, /\.is-topbar-starved\s*\[data-gw-topbar-yield="narrow"\]/,
         '极窄屏须让非仪表徽章退位给中条');

@@ -24,3 +24,18 @@ html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-m
 html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"] > svg {
   color: rgb(176, 122, 20) !important; /* Why: 对抗白名单外 assets.html 侧栏内联 <style> 与 side-bus-unified.css 统一文字色覆盖，保障亮色树展开箭头琥珀金可见，待后续 Tailwind 迁出清理 */
 }
+
+/* 保护暗色通用表面边框不受未入层 Tailwind Preflight (*,::before,::after border-width:0;border-color:#e5e7eb) 覆盖，保持 (0,1,0) 未入层等价优先级，待后续 Tailwind 迁出清理 */
+:where(html:not([data-theme="light"])) .champagne-card {
+  border: 1px solid rgba(223, 195, 132, 0.2);
+  border-top: 1px solid rgba(223, 195, 132, 0.4);
+  border-left: 1px solid rgba(223, 195, 132, 0.28);
+}
+:where(html:not([data-theme="light"])) .bay-inset {
+  border: 1px solid rgba(223, 195, 132, 0.12);
+}
+
+:where(html:not([data-theme="light"])) body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(select, textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"])) {
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-bg);
+}

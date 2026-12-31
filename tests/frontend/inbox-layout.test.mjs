@@ -21,26 +21,44 @@ test('AC1: vault 嵌入态收集箱宽屏网格首列收为零宽且无详情轨
   );
 });
 
+function extractMediaBlocks(css, queryRe) {
+  const blocks = [];
+  let m;
+  while ((m = queryRe.exec(css)) !== null) {
+    let depth = 1;
+    let i = m.index + m[0].length;
+    const start = i;
+    while (i < css.length && depth > 0) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') depth -= 1;
+      i += 1;
+    }
+    blocks.push(css.slice(start, Math.max(start, i - 1)));
+  }
+  return blocks.join('\n');
+}
+
 test('AC2: 约 900px 宽度上下及更窄屏时，收集箱收为单列紧凑 3 行，显式覆盖宽屏零宽首列以绝掉入 0 宽列', () => {
+  const media900 = extractMediaBlocks(vaultCss, /@media\s*\(max-width:\s*900px\)\s*\{/g);
   // 针对 ≤900px 窄屏，必须显式覆盖 grid-template-columns 为单列 minmax(0,1fr)，避免宽屏零宽规则因特异性滞留
   assert.match(
-    vaultCss,
-    /@media\s*\(max-width:\s*900px\)[\s\S]*?#assetManagerRoot\.asset-manager-root-page-inbox\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,1fr\);/
+    media900,
+    /#assetManagerRoot\.asset-manager-root-page-inbox\s*\{[^}]*grid-template-columns:\s*minmax\(0,1fr\);/
   );
   // 窄屏模板行收为 3 行：auto auto minmax(360px,1fr)
   assert.match(
-    vaultCss,
-    /@media\s*\(max-width:\s*900px\)[\s\S]*?#assetManagerRoot\.asset-manager-root-page-inbox\s*\{[\s\S]*?grid-template-rows:\s*auto\s+auto\s+minmax\(360px,1fr\);/
+    media900,
+    /#assetManagerRoot\.asset-manager-root-page-inbox\s*\{[^}]*grid-template-rows:\s*auto\s+auto\s+minmax\(360px,1fr\);/
   );
   // 窄屏下收集箱公共工具栏与统计条明确落入单列 column: 1
   assert.match(
-    vaultCss,
-    /@media\s*\(max-width:\s*900px\)[\s\S]*?#assetManagerRoot\.asset-manager-root-page-inbox\s*>\s*:is\(\.registry-overview-shell,\.registry-toolbar\)\s*\{\s*grid-column:\s*1;\s*\}/
+    media900,
+    /#assetManagerRoot\.asset-manager-root-page-inbox\s*>\s*:is\(\.registry-overview-shell,\.registry-toolbar\)\s*\{[^}]*grid-column:\s*1;/
   );
   // 收集箱内容区在 900px 下明确落入 column: 1 且提升至第 3 行，避免落入留给不存在左栏的第 4 行
   assert.match(
-    vaultCss,
-    /@media\s*\(max-width:\s*900px\)[\s\S]*?#assetManagerRoot\.asset-manager-root-page-inbox\s*>\s*:is\(\.asset-panel\.asset-content,\.inbox-content\)\s*\{\s*grid-column:\s*1;\s*grid-row:\s*3;\s*\}/
+    media900,
+    /#assetManagerRoot\.asset-manager-root-page-inbox\s*>\s*:is\(\.asset-panel\.asset-content,\.inbox-content\)\s*\{[^}]*grid-column:\s*1;\s*grid-row:\s*3;/
   );
 });
 

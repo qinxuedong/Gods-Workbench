@@ -430,7 +430,7 @@
   /* 需求3：面板顶部光效已彻底移除 */
   /* 内部微凹嵌槽 (Sunken Inset Bay) */
   .bay-inset {
-          background: var(--gw-surface-bg);
+          background: #080a0e;
           border: 1px solid rgba(223, 195, 132, 0.12);
           box-shadow:
             inset 0 2px 5px rgba(0, 0, 0, 0.95),
