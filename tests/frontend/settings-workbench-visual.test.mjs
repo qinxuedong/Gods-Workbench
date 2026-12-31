@@ -14,7 +14,7 @@ const apiScriptPaths = [...apiHtml.matchAll(/<script\s+src="\/static\/(js\/modul
   .map(m => `web/${m[1]}`);
 const apiModule = apiScriptPaths.map(read).join('\n');
 const apiI18n = read('web/js/modules/i18n/api-settings.js');
-const settingsController = read('web/js/controllers/settings.js');
+const settingsController = read('web/js/controllers/settings-controller.js');
 const sharedCss = read('web/css/pages/settings-workbench.css');
 
 function panelHtml(name) {

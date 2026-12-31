@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createAssetViewHost } from './qin-602-asset-view-harness.mjs';
+import { createAssetViewHost } from './asset-view-harness.mjs';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {createContext, runInContext} from 'node:vm';

@@ -15,7 +15,7 @@
   - **素材注册表与库**：`asset-library-empty.json`、`asset-library-conflict-409.json`、`asset-library-with-library-category.json` 等。
   - **提示词资产库**：`prompt-library-empty.json`、`prompt-library-conflict-409.json`、`prompt-library-with-empty-category.json` 等。
   - **系统配置与观测**：`observability-health-truthful.json`、`settings-providers-empty.json`、`settings-storage-conflict-409.json` 等。
-  - **准入与边界夹具**：`phase11-b1-boundary.json` 至 `phase11-b9-boundary.json` 系列。
+  - **准入与边界夹具**：`auth-boundary.json` 至 `public-share-boundary.json` 系列。
 
 ## 2. 洁净室门禁与安全约束
 
