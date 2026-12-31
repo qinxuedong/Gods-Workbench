@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // QIN-824 (#1195)：统一素材画布背景、修复字体库/画布资产页排版并按黑金标准改造 LUT 详情查看器。
-// 按 GW-DoD-v1 §4.2：全部行为测试通过 qin-602-asset-view-harness.mjs 原生 import() 加载真实产品模块
+// 按 GW-DoD-v1 §4.2：全部行为测试通过 asset-view-harness.mjs 原生 import() 加载真实产品模块
 // （asset-manager.js / fonts.js / canvas-bridge.js / media-canvas.js），零源码切片、零 vm 执行、零假编排器；
 // CSS 对比度测试按真实样式表顺序计算完整特异性 + !important 层叠胜出值与 WCAG 2.1 对比度。
 import assert from 'node:assert/strict';
@@ -21,7 +21,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createAssetViewHost, wait } from './qin-602-asset-view-harness.mjs';
+import { createAssetViewHost, wait } from './asset-view-harness.mjs';
 import {readCssAggregate} from './css-aggregate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

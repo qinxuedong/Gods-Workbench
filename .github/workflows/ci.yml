@@ -141,13 +141,13 @@ jobs:
             pytest_args: "tests/contracts/assets -m 'not browser'"
             xdist_args: "-n auto --dist loadscope"
           - shard: b-assets-browser-1
-            pytest_args: "tests/contracts/assets/test_qin_688_document_preview_editor_browser.py tests/contracts/assets/test_qin_681_asset_overview_tree_browser.py -m browser"
+            pytest_args: "tests/contracts/assets/test_document_preview_editor_browser.py tests/contracts/assets/test_asset_overview_tree_browser.py -m browser"
             xdist_args: "-n 0"
           - shard: b-assets-browser-2
-            pytest_args: "tests/contracts/assets/test_qin_707_font_workspace_browser.py tests/contracts/assets/test_qin_694_type_chips_narrow_layout.py tests/contracts/assets/test_qin_683_media_canvas_browser.py -m browser"
+            pytest_args: "tests/contracts/assets/test_font_workspace_browser.py tests/contracts/assets/test_type_chips_narrow_layout.py tests/contracts/assets/test_media_canvas_browser.py -m browser"
             xdist_args: "-n 0"
           - shard: b-assets-browser-3-sweep
-            pytest_args: "tests/contracts/assets -m browser --ignore=tests/contracts/assets/test_qin_688_document_preview_editor_browser.py --ignore=tests/contracts/assets/test_qin_681_asset_overview_tree_browser.py --ignore=tests/contracts/assets/test_qin_707_font_workspace_browser.py --ignore=tests/contracts/assets/test_qin_694_type_chips_narrow_layout.py --ignore=tests/contracts/assets/test_qin_683_media_canvas_browser.py"
+            pytest_args: "tests/contracts/assets -m browser --ignore=tests/contracts/assets/test_document_preview_editor_browser.py --ignore=tests/contracts/assets/test_asset_overview_tree_browser.py --ignore=tests/contracts/assets/test_font_workspace_browser.py --ignore=tests/contracts/assets/test_type_chips_narrow_layout.py --ignore=tests/contracts/assets/test_media_canvas_browser.py"
             xdist_args: "-n 0"
           - shard: c-agent-settings-godcanvas-auth
             pytest_args: "tests/contracts/agent tests/contracts/agents tests/contracts/settings tests/contracts/god_canvas tests/contracts/auth tests/hygiene"
@@ -266,7 +266,7 @@ jobs:
         # QIN-691：必须门禁；样本异常或中位数超门限均由 pytest 以失败结束。
         run: |
           export GW_RUNNINGHUB_API_KEY="${GITHUB_SHA}"
-          python -m pytest tests/performance/test_qin675_governance_performance.py -v --no-header -p no:cacheprovider -s
+          python -m pytest tests/performance/test_governance_performance.py -v --no-header -p no:cacheprovider -s
 
   frontend:
     name: Frontend contracts and binary guard

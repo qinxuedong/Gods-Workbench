@@ -328,7 +328,7 @@ test('静态护栏：episode-pipeline 零 qin* 残留、已迁移文件零旧根
         ['web/js/controllers/home-controller.js', /window\.__gwContextProviderQueue\b/],
         ['web/js/controllers/projects-controller.js', /window\.__gwContextProviderQueue\b/],
         ...PRODUCTION_CONTROLLER_SCRIPT_PATHS.map(p => [p, /window\.__gwContextProviderQueue\b/]),
-        ['web/js/controllers/settings.js', /window\.__gwContextProviderQueue\b/],
+        ['web/js/controllers/settings-controller.js', /window\.__gwContextProviderQueue\b/],
     ];
     for (const [relPath, forbidden] of checks) {
         const src = fs.readFileSync(path.join(ROOT, relPath), 'utf8');

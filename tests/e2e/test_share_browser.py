@@ -23,7 +23,7 @@ def test_share_guest_media_comment_approval_download_and_reload(monkeypatch, tmp
     monkeypatch.setenv("GW_AUTH_MODE", "local_account")
     monkeypatch.setenv("GW_LOCAL_AUTH_DB", str(tmp_path / "auth.sqlite3"))
     spec = importlib.util.spec_from_file_location(
-        "share_fixtures", ROOT / "tests/contracts/assets/test_phase12_share_closure.py"
+        "share_fixtures", ROOT / "tests/contracts/assets/test_share_closure.py"
     )
     helpers = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helpers)
@@ -242,7 +242,7 @@ def _share_browser_fixture(monkeypatch, tmp_path):
     monkeypatch.setenv("GW_ALLOWED_ROOTS", str(media_root))
     spec = importlib.util.spec_from_file_location(
         "share_lifecycle_fixtures",
-        ROOT / "tests/contracts/assets/test_phase12_share_closure.py",
+        ROOT / "tests/contracts/assets/test_share_closure.py",
     )
     helpers = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helpers)

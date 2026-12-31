@@ -96,7 +96,7 @@ window.GWNativeSelect.sync(selectEl);
 
 ## 6. CI 质量门禁与反向约束
 
-为确保全站样式统一且不再滋生新的私有下拉实现，CI 门禁 `tests/frontend/qin-631-native-select-pilot.test.mjs` 强制执行以下规则：
+为确保全站样式统一且不再滋生新的私有下拉实现，CI 门禁 `tests/frontend/native-select-pilot.test.mjs` 强制执行以下规则：
 1. **新增未授权原生 `<select>` 必失败**：凡在产品 UI 范围内新增未经 `.gw-select-shell` / `.gw-native-select-input` 包装且未在旧基线中登记的原生 `<select>`，测试自动报错打红；
 2. **控件色硬编码必失败**：凡在组件样式及相关结构中引入硬编码 hex 色（未使用 `var(--gw-...)`），测试自动报错打红；
 3. **旧基线只减不增（Ratchet Mechanism）**：历史存量旧下拉条目受严格锁定，随着后续波次迁移，基线数量只减不增。

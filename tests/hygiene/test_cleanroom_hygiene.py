@@ -187,7 +187,7 @@ def test_ci_workflow_banned_extensions_match_single_source(repo_root: Path):
 
 def test_phase6_deep_hygiene_uses_single_source(repo_root: Path):
     """Phase 6 深度审计套件不得再自带一份禁用扩展名清单。"""
-    other = (repo_root / "tests" / "hygiene" / "test_phase6_deep_hygiene.py").read_text(
+    other = (repo_root / "tests" / "hygiene" / "test_deep_hygiene.py").read_text(
         encoding="utf-8"
     )
     assert "cleanroom_extensions" in other, (
@@ -327,7 +327,7 @@ def test_static_layer_has_no_legacy_integration_markers(repo_root: Path):
 # 任何票增删自己的分片都不需要重算下面这个常量，也就不会形成并行 PR 的热点。
 ADMISSION_METADATA_PATH = ADMISSION_BASE_METADATA_PATH
 ADMISSION_BASE_METADATA_SHA256 = (
-    "cade7e3a86d7b18e1d5b5f7a4d64b16506920f67579ef943a1ff4f3216bf731f"
+    "93d537fd5e301b0dc65144b929c4c052d8b016c7620271a3abada82c937def1c"
 )
 QUARANTINED_PROMPT_ORIGINAL_PATH = (
     "web/system-prompts/infinite-canvas-prompt-templates.md"
@@ -492,7 +492,7 @@ def test_github_issue_419_file_scope_is_registered(repo_root: Path):
         "tests/hygiene/fixtures/cleanroom_admission_metadata.json",
         "tests/hygiene/test_cleanroom_hygiene.py",
     }
-    test_path = "tests/contracts/agent/test_mvp2_t5b_timeline_tool.py"
+    test_path = "tests/contracts/agent/test_timeline_tool.py"
     test_entries = [
         entry
         for entry in metadata.get("authorized_test_files", [])
@@ -921,7 +921,7 @@ def test_accepted_doc_slices_match_migration_manifest(repo_root: Path):
         "docs/contracts/PROVIDER-PROTOCOL-BOUNDARIES.md",
         "docs/CI-SKIPPED-TEST-COVERAGE.md",
         "docs/architecture/asset-manager-js-split-plan.md",
-        "tests/contracts/assets/test_mvp1_t4a_bench_script.py",
+        "tests/contracts/assets/test_bench_script.py",
     }
     admitted_paths = _metadata_admitted_paths(metadata)
     assert curated_paths <= admitted_paths

@@ -108,7 +108,7 @@
    - 键盘支持 `Tab` 聚焦触发器（香槟金焦点环），`Enter`/`Space`/`ArrowDown`/`ArrowUp` 展开，`ArrowUp`/`ArrowDown` 在可选项间循环移动高亮，`Home`/`End` 首尾跳转，`Enter` 选定并派发原生 `input`/`change`，单字符连续输入快速检索（typeahead）。组件在 `window` capture 阶段统一收口下拉交互按键：typeahead 无论是否匹配到选项（含 Backquote `` ` ``/`·` 物理键 `code === "Backquote"` 输入法态）均执行 `preventDefault` + `stopPropagation`，绝不冒泡至 document/window 业务热键；展开态按 `Tab` 立即关闭菜单并将焦点显式移至下一合法可聚焦元素（外层模态内必须限制在该模态内部，listbox 选项一律 `tabindex="-1"` 不成为 Tab 停靠点）。展开态通过触发器 `aria-activedescendant` 标识高亮项，选项同步 `aria-selected`。
    - 模态弹窗焦点陷阱与全局单键快捷键必须排除透明原生 `<select>`，并将 `[role="combobox"]` 与 `.gw-select-menu` 视为输入态，菜单内按键不得触发画布/列表单字符快捷键。
 4. **业务与值同步契约**：点击自绘选项更新底层 `select.value` 并触发原生 `input`/`change`（业务监听一次收到新值）；外部 `page.select_option()`、直接写入 `select.value`（value setter 拦截同步）、异步替换 `innerHTML`/`options` 及修改 `disabled` 均实时同步到触发器文案、选中态与菜单项。已挂载选项的 `registry-select-menu` 胶囊沿用既有语义。
-5. **CI 与验收要求**：改动下拉样式或控制器后必须通过 `tests/frontend/qin-631-native-select-pilot.test.mjs`（Token、浅底深字、60 处源码基线与防裸 hex 棘轮）及本标准对应窄测（真实浏览器断言弹层计算样式、无系统蓝高亮、模态内不误关与 `select_option` 兼容）。设计评审与 Code Review 发现新的未包装自绘私有下拉、系统原生蓝底弹层或旧主题硬编码色，一律打回。
+5. **CI 与验收要求**：改动下拉样式或控制器后必须通过 `tests/frontend/native-select-pilot.test.mjs`（Token、浅底深字、60 处源码基线与防裸 hex 棘轮）及本标准对应窄测（真实浏览器断言弹层计算样式、无系统蓝高亮、模态内不误关与 `select_option` 兼容）。设计评审与 Code Review 发现新的未包装自绘私有下拉、系统原生蓝底弹层或旧主题硬编码色，一律打回。
 
 ### 4.2 文本输入与文档预览统一标准（GW-UI-TXT-01，强制）
 
@@ -130,7 +130,7 @@
    - 不抢占资产库网格卡片缩放（`[data-registry-zoom-area]`）、底部概览条、纯图片/视频媒体视口，以及未按 `Shift` 时的正常纵向滚动与已有横向滚动容器。
 4. **宿主挂载与 CI 门禁**：
    - 所有产品页与 `web/embeds/episode-pipeline.html` 引入 `/static/css/components/gw-text-surface.css` 与 `/static/js/core/gw-text-surface.js`，`workbench-shell.js` 在初始化与路由切换时自动执行 `GWTextSurface.enhanceAll(document)`，组件内置 `MutationObserver` 自动覆盖动态注入的多行文本框与文档预览块。
-   - 改动文本表面样式或缩放控制器后，必须通过 `tests/frontend/qin-779-text-surface-standard.test.mjs`、`tests/frontend/qin-492-workspace-pages-theme.test.mjs`、`tests/frontend/qin-772-full-light-theme-coverage.test.mjs` 及真实浏览器双主题、四宽与 `Shift+滚轮` 持久化验证。
+   - 改动文本表面样式或缩放控制器后，必须通过 `tests/frontend/text-surface-standard.test.mjs`、`tests/frontend/workspace-pages-theme.test.mjs`、`tests/frontend/full-light-theme-coverage.test.mjs` 及真实浏览器双主题、四宽与 `Shift+滚轮` 持久化验证。
 
 ## 5. 无障碍与响应式门禁
 
@@ -208,7 +208,7 @@
 
 1. **必须消费语义 Token**：新样式一律使用 `var(--chassis-bg)`、`var(--gw-surface-panel)`、`var(--gw-surface-card)`、`var(--gw-surface-overlay)`、`var(--gw-control-bg)`、`var(--gw-text)`、`var(--gw-text-muted)`、`var(--gold-primary)` 等；新增 CSS 色值优先 `var(--token)` 或受控 `rgb(...)`，非 vendor CSS 6 位 hex 总数不得突破 `ui-governance.test.mjs` 棘轮（当前上限 **2813**，本票新增 6 位 hex 为 0）。
 2. **严禁裸写无亮色映射的暗底亮字工具类**：新模板与新组件禁止直接使用无亮色映射的 `bg-[#07080b]`、`bg-[#0a0c10]`、`bg-[#090a0d]`、`bg-black/*`、`text-white`、`text-slate-100`、`text-slate-200`、`text-slate-300`、`border-white/10`，以及等效的硬编码暗色内联 `style`。`hardware-design-system.css` 与各页面 CSS 末尾的 `html[data-theme="light"]` 兼容覆写层仅用于兼容存量类名和业务 JS 运行时动态模板，不构成新增许可。
-3. **存量只降不升棘轮**：11 个目标 HTML 的上述硬编码工具类逐文件计数上限由 `tests/frontend/qin-772-full-light-theme-coverage.test.mjs` 锁死（只降不升）；清理存量时应保持暗色像素等价，无法保证暗色等价的节点保留原类并由亮色作用域规则覆写。
+3. **存量只降不升棘轮**：11 个目标 HTML 的上述硬编码工具类逐文件计数上限由 `tests/frontend/full-light-theme-coverage.test.mjs` 锁死（只降不升）；清理存量时应保持暗色像素等价，无法保证暗色等价的节点保留原类并由亮色作用域规则覆写。
 4. **壳层与样式表契约**：
    - 禁止在 `workspace-pages.css` 写入无作用域 `color-scheme: light` 或全局 `body` 背景覆盖（遵守 `qin-492` 契约）；`theme.css` 的 QIN-613 钉住字符串保持原样，实际底板由后加载的 `hardware-design-system.css` 以 `html[data-theme="light"] body` 接管。
    - 对运行时动态插入样式表（`omnibar.css`、`asset-transfer.css`、`projects.css` 等）的覆写必须放在**各自文件末尾**并以 `html[data-theme="light"]` 提高特异度（必要时 `!important` 且仅作用于颜色/背景/边框/阴影属性），不修改布局尺寸、定位、`z-index` 或交互逻辑。
@@ -235,7 +235,7 @@
    - 分享页加载中、密码输入、错误密码、验证中、解锁成功、免密解锁、无效令牌错误 7 态（亮态全验 + 暗态回归）；
    - 主题切换 `dark ↔ light` 即时生效、刷新冷读 `studio_theme=light` 首帧无暗闪（`data-theme` 写入历史中不出现 `dark`）、跨页导航保持与 `localStorage` 异常降级。
 3. **CI 窄测与卫生门禁**：提交前至少通过：
-   - `node --test tests/frontend/qin-772-full-light-theme-coverage.test.mjs tests/frontend/qin-492-workspace-pages-theme.test.mjs tests/frontend/qin-613-theme-preference-fix.test.mjs tests/frontend/ui-governance.test.mjs tests/frontend/qin-645-signal-flow-retired.test.mjs tests/frontend/qin-631-native-select-pilot.test.mjs`
+   - `node --test tests/frontend/full-light-theme-coverage.test.mjs tests/frontend/workspace-pages-theme.test.mjs tests/frontend/theme-preference-fix.test.mjs tests/frontend/ui-governance.test.mjs tests/frontend/signal-flow-retired.test.mjs tests/frontend/native-select-pilot.test.mjs`
    - `python -m pytest -q tests/hygiene`
    - 浏览器验收必须在真实 Chromium 中运行且**禁止以环境缺浏览器为由 skip 放行**（系统 Chrome 不可用时回退 Playwright 自带 Chromium，两者均失败则测试非零退出失败）。
 
