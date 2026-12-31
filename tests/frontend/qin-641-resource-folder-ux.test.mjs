@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const REPO_ROOT = process.cwd();
 const assetManagerSource = fs.readFileSync(path.join(REPO_ROOT, 'web/js/modules/asset-manager.js'), 'utf8');
-const organizeSource = fs.readFileSync(path.join(REPO_ROOT, 'web/js/modules/asset-manager/organize.js'), 'utf8');
+const organizeSource = ['web/js/modules/asset-manager/organize.js', 'web/js/modules/asset-manager/organize-batch-ops.js', 'web/js/modules/asset-manager/organize-boards-render.js', 'web/js/modules/asset-manager/organize-boards.js', 'web/js/modules/asset-manager/organize-dialogs.js', 'web/js/modules/asset-manager/organize-folders-actions.js', 'web/js/modules/asset-manager/organize-folders-render.js', 'web/js/modules/asset-manager/organize-folders.js', 'web/js/modules/asset-manager/organize-libraries-render.js', 'web/js/modules/asset-manager/organize-libraries.js', 'web/js/modules/asset-manager/organize-projects.js', 'web/js/modules/asset-manager/organize-prompts.js', 'web/js/modules/asset-manager/organize-state.js'].map((rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8')).join('\n');
 const controllerSource = fs.readFileSync(path.join(REPO_ROOT, 'web/js/controllers/assets-controller.js'), 'utf8');
 
 function deferred() {
@@ -144,7 +144,7 @@ test('AC4 removeResourceFolderViewState 同步清理 localLibraries 与 allowedR
   const fnSource = extractFunction(
     organizeSource,
     'function removeResourceFolderViewState(rootTarget, identity){',
-    '\nfunction togglePreviewDeleteCategory(',
+    '\nfunction acceptedAssetIndexJobId(',
   );
   const syncLibsSource = extractFunction(
     organizeSource,
@@ -204,7 +204,7 @@ test('AC4 removeResourceFolderViewState 同步清理 localLibraries 与 allowedR
     'refreshRegistryAssets',
     'render',
     'notifyShellTreeSnapshot',
-    `${syncLibsSource}\n${fnSource}\nreturn removeResourceFolderViewState;`,
+    `const organizeState = { resourceFolderInternalViewSwitch: false };\n${syncLibsSource}\n${fnSource}\nreturn removeResourceFolderViewState;`,
   );
 
   let resourceFolderInternalViewSwitch = false;

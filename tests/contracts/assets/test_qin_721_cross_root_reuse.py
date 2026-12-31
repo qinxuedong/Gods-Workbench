@@ -544,15 +544,17 @@ def test_qin_721_resolve_reuse_match_rules():
 
 
 def test_qin_721_directory_settings_shows_reuse_stats_contract():
-    settings_path = (
+    settings_dir = (
         Path(__file__).resolve().parents[3]
         / "web"
         / "js"
         / "modules"
         / "asset-manager"
-        / "settings.js"
     )
-    source = settings_path.read_text(encoding="utf-8")
+    source = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted(settings_dir.glob("settings*.js"))
+    )
     for marker in (
         "rootReuseStatsFromRegistry",
         "formatRootReuseStatsText",

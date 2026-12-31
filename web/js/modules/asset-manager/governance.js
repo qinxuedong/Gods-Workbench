@@ -54,9 +54,7 @@ import apiClient from '../../core/api-client.js'; import {
     showAssetNotice,
 } from '../asset-manager.js';
 import assetManagerApi from './api.js';
-import {
-    markAssetFloatingSurface,
-} from './preview.js';
+import { markAssetFloatingSurface } from './preview-lightbox.js';
 import { GW_DEFERRED } from './state.js';
 
 let governanceDrawerReturnFocus = null;

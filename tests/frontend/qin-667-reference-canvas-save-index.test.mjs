@@ -4,7 +4,7 @@ import { createContext, runInContext } from 'node:vm';
 import test from 'node:test';
 
 const mediaCanvasSource = readFileSync(
-  new URL('../../web/js/modules/asset-manager/media-canvas.js', import.meta.url),
+  new URL('../../web/js/modules/asset-manager/media-canvas-export.js', import.meta.url),
   'utf8',
 );
 
@@ -19,7 +19,7 @@ function extractFunction(source, startMarker, endMarker) {
 const saveFunction = extractFunction(
   mediaCanvasSource,
   'async function saveDetailReferenceCanvas(){',
-  '\nfunction replaceDetailImageEditorCanvasItem',
+  '\nexport {',
 );
 
 function viewerState({referenceCanvasId = '', referenceCanvasTitle = '测试参考画布'} = {}) {

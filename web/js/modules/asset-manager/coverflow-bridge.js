@@ -49,15 +49,10 @@ import {
     setSelectedRegistryAssetId,
     setStatus,
 } from '../asset-manager.js';
-import {
-    detailMediaCanvasLibraryItems,
-} from './media-canvas.js';
-import {
-    detailViewerItems,
-    openDetailImageEditor,
-    showDetailPreview,
-    switchDetailImageEditorAsset,
-} from './preview.js';
+import { detailMediaCanvasLibraryItems } from './media-canvas-library.js';
+import { openDetailImageEditor, switchDetailImageEditorAsset } from './preview-image-editor.js';
+import { showDetailPreview } from './preview-inspector-actions.js';
+import { detailViewerItems } from './preview-inspector.js';
 import { GW_DEFERRED } from './state.js';
 
 function registryCoverflowBoard(board=assetBoardById(activeTab)){

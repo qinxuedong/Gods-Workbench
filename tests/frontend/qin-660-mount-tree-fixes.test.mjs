@@ -5,8 +5,8 @@ import path from 'node:path';
 
 const root = process.cwd();
 const manager = fs.readFileSync(path.join(root, 'web/js/modules/asset-manager.js'), 'utf8');
-const settings = fs.readFileSync(path.join(root, 'web/js/modules/asset-manager/settings.js'), 'utf8');
-const organize = fs.readFileSync(path.join(root, 'web/js/modules/asset-manager/organize.js'), 'utf8');
+const settings = ['web/js/modules/asset-manager/settings.js', 'web/js/modules/asset-manager/settings-data-location.js', 'web/js/modules/asset-manager/settings-directory-browser.js', 'web/js/modules/asset-manager/settings-index-jobs-render.js', 'web/js/modules/asset-manager/settings-index-jobs.js', 'web/js/modules/asset-manager/settings-preferences.js', 'web/js/modules/asset-manager/settings-roots-actions.js', 'web/js/modules/asset-manager/settings-roots-render.js', 'web/js/modules/asset-manager/settings-roots.js', 'web/js/modules/asset-manager/settings-state.js', 'web/js/modules/asset-manager/settings-storage.js', 'web/js/modules/asset-manager/settings-templates.js', 'web/js/modules/asset-manager/settings-thumbnails-render.js', 'web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => fs.readFileSync(path.join(root, rel), 'utf8')).join('\n');
+const organize = ['web/js/modules/asset-manager/organize.js', 'web/js/modules/asset-manager/organize-batch-ops.js', 'web/js/modules/asset-manager/organize-boards-render.js', 'web/js/modules/asset-manager/organize-boards.js', 'web/js/modules/asset-manager/organize-dialogs.js', 'web/js/modules/asset-manager/organize-folders-actions.js', 'web/js/modules/asset-manager/organize-folders-render.js', 'web/js/modules/asset-manager/organize-folders.js', 'web/js/modules/asset-manager/organize-libraries-render.js', 'web/js/modules/asset-manager/organize-libraries.js', 'web/js/modules/asset-manager/organize-projects.js', 'web/js/modules/asset-manager/organize-prompts.js', 'web/js/modules/asset-manager/organize-state.js'].map((rel) => fs.readFileSync(path.join(root, rel), 'utf8')).join('\n');
 const controller = fs.readFileSync(path.join(root, 'web/js/controllers/assets-controller.js'), 'utf8');
 
 function extractFunction(source, signature) {

@@ -5786,7 +5786,7 @@ function render(){
             registryScrollAnchorOffset = anchorCard.getBoundingClientRect().top - contentScroll.getBoundingClientRect().top;
         }
     }
-    const scrollState = [...document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll')]
+    const openSelectCapsule = root.querySelector('.registry-toolbar-select.is-open[data-registry-select-capsule]'), openSelectKind = openSelectCapsule?.dataset?.registrySelectCapsule || '', openSelectFocusOption = openSelectCapsule ? (document.activeElement?.closest?.('[data-registry-select-option]')?.dataset?.registrySelectOption || '') : '', openSelectFocusTrigger = Boolean(openSelectCapsule && document.activeElement?.closest?.('[data-registry-select-trigger]')), scrollState = [...document.querySelectorAll('.nav-scroll,.content-scroll,.detail-scroll')]
         .filter(el => !skipRegistryScrollRestore || !el.classList.contains('content-scroll'))
         .map((el, index) => ({index, top:el.scrollTop, left:el.scrollLeft}));
     renderBoardNavigation();
@@ -5796,7 +5796,7 @@ function render(){
     const pageClass = String(activeTab || 'assets').replace(/[^a-z0-9_-]/gi, '-');
     root.className = `asset-manager-root asset-tree-layout asset-manager-root-page-${pageClass}${activeTab === 'local' ? ' asset-manager-root-local' : ''}${activeTab === 'registry' ? ' asset-manager-root-registry' : ''}${customLibraryActive ? ' asset-manager-root-library' : ''}${customLibraryActive && registryDetailPanelCollapsed ? ' registry-detail-collapsed' : ''}${activeTab === 'lut' && registryDetailPanelCollapsed ? ' registry-detail-collapsed' : ''}${activeTab === 'fonts' ? ' asset-manager-root-fonts' : ''}${systemRackActive ? ' asset-manager-root-rack' : ''}`;
     gwCall('preview', 'syncRegistryDetailGridWidth');
-    renderActiveAssetView();
+    renderActiveAssetView(); if(openSelectKind){ const c = root.querySelector(`[data-registry-select-capsule="${CSS.escape(openSelectKind)}"]`), t = c?.querySelector('[data-registry-select-trigger]'), m = c?.querySelector('.registry-select-menu'); if(c){ c.classList.add('is-open'); t?.setAttribute('aria-expanded', 'true'); if(m) m.hidden = false; (openSelectFocusOption ? c.querySelector(`[data-registry-select-option="${CSS.escape(openSelectFocusOption)}"]`) : (openSelectFocusTrigger ? t : null))?.focus?.({preventScroll:true}); } }
     if(activeTab === 'registry' || customLibraryActive) renderRegistryFreshNotice();
     restoreRegistryPreviewImages(registryPreviewCache);
     if(activeTab === 'registry' || customLibraryActive){
@@ -12361,7 +12361,7 @@ function detailImageVersionSelection(item,versions=[]){
 }
 async function loadDetailImageVersions(item=detailActiveImageItem(),force=false){
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
-    GW_DEFERRED?.['media-canvas']?.cancelDetailMediaProgressiveUpgrades?.();
+    gwCall('media-canvas', 'cancelDetailMediaProgressiveUpgrades');
     document.querySelector('[data-registry-session-notice]')?.remove();
     const assetId=detailImageVersionAssetId(item);
     if(!assetId){
@@ -12550,7 +12550,7 @@ function closeDetailPreview(force=false){
         return false;
     }
     detailViewerState.cancelImageVersionSwitch?.({refresh:false});
-    GW_DEFERRED?.['media-canvas']?.cancelDetailMediaProgressiveUpgrades?.();
+    gwCall('media-canvas', 'cancelDetailMediaProgressiveUpgrades');
     fullscreenEscapeKeyDown = false;
     nativeFullscreenExitAbsorbEscape = false;
     if(registryFullscreenViewerState){
@@ -13290,11 +13290,7 @@ function hydrateDetailUnsupportedPreview(){
         }
     }
     if(document.querySelector('.asset-detail-viewer [data-detail-media-original-src]')){
-        if(typeof GW_DEFERRED !== 'undefined' && typeof GW_DEFERRED['media-canvas']?.hydrateDetailMediaCanvasProgressive === 'function'){
-            GW_DEFERRED['media-canvas'].hydrateDetailMediaCanvasProgressive();
-        } else {
-            queueMicrotask(() => { gwCall('media-canvas', 'hydrateDetailMediaCanvasProgressive'); });
-        }
+        queueMicrotask(() => { gwCall('media-canvas', 'hydrateDetailMediaCanvasProgressive'); });
     }
 }
 // ===== QIN-635：JXL 能力探测、请求级回退与慢请求看门狗（置于 6355 行之后以保持存量 select 行号基线） =====

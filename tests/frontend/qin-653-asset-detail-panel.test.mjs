@@ -154,7 +154,8 @@ test('QIN-653 AC2：视频详情保留存储位置，侧栏顶部只有两个分
 test('QIN-653 AC1/AC2：样式契约把面板顶边绑定到画布工具栏高度，激活态使用黑金而非白底', () => {
     const css = readCssAggregate(CSS_PATH);
     assert.match(css, /\.asset-detail-viewer-body\.asset-detail-media-library-layout > \.asset-detail-media-sidebar \{ margin-top:var\(--detail-canvas-toolbar-height,82px\); height:calc\(100% - var\(--detail-canvas-toolbar-height,82px\)\); \}/);
-    const previewSource = readFileSync(PREVIEW_PATH, 'utf8');
+    const previewSource = ['preview.js', 'preview-lightbox.js', 'preview-inspector.js', 'preview-inspector-render.js']
+        .map(name => readFileSync(path.join(ROOT, 'web/js/modules/asset-manager', name), 'utf8')).join('\n');
     assert.match(previewSource, /overlay\.style\.setProperty\('--detail-canvas-toolbar-height'/);
     assert.match(css, /\.asset-detail-media-sidebar-tabs button\.is-active \{ border-color:var\(--gold-glow/);
     assert.doesNotMatch(css, /\.asset-detail-media-sidebar-tabs button\.is-active \{ border-color:var\(--text\); background:var\(--text\)/);

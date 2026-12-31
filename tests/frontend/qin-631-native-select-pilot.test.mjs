@@ -127,91 +127,91 @@ export const FROZEN_BASELINE_SELECTS = [
   },
   {
     "file": "web/js/modules/asset-manager/canvas-bridge.js",
-    "line": 238,
+    "line": 228,
     "col": 21,
     "pattern": "canvasAssetSort"
   },
   {
-    "file": "web/js/modules/asset-manager/media-canvas.js",
-    "line": 1029,
+    "file": "web/js/modules/asset-manager/media-canvas-library.js",
+    "line": 196,
     "col": 37,
     "pattern": "data-detail-media-library-library"
   },
   {
-    "file": "web/js/modules/asset-manager/media-canvas.js",
-    "line": 1029,
+    "file": "web/js/modules/asset-manager/media-canvas-library.js",
+    "line": 196,
     "col": 369,
     "pattern": "data-detail-media-library-scope"
   },
   {
-    "file": "web/js/modules/asset-manager/media-canvas.js",
-    "line": 1029,
+    "file": "web/js/modules/asset-manager/media-canvas-library.js",
+    "line": 196,
     "col": 683,
     "pattern": "data-detail-media-library-sort"
   },
   {
-    "file": "web/js/modules/asset-manager/organize.js",
-    "line": 1481,
+    "file": "web/js/modules/asset-manager/organize-boards-render.js",
+    "line": 344,
     "col": 37,
     "pattern": "boardSourceExisting"
   },
   {
-    "file": "web/js/modules/asset-manager/organize.js",
-    "line": 2041,
+    "file": "web/js/modules/asset-manager/organize-dialogs.js",
+    "line": 73,
     "col": 20,
     "pattern": "boardFolderCreateRoot"
   },
   {
-    "file": "web/js/modules/asset-manager/preview.js",
-    "line": 1473,
+    "file": "web/js/modules/asset-manager/preview-video.js",
+    "line": 113,
     "col": 73,
     "pattern": "data-detail-video-root"
   },
   {
-    "file": "web/js/modules/asset-manager/preview.js",
-    "line": 3468,
+    "file": "web/js/modules/asset-manager/preview-image-editor.js",
+    "line": 333,
     "col": 63,
     "pattern": "data-image-editor-crop-ratio"
   },
   {
-    "file": "web/js/modules/asset-manager/settings.js",
-    "line": 495,
+    "file": "web/js/modules/asset-manager/settings-thumbnails.js",
+    "line": 71,
     "col": 64,
     "pattern": "thumbnailDirectoryPreset"
   },
   {
-    "file": "web/js/modules/asset-manager/settings.js",
-    "line": 1473,
+    "file": "web/js/modules/asset-manager/settings-preferences.js",
+    "line": 138,
     "col": 79,
     "pattern": "boardProxyDimensions"
   },
   {
-    "file": "web/js/modules/asset-manager/settings.js",
-    "line": 2079,
+    "file": "web/js/modules/asset-manager/settings-templates.js",
+    "line": 264,
     "col": 37,
     "pattern": "projectDirectoryTemplateType"
   },
   {
-    "file": "web/js/modules/asset-manager/settings.js",
-    "line": 2420,
+    "file": "web/js/modules/asset-manager/settings-thumbnails-render.js",
+    "line": 185,
     "col": 72,
     "pattern": "thumbnailDirectoryPreset"
   },
   {
-    "file": "web/js/modules/asset-manager/settings.js",
-    "line": 2595,
+    "file": "web/js/modules/asset-manager/settings-preferences.js",
+    "line": 197,
     "col": 13,
     "pattern": "localCaptionProvider"
   },
   {
-    "file": "web/js/modules/asset-manager/settings.js",
-    "line": 2598,
+    "file": "web/js/modules/asset-manager/settings-preferences.js",
+    "line": 200,
     "col": 13,
     "pattern": "localCaptionModel"
   },
   {
-    "file": "web/js/modules/asset-manager/settings.js",
-    "line": 2941,
+    "file": "web/js/modules/asset-manager/settings-index-jobs.js",
+    "line": 221,
     "col": 21,
     "pattern": "data-avatar-provider"
   },

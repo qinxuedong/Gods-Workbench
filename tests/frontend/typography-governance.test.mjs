@@ -27,7 +27,7 @@ function inventory(){
    let category='semantic-token',reason='字号由语义token或继承值决定';
    if(m[1]==='font'&&!/\b(?:var\(--(?:gw-type|sf-fs|annotation-font-size)|\d+(?:px|rem|em|pt|%))/.test(value))continue; // JS对象键font、颜色/字体族自定义属性不是font简写。
    // QIN-591：画布标注代码拆分后分驻主文件与 media-canvas/preview 域文件，白名单随文件键同步覆盖。
-   if(['web/js/modules/asset-manager.js','web/js/modules/asset-manager/media-canvas.js','web/js/modules/asset-manager/preview.js'].includes(file)&&(/^(?:Math\.max\((?:8|24),|`\$\{Math\.max\(12,layer\.fontSize\*scaleY\)\}px`)/.test(value)||m[0]==='font-size:${fontSize')){category='user-content-canvas';reason='用户标注/画布文本的尺寸与缩放，非UI字号';}
+   if((file==='web/js/modules/asset-manager.js'||/^web\/js\/modules\/asset-manager\/(?:media-canvas|preview)(?:-[a-z0-9-]+)?\.js$/.test(file))&&(/^(?:Math\.max\((?:8|24),|`\$\{Math\.max\(12,layer\.fontSize\*scaleY\)\}px`)/.test(value)||m[0]==='font-size:${fontSize')){category='user-content-canvas';reason='用户标注/画布文本的尺寸与缩放，非UI字号';}
    else if(file==='web/css/base/tailwind-utilities.css'){category='generated-snapshot';reason='本地Tailwind生成快照；页面与动态模板禁止使用字阶utility';}
    else if(file.endsWith('.css')&&m[0].startsWith('text-')){category='legacy-selector';reason='旧类兼容选择器，不是字号声明';}
    else if(['web/css/pages/asset-manager.css','web/css/pages/asset-preview.css','web/css/pages/asset-drawer.css'].includes(file)&&preview.test(value)){category='user-content-preview';reason='用户标注或字体试样字号，独立于UI字号';}
@@ -216,9 +216,9 @@ test('字体样例使用所选字体并保留系统字形回退', () => {
 // 直接运行实际字体加载函数，控制 FontFace 的完成次序，验证异步保护与失败反馈。
 async function fontPreviewHarness(){
  const vm=await import('node:vm');
- const src=read('web/js/modules/asset-manager/preview.js');
+ const src=read('web/js/modules/asset-manager/preview-document.js');
  const clear=src.slice(src.indexOf('function clearDetailViewerFontFace(){'),src.indexOf('function syncDetailFontLineWidth('));
- const init=src.slice(src.indexOf('async function initializeDetailFontPreview('),src.indexOf('function detailAudioWaveformPeaks('));
+ const init=src.slice(src.indexOf('async function initializeDetailFontPreview('),src.indexOf('async function loadDetailViewerText('));
  const pending=[]; const added=[]; const styles=new Map();
  const status={textContent:'正在载入当前字体'};
  const classes=new Set();
@@ -229,7 +229,7 @@ async function fontPreviewHarness(){
   load(){return new Promise((resolve,reject)=>pending.push({face:this,resolve,reject}));}
  }
  const context=vm.createContext({FontFace:DeferredFace,document:{fonts:{add:face=>added.push(face),delete:()=>true,ready:Promise.resolve()},querySelector:()=>overlay},requestAnimationFrame:cb=>cb(),applyDetailFontScale:()=>{},fitDetailFontLineWidth:()=>{}});
- vm.runInContext(`let detailViewerFontLoadToken=0, detailViewerFontFace=null;\n${clear}\n${init}\nglobalThis.load=initializeDetailFontPreview;`,context);
+ vm.runInContext(`const previewState={detailViewerFontLoadToken:0,detailViewerFontFace:null};\n${clear}\n${init}\nglobalThis.load=initializeDetailFontPreview;`,context);
  return {load:context.load,overlay,status,classes,styles,pending,added};
 }
 

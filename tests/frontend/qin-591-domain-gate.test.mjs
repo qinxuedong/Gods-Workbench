@@ -28,7 +28,7 @@
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    readFileSync, existsSync, writeFileSync, cpSync, mkdtempSync, realpathSync, rmSync,
+    readFileSync, readdirSync, existsSync, writeFileSync, cpSync, mkdtempSync, realpathSync, rmSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -587,15 +587,20 @@ const CLASSIFICATION_HELPERS = [
     'parseAssetClassFilterKey',
 ];
 
-/** 域模块从主文件真实 import 的符号集合（读 import 声明，不是猜调用）。 */
+/** 域模块（含其拆分后的同域子模块）从主文件真实 import 的符号集合（读 import 声明，不是猜调用）。 */
 function mainImportsOf(file) {
-    const name = file.endsWith('.js') ? file : `${file}.js`;
-    const text = readFileSync(path.join(PACKAGE_DIR, name), 'utf8');
+    const base = file.endsWith('.js') ? file.slice(0, -3) : file;
+    const files = readdirSync(PACKAGE_DIR)
+        .filter(entry => entry === `${base}.js` || entry.startsWith(`${base}-`) && entry.endsWith('.js'))
+        .sort();
     const names = new Set();
-    for (const match of text.matchAll(/import\s*\{([\s\S]*?)\}\s*from\s*'\.\.\/asset-manager\.js'/g)) {
-        for (const raw of match[1].split(',')) {
-            const name = raw.replace(/\/\*[\s\S]*?\*\//g, '').trim();
-            if (/^[A-Za-z_$][\w$]*$/.test(name)) names.add(name);
+    for (const entry of files) {
+        const text = readFileSync(path.join(PACKAGE_DIR, entry), 'utf8');
+        for (const match of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*'\.\.\/asset-manager\.js'/g)) {
+            for (const raw of match[1].split(',')) {
+                const name = raw.replace(/\/\*[\s\S]*?\*\//g, '').trim();
+                if (/^[A-Za-z_$][\w$]*$/.test(name)) names.add(name);
+            }
         }
     }
     return names;

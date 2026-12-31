@@ -5,8 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const organize = readFileSync(
-  new URL('../../web/js/modules/asset-manager/organize.js', import.meta.url),
+const organizeFolders = readFileSync(
+  new URL('../../web/js/modules/asset-manager/organize-folders.js', import.meta.url),
+  'utf8',
+);
+const organizeDialogs = readFileSync(
+  new URL('../../web/js/modules/asset-manager/organize-dialogs.js', import.meta.url),
   'utf8',
 );
 
@@ -14,10 +18,13 @@ const SOURCE = 'local_extra_mww2cw8q_f4f1z0';
 const ROOT = 'root_5e1a1915b261ddd3f4797665';
 
 function loadResourceFolderActions({ roots = [{ id: SOURCE, aliases: [SOURCE, ROOT] }] } = {}) {
-  const start = organize.indexOf('let resourceFolderActionSeq = 0;');
-  const end = organize.indexOf('function togglePreviewDeleteCategory', start);
-  assert.ok(start >= 0 && end > start, 'resource-folder action block exists');
-  const source = organize.slice(start, end);
+  const start = organizeFolders.indexOf('function invalidateResourceFolderAction(){');
+  const end = organizeFolders.indexOf('function acceptedAssetIndexJobId(', start);
+  const confirmStart = organizeDialogs.indexOf('function confirmResourceFolderPurge(');
+  const confirmEnd = organizeDialogs.indexOf('\nfunction ', confirmStart + 1);
+  assert.ok(start >= 0 && end > start && confirmStart >= 0, 'resource-folder action block exists');
+  const confirmSource = confirmEnd > confirmStart ? organizeDialogs.slice(confirmStart, confirmEnd) : organizeDialogs.slice(confirmStart, organizeDialogs.indexOf('\nexport {', confirmStart));
+  const source = `const organizeState = { resourceFolderActionSeq: 0, resourceFolderActionBusy: '', resourceFolderInternalViewSwitch: false };\n${confirmSource}\n${organizeFolders.slice(start, end)}`;
   const state = {
     registryFacets: { roots: [...roots] },
     registryAssetsQueryCache: { clear() { this.cleared = true; } },

@@ -5,15 +5,15 @@ import test from 'node:test';
 import {readCssAggregate} from './css-aggregate.mjs';
 
 const manager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const organize = readFileSync(new URL('../../web/js/modules/asset-manager/organize.js', import.meta.url), 'utf8');
-const settings = readFileSync(new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url), 'utf8');
+const organize = ['../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const settings = ['../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/settings-data-location.js', '../../web/js/modules/asset-manager/settings-directory-browser.js', '../../web/js/modules/asset-manager/settings-index-jobs-render.js', '../../web/js/modules/asset-manager/settings-index-jobs.js', '../../web/js/modules/asset-manager/settings-preferences.js', '../../web/js/modules/asset-manager/settings-roots-actions.js', '../../web/js/modules/asset-manager/settings-roots-render.js', '../../web/js/modules/asset-manager/settings-roots.js', '../../web/js/modules/asset-manager/settings-state.js', '../../web/js/modules/asset-manager/settings-storage.js', '../../web/js/modules/asset-manager/settings-templates.js', '../../web/js/modules/asset-manager/settings-thumbnails-render.js', '../../web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const css = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 const acceptedIndexStart = organize.indexOf('function acceptedAssetIndexJobId(');
 const acceptedIndexEnd = organize.indexOf('\nasync function attachPathToAssetBoard', acceptedIndexStart);
 const confirmStart = organize.indexOf('async function confirmBoardSource(');
-const confirmEnd = organize.indexOf('\nasync function refreshCASReadState', confirmStart);
+const confirmEnd = organize.indexOf('\nexport {', confirmStart);
 const attachStart = organize.indexOf('async function attachPathToAssetBoard(');
-const attachEnd = organize.indexOf('\nlet boardSourceFocusTarget', attachStart);
+const attachEnd = organize.indexOf('\nasync function refreshCASReadState', attachStart);
 const waitStart = manager.indexOf('async function waitForAssetIndexJob(');
 const waitEnd = manager.indexOf('\nasync function copyTextToClipboard', waitStart);
 assert.ok(acceptedIndexStart >= 0 && acceptedIndexEnd > acceptedIndexStart);
@@ -73,7 +73,7 @@ function pickerHarness({ select = true, validate = async path => path } = {}) {
 
 test('服务端目录可达性预检只读，并采用服务端规范化路径', async () => {
   const start = settings.indexOf('async function validateServerResourceDirectory(');
-  const end = settings.indexOf('\nasync function openServerDirectoryBrowser', start);
+  const end = settings.indexOf('\nasync function fillServerDirectoryFromNative', start);
   assert.ok(start >= 0 && end > start);
   const source = settings.slice(start, end);
   let request;
