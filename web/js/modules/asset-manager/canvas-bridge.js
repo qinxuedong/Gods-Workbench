@@ -73,19 +73,9 @@ import {
 import {
     canvasInboxAssetFromItem,
 } from './inbox.js';
-import {
-    downloadUrl,
-} from './organize.js';
-import {
-    applyDetailImageEditorZoom,
-    detailImageEditorGroup,
-    detailImageEditorTextBounds,
-    detailImageEditorWorldPixels,
-    positionDetailImageEditorEraserCursor,
-} from './preview.js';
-import {
-    signalFlowAccentColor,
-} from './settings.js';
+import { downloadUrl } from './organize-batch-ops.js';
+import { applyDetailImageEditorZoom, detailImageEditorGroup, detailImageEditorTextBounds, detailImageEditorWorldPixels, positionDetailImageEditorEraserCursor } from './preview-image-editor.js';
+import { signalFlowAccentColor } from './settings-preferences.js';
 import { GW_DEFERRED } from './state.js';
 
 function canvasAssetViewSubtitle(items){

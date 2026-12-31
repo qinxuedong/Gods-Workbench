@@ -8,10 +8,22 @@ const managerSource = readFileSync(
   path.join(repoRoot, "web/js/modules/asset-manager.js"),
   "utf8",
 );
-const settingsSource = readFileSync(
-  path.join(repoRoot, "web/js/modules/asset-manager/settings.js"),
-  "utf8",
-);
+const settingsSource = [
+  "web/js/modules/asset-manager/settings.js",
+  "web/js/modules/asset-manager/settings-state.js",
+  "web/js/modules/asset-manager/settings-data-location.js",
+  "web/js/modules/asset-manager/settings-directory-browser.js",
+  "web/js/modules/asset-manager/settings-index-jobs.js",
+  "web/js/modules/asset-manager/settings-index-jobs-render.js",
+  "web/js/modules/asset-manager/settings-preferences.js",
+  "web/js/modules/asset-manager/settings-roots.js",
+  "web/js/modules/asset-manager/settings-roots-actions.js",
+  "web/js/modules/asset-manager/settings-roots-render.js",
+  "web/js/modules/asset-manager/settings-storage.js",
+  "web/js/modules/asset-manager/settings-templates.js",
+  "web/js/modules/asset-manager/settings-thumbnails.js",
+  "web/js/modules/asset-manager/settings-thumbnails-render.js",
+].map((rel) => readFileSync(path.join(repoRoot, rel), "utf8")).join("\n");
 
 function sliceBetween(source, startMarker, endMarker) {
   const start = source.indexOf(startMarker);
@@ -156,9 +168,9 @@ function createDirectoryLoaderHarness({
 function createDataLocationHarness({ fetchImpl, useFakeTimers = false } = {}) {
   const dataLocationSource = sliceBetween(
     settingsSource,
-    "const DATA_LOCATION_LOAD_TIMEOUT_MS = 8000;",
+    "export const DATA_LOCATION_LOAD_TIMEOUT_MS = 8000;",
     "function selectedDataLocationCategories()",
-  );
+  ).replace(/^export /gm, "").replace(/^import .*$/gm, "").replace(/^export \{.*$/gm, "");
   const clickSource = sliceBetween(
     settingsSource,
     "function handleDataLocationClick(event)",

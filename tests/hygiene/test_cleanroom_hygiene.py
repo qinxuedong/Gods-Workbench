@@ -297,7 +297,7 @@ def test_static_layer_has_no_legacy_integration_markers(repo_root: Path):
         Path("web/pages/workflow-workbench.html"),
         Path("web/js/controllers/workflow-controller.js"),
         Path("web/js/modules/asset-manager.js"),
-        Path("web/js/modules/asset-manager/preview.js"),
+        Path("web/js/modules/asset-manager/preview-comfy.js"),
     }
     workflow_scope_dir = Path("web/js/modules/workflow")
     scope_marker_violations = []
@@ -327,7 +327,7 @@ def test_static_layer_has_no_legacy_integration_markers(repo_root: Path):
 # 任何票增删自己的分片都不需要重算下面这个常量，也就不会形成并行 PR 的热点。
 ADMISSION_METADATA_PATH = ADMISSION_BASE_METADATA_PATH
 ADMISSION_BASE_METADATA_SHA256 = (
-    "fb1c03b0df9fdcb6fe51aaf644d8d650f535879f2cf09e6577a93d931d56b690"
+    "cade7e3a86d7b18e1d5b5f7a4d64b16506920f67579ef943a1ff4f3216bf731f"
 )
 QUARANTINED_PROMPT_ORIGINAL_PATH = (
     "web/system-prompts/infinite-canvas-prompt-templates.md"

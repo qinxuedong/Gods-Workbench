@@ -63,7 +63,7 @@ vm.createContext(context);vm.runInContext(source.slice(a,b),context);
 context.setProjectDirectoryTemplateDefault('dtpl_1').then(()=>console.log(JSON.stringify(requests)));
 """
     # QIN-591：setProjectDirectoryTemplateDefault 已随设置域拆到 settings.js。
-    result = subprocess.run([node, "-e", script, str(ROOT / "web/js/modules/asset-manager/settings.js")],  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
+    result = subprocess.run([node, "-e", script, str(ROOT / "web/js/modules/asset-manager/settings-templates.js")],  # noqa: S603  # 测试以参数列表调用本地隔离进程，不启用 shell
                             capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == [{"id": "dtpl_1", "body": {"expected_version": 4}}]

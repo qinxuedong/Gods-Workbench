@@ -1091,7 +1091,7 @@
     {
       "path": "tests/frontend/mvp1-t0-mount-errors.test.mjs",
       "authorization_basis": "MVP1-T0_Cut_2026-10-26",
-      "sha256": "beeba81cda0a8997e2fc383f14cad3e673fdf1e7ff6a60e4132d2b21d99fd42c"
+      "sha256": "4f093feeb4ea1cb859d2f4882f606b8db67cf8619301f1557eed12e7c909768a"
     },
     {
       "path": "tests/contracts/assets/test_mvp1_t2_ingest_resume.py",

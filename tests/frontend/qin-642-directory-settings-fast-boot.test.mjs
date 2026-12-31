@@ -206,7 +206,13 @@ test("QIN-642: loadPermissionsAllowedRootsSettings 同样首屏走 probe=0 且�
 });
 
 test("QIN-642: settings.js 正确渲染 probing 为「探活中」而非离线", () => {
-  const settingsSource = fs.readFileSync(SETTINGS_PATH, "utf8");
+  const settingsDir = path.dirname(SETTINGS_PATH);
+  const settingsSource = fs
+    .readdirSync(settingsDir)
+    .filter((name) => name === "settings.js" || /^settings-.*\.js$/.test(name))
+    .sort()
+    .map((name) => fs.readFileSync(path.join(settingsDir, name), "utf8"))
+    .join("\n");
   assert.match(settingsSource, /root\.availability === 'probing' \? '探活中'/);
   assert.match(settingsSource, /data-directory-retry/);
 });

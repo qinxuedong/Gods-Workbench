@@ -216,7 +216,7 @@ test('资产内嵌文档只加载硬件主题，所有弹层继承根级语义�
 });
 
 test('QIN-412 目录设置移除空框并由页内服务器目录树即选即存',()=>{
-  const manager=readFileSync(new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url), 'utf8');
+  const manager=['../../web/js/modules/asset-manager/settings.js','../../web/js/modules/asset-manager/settings-directory-browser.js','../../web/js/modules/asset-manager/settings-roots.js','../../web/js/modules/asset-manager/settings-roots-render.js'].map((rel)=>readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
   assert.doesNotMatch(manager,/managed_name|managed_path|directoryMountDialogOverlay|openDirectoryMountConfirmDialog/);
   assert.match(manager,/api\/storage-settings\/browse/);
   assert.match(manager,/data-server-directory-browser/);

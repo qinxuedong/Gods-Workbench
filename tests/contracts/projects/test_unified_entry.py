@@ -39,10 +39,14 @@ ASSET_MANAGER_AGGREGATE_FILES = (
 
 def asset_manager_aggregate_text() -> str:
     """按保序序列拼接拆分后的资产管理器源码，供源文本断言使用。"""
-    return "\n".join(
-        (STATIC / relative).read_text(encoding="utf-8")
-        for relative in ASSET_MANAGER_AGGREGATE_FILES
-    )
+    chunks: list[str] = []
+    for relative in ASSET_MANAGER_AGGREGATE_FILES:
+        file_path = STATIC / relative
+        chunks.append(file_path.read_text(encoding="utf-8"))
+        if file_path.stem in {"settings", "organize", "preview", "media-canvas"}:
+            for sub in sorted(file_path.parent.glob(f"{file_path.stem}-*.js")):
+                chunks.append(sub.read_text(encoding="utf-8"))
+    return "\n".join(chunks)
 
 
 LEGACY_REDIRECTS = {

@@ -19,10 +19,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const SETTINGS = readFileSync(
-    new URL('../../web/js/modules/asset-manager/settings.js', import.meta.url),
-    'utf8'
-);
+const SETTINGS = ['../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/settings-data-location.js', '../../web/js/modules/asset-manager/settings-directory-browser.js', '../../web/js/modules/asset-manager/settings-index-jobs-render.js', '../../web/js/modules/asset-manager/settings-index-jobs.js', '../../web/js/modules/asset-manager/settings-preferences.js', '../../web/js/modules/asset-manager/settings-roots-actions.js', '../../web/js/modules/asset-manager/settings-roots-render.js', '../../web/js/modules/asset-manager/settings-roots.js', '../../web/js/modules/asset-manager/settings-state.js', '../../web/js/modules/asset-manager/settings-storage.js', '../../web/js/modules/asset-manager/settings-templates.js', '../../web/js/modules/asset-manager/settings-thumbnails-render.js', '../../web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function sliceFunction(source, name){
     const match = new RegExp(`^(?:async )?function ${name}\\(`, 'm').exec(source);
@@ -55,6 +52,10 @@ function createHarness(){
             path: '',
             error: '',
             generation: 0,
+        };
+        const settingsState = {
+            get workspaceSettingsState(){ return workspaceSettingsState; },
+            set workspaceSettingsState(value){ workspaceSettingsState = value; },
         };
         const form = {workspaceMapMachine:'machine_local_01', workspaceMapPath:''};
         let lastPayload = null;

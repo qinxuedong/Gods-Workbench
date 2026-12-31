@@ -33,7 +33,7 @@ import apiClient from '../../core/api-client.js'; import {
     setStatus,
     updateAssetViewTopbarSubtitle,
 } from '../asset-manager.js';
-import { markAssetFloatingSurface } from './preview.js';
+import { markAssetFloatingSurface } from './preview-lightbox.js';
 import { GW_DEFERRED } from './state.js';
 
 const FONTS_LIBRARY_URL = '/api/fonts/library';
