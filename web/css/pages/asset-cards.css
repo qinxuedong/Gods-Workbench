@@ -218,4 +218,27 @@
   .asset-rack-board-extras { display:flex; flex-direction:column; gap:6px; }
   .script-asset-meta{padding:11px 0;border-top:1px solid var(--line);margin-top:12px}
   .script-asset-meta span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* === 画布对象卡片（归位自原混装模块） === */
+  body.gw-signal.gw-page--asset-manager .canvas-object-card {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 58px;
+        padding: 10px 12px;
+        border: 1px solid var(--vault-line-soft);
+        border-radius: 8px;
+        background: linear-gradient(165deg, var(--vault-card), var(--vault-card-deep));
+        box-shadow: inset 0 1px rgba(255,255,255,.05), 0 8px 18px rgba(0,0,0,.42);
+        cursor: pointer;
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
+  body.gw-signal.gw-page--asset-manager .canvas-object-card:hover,
+    body.gw-signal.gw-page--asset-manager .canvas-object-card:focus-visible { border-color: var(--vault-gold); }
+  body.gw-signal.gw-page--asset-manager .canvas-object-card.active {
+        border-color: var(--vault-gold);
+        background: linear-gradient(180deg, #1a1f2b 0%, #11141c 100%);
+        box-shadow: 0 0 12px rgba(223,195,132,.22), inset 0 0 0 1px rgba(223,195,132,.12);
+    }
+  body.gw-signal.gw-page--asset-manager .canvas-object-card:focus-visible { outline: 2px solid var(--gw-keycap-gold); outline-offset: 2px; }
 }

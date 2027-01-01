@@ -84,10 +84,24 @@ test('1451–1600px 先收起 RAM 装饰表，播控按键仍可见', () => {
     /@media\s*\(max-width:\s*1600px\)[\s\S]*?\.master-deck-upper-right\s*>\s*div:nth-of-type\(1\)[\s\S]*?display:\s*none/,
     '1451–1600px 须收起体积最大的 RAM 表，而不是收起播控组',
   );
-  const narrow = css.match(/@media\s*\(max-width:\s*1600px\)[\s\S]*?\n\s*\}/);
-  assert.ok(narrow, '须存在 1600px 断点规则');
+  const headerMatch = /@media\s*\(max-width:\s*1600px\)\s*\{/.exec(css);
+  assert.ok(headerMatch, '须存在 1600px 断点规则');
+  let depth = 0;
+  let end = -1;
+  for (let i = headerMatch.index + headerMatch[0].length - 1; i < css.length; i += 1) {
+    if (css[i] === '{') depth += 1;
+    else if (css[i] === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        end = i + 1;
+        break;
+      }
+    }
+  }
+  assert.ok(end > headerMatch.index, '1600px 断点规则花括号须完整闭合');
+  const narrow = css.slice(headerMatch.index, end);
   assert.doesNotMatch(
-    narrow[0],
+    narrow,
     /nth-of-type\(2\)[\s\S]*?display:\s*none/,
     '1600px 断点不得收起播控组（nth-of-type(2)）',
   );

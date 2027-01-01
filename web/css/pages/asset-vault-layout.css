@@ -563,4 +563,12 @@
     }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .upload-grid-card:hover { border-color: var(--vault-gold); background-color: rgba(223,195,132,.08); color: var(--vault-gold-light); }
   body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry) .upload-thumb svg { color: var(--vault-gold); }
+  html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot:not(.asset-manager-root-registry):not(.asset-manager-root-library):not(.asset-manager-root-page-scripts):not(.asset-manager-root-page-projects):not(.asset-manager-root-page-prompts):not(.asset-manager-root-page-lut):not(.asset-manager-root-page-canvas-assets):not(.asset-manager-root-page-workflows):not(.asset-manager-root-page-inbox):not(.asset-manager-root-page-fonts) {
+        /* 内置提示词/画布/工作流/收集箱/字体库等视图首列均收为零宽，不再吃本条三列轨道。 */
+        grid-template-columns: 240px minmax(0,1fr) minmax(280px,320px);
+    }
+  html.vault-shell-embedded body.gw-signal.gw-page--asset-manager #assetManagerRoot.asset-manager-root-page-scripts {
+        /* 外壳已承接导航，嵌入剧本页收为单列网格，内容区吃满可用宽度。 */
+        grid-template-columns: minmax(0,1fr);
+    }
 }

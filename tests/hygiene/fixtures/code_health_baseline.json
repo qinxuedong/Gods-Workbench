@@ -278,7 +278,7 @@
     "tools/prores_proxy_spike.py::main": 105,
     "tools/sync_linear_relations.py::sync_relations": 81
   },
-  "css_important_total": 1535,
+  "css_important_total": 1537,
   "css_important_files": {
     "web/css/base/hardware-buttons.css": 159,
     "web/css/base/hardware-design-system.css": 8,
@@ -293,6 +293,7 @@
     "web/css/pages/asset-collect.css": 1,
     "web/css/pages/asset-hardware-theme.css": 2,
     "web/css/pages/asset-manager-coverflow.css": 17,
+    "web/css/pages/asset-manager.css": 2,
     "web/css/pages/asset-review.css": 30,
     "web/css/pages/asset-share.css": 47,
     "web/css/pages/asset-transfer.css": 14,

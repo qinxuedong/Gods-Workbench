@@ -93,7 +93,6 @@
     "web/css/pages/asset-cards.css",
     "web/css/pages/asset-detail-players.css",
     "web/css/pages/asset-detail-shell.css",
-    "web/css/pages/asset-directory-and-canvas.css",
     "web/css/pages/asset-drawer.css",
     "web/css/pages/asset-layout.css",
     "web/css/pages/asset-manager.css",
@@ -101,6 +100,8 @@
     "web/css/pages/asset-registry-items.css",
     "web/css/pages/asset-registry.css",
     "web/css/pages/asset-storage.css",
+    "web/css/pages/asset-toolbar.css",
+    "web/css/pages/asset-tree.css",
     "web/css/pages/asset-vault-controls.css",
     "web/css/pages/asset-vault-layout.css",
     "web/css/pages/asset-vault.css",
@@ -117,5 +118,5 @@
     "web/css/pages/workflow-workbench-panels.css",
     "web/css/pages/workflow-workbench.css"
   ],
-  "notes": "Wave 3 (QIN-860 R3)：将 hardware-design-system/asset-manager/asset-vault/episode-pipeline/workflow-workbench 拆解为 33 个语义高内聚子模块（83-788 行、0 -ext、0 !important，除 light-theme-*.css 外 100% 入 @layer），5 个薄壳入口仅保留 11 处受控 !important（含 Why 注释），目标域裸 hex 压降 53.0%（1,374 -> 646），删除重复 project-calendar-dialog.css，同步前端聚合测试与卫生基线。"
+  "notes": "Wave 3 (QIN-860 R7)：将 5 个巨型业务 CSS 拆解为 27 个语义高内聚子模块（131-796 行、0 !important，22 个非 light-theme 模块 100% 入 @layer），恢复 AC1 点名 asset-tree.css，工具栏归位 asset-toolbar.css/asset-vault-controls.css，5 个薄壳入口仅保留 18 处受控 !important（含 Why 注释），目标域裸 hex 压降 51.6%（1,374 -> 665 <= 825），删除重复 project-calendar-dialog.css，全 DOM 64 组合 A/B 丢边 0、输入框漂移 0。"
 }

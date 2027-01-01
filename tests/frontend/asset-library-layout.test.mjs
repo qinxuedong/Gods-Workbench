@@ -208,7 +208,7 @@ test('QIN-505 AC2-AC5: 类型徽标承载分类色，简洁模式保留瀑布流
     assert.doesNotMatch(managerCss, /\.registry-card::before \{[^}]*height:5px/);
     assert.match(vaultCss, /registry-card::before \{ display: none; \}/);
     assert.match(managerCss, /\.registry-card-format \{[^}]*background:color-mix\(in hsl,var\(--asset-type-color\) 50%,#000 50%\)/);
-    assert.match(vaultCss, /registry-card \.registry-card-format \{[^}]*background: color-mix\(in hsl,var\(--asset-type-color\) 50%,#000 50%\); color: var\(--vault-accent\)/);
+    assert.match(vaultCss, /registry-card \.registry-card-format \{[^}]*background: color-mix\(in hsl,var\(--asset-type-color\) 50%,#000 50%\); color: var\(--vault-accent\)\s*(?:;|\})/);
     assert.doesNotMatch(vaultCss, /registry-card\.asset-type-video \.registry-card-format \{[^}]*color:/);
     // 【QIN-534 更新】金库壳选中态由「深底 + 1px 线」升级为黑金微光渐变 + 暗金描边 + 呼吸光晕（AC1）。
     // 【QIN-534 复验】金色背景亮度提升 50%：两段金色叠层不透明度 .16/.05 → .24/.075。
@@ -250,13 +250,13 @@ test('QIN-505 AC2-AC5: 类型徽标承载分类色，简洁模式保留瀑布流
     assert.match(manager, /renderRegistryToolbar\(null, registryCategoryLabel[\s\S]*?\{allowUrl:true,hideHeading:true\}/);
     // QIN-531 修复：原生 select 换成自绘 listbox，改为断言触发器与圆角菜单。
     assert.match(managerCss, /\.registry-toolbar-select \.registry-select-menu \{[^}]*border-radius: 10px/);
-    assert.match(managerCss, /registry-toolbar-select > span \{[^}]*display: flex;[^}]*align-items: center;[^}]*height: 32px/);
+    assert.match(managerCss, /registry-toolbar-select > span \{[^}]*display: flex;[^}]*align-items: center;[^}]*height: 32px\s*(?:;|\})/);
     assert.match(managerCss, /\.registry-toolbar-select \{[^}]*border: 0;[^}]*background: transparent;[^}]*box-shadow: none;[^}]*transform: none;/);
     assert.match(vaultCss, /registry-toolbar-select \{ height:32px; min-height:32px; align-items:center; \}/);
     assert.match(vaultCss, /registry-coverflow-open \{ order: -3;[^}]*\}/);
-    assert.match(managerCss, /\.registry-select-option:is\(:hover,:focus-visible\) \{[^}]*background: rgb\(223 195 132 \/ \.14\)/);
-    assert.match(managerCss, /\.asset-search-wrap \{[^}]*border: 0/);
-    assert.match(managerCss, /\.asset-search \{[^}]*border: 1px solid rgb\(223 195 132 \/ \.2\)/);
+    assert.match(managerCss, /\.registry-select-option:is\(:hover,:focus-visible\) \{[^}]*background: rgb\(223 195 132 \/ \.14\)\s*(?:;|\})/);
+    assert.match(managerCss, /\.asset-search-wrap \{[^}]*border: 0\s*(?:;|\})/);
+    assert.match(managerCss, /\.asset-search \{[^}]*border: 1px solid rgb\(223 195 132 \/ \.2\)\s*(?:;|\})/);
 });
 
 test('QIN-505 AC6: Shift+滚轮即时缩放卡片并保存设置', () => {

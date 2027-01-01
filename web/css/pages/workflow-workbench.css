@@ -16,7 +16,7 @@ html[data-theme="light"] body .workflow-workbench [style*="color: var(--primary)
 }
 
 /* 零 !important 零特异度 (0,0,0) 自定义属性边框桥接：双主题压过未入层 Tailwind Preflight，保留各面板四边原生层次并让位于 light-theme-workflow-workbench.css，待后续 Tailwind 迁出清理 */
-:where(.workflow-workbench) :where(.left-bus-sidebar, .center-actuator-rack, .env-diff-drawer, .right-canvas-bay, .capsule-runway, .wf-tree-list, .action-deck, .actuator-pane, .canvas-toolbar, .canvas-footer-bar) {
+:where(.workflow-workbench) :where(.left-bus-sidebar, .center-actuator-rack, .env-diff-drawer, .right-canvas-bay, .capsule-runway, .wf-tree-list, .action-deck, .actuator-pane, .canvas-toolbar, .canvas-footer-bar, .section-header, .icon-box, .pane-sub-header, .pane-contract-hint, .sidebar-bottom-dock) {
   border-top: var(--gw-bwt, var(--gw-bw, 1px)) var(--gw-bst, var(--gw-bs, solid)) var(--gw-bct, var(--gw-bc, transparent));
   border-right: var(--gw-bwr, var(--gw-bw, 1px)) var(--gw-bsr, var(--gw-bs, solid)) var(--gw-bcr, var(--gw-bc, transparent));
   border-bottom: var(--gw-bwb, var(--gw-bw, 1px)) var(--gw-bsb, var(--gw-bs, solid)) var(--gw-bcb, var(--gw-bc, transparent));

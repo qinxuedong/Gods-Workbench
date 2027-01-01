@@ -154,7 +154,8 @@ html[data-theme="light"] body select:focus-visible {
 html[data-theme="light"] body ::placeholder { color: var(--gw-text-muted); opacity: 1; }
 html[data-theme="light"] body input:disabled,
 html[data-theme="light"] body textarea:disabled,
-html[data-theme="light"] body select:disabled {
+html[data-theme="light"] body select:disabled,
+html[data-theme="light"] body .gw-select-shell select.gw-native-select-input:disabled {
   background-color: rgb(222, 221, 216);
   color: rgb(82, 87, 95);
   border-color: rgb(188, 190, 186);

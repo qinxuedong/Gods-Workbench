@@ -101,6 +101,7 @@ html[data-theme="light"] .workflow-workbench .node-attr-row.is-promoted {
 html[data-theme="light"] .workflow-workbench .param-input,
 html[data-theme="light"] .workflow-workbench .param-num-input,
 html[data-theme="light"] .workflow-workbench .param-select,
+html[data-theme="light"] body .workflow-workbench select.param-select.gw-native-select-input,
 html[data-theme="light"] .workflow-workbench .param-textarea,
 html[data-theme="light"] .workflow-workbench .selected-node-meta-bar,
 html[data-theme="light"] .workflow-workbench .wf-folder-move-select {

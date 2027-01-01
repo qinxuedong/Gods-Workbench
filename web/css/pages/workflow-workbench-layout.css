@@ -300,6 +300,7 @@
       justify-content: space-between;
       padding-bottom: 6px;
       border-bottom: 1px solid rgba(223, 195, 132, 0.16);
+      --gw-bw: 0px; --gw-bwb: 1px; --gw-bcb: rgba(223, 195, 132, 0.16);
     }
   .workflow-workbench .section-title-wrap{
       display: flex;
@@ -312,6 +313,7 @@
       border-radius: 4px;
       background: #141620;
       border: 1px solid #262a38;
+      --gw-bw: 1px; --gw-bc: #262a38;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -568,6 +570,7 @@
       padding: 6px 8px;
       background: #0b0d13;
       border-bottom: 1px solid rgba(223, 195, 132, 0.10);
+      --gw-bw: 0px; --gw-bwb: 1px; --gw-bcb: rgba(223, 195, 132, 0.10);
       flex-shrink: 0;
     }
   .workflow-workbench .pane-sub-title{
@@ -584,6 +587,7 @@
       color: var(--primary);
       background: rgba(223, 195, 132, 0.1);
       border: 1px solid rgba(223, 195, 132, 0.35);
+      --gw-bw: 1px; --gw-bc: rgba(223, 195, 132, 0.35);
       border-radius: 3px;
       padding: 1px 5px;
       white-space: nowrap;
@@ -617,6 +621,7 @@
       padding-top: 8px;
       margin-top: 6px;
       border-top: 1px solid #1b1f2d;
+      --gw-bw: 0px; --gw-bwt: 1px; --gw-bct: #1b1f2d;
       flex-shrink: 0;
     }
   .workflow-workbench .asset-library-grid{

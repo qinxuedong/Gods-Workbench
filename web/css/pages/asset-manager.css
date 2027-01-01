@@ -1,10 +1,21 @@
 @import url('/static/vendor/css/fonts.css?v=v0.0.1-alpha-2026');
 @import url("./asset-layout.css");
+@import url("./asset-tree.css");
 @import url("./asset-cards.css");
 @import url("./asset-detail-shell.css");
 @import url("./asset-drawer.css");
 @import url("./asset-preview.css");
 @import url("./asset-detail-players.css");
 @import url("./asset-registry.css");
+@import url("./asset-toolbar.css");
 @import url("./asset-registry-items.css");
 @import url("./asset-storage.css");
+
+/* 暗色搜索框最小受控保护（共 2 处 !important）：对抗白名单外 asset-review.css 的 .studio-theme-dark input !important 覆盖，恢复淡金边与渐变底，待 asset-review.css 治理后清理 */
+html:not([data-theme="light"]) body.gw-signal.gw-page--asset-manager #assetManagerRoot .asset-search-wrap .asset-search {
+  border: 1px solid rgb(223 195 132 / .2) !important; /* Why: 对抗白名单外 asset-review.css 的 .studio-theme-dark input border-color !important 覆盖，恢复暗色搜索框淡金边框，待 asset-review.css 治理后清理 */
+  background: linear-gradient(180deg, var(--gw-surface-raised) 0%, var(--gw-surface-panel) 100%) !important; /* Why: 对抗白名单外 asset-review.css 的 .studio-theme-dark input background !important 覆盖，恢复暗色搜索框透明渐变底，待 asset-review.css 治理后清理 */
+}
+.asset-tree-dot, .asset-manager-root strong {
+  border-color: currentColor;
+}
