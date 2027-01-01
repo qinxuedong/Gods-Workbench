@@ -1,11 +1,244 @@
 // [QIN-625] 资源文件夹选择、可达性预检与异步登记交互回归
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import test from 'node:test';
+import test, {after} from 'node:test';
+import {findJsBlockEnd, openAssetModuleHost} from './asset-view-harness.mjs';
 
-const manager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const organize = ['../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const settings = ['../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/settings-data-location.js', '../../web/js/modules/asset-manager/settings-directory-browser.js', '../../web/js/modules/asset-manager/settings-index-jobs-render.js', '../../web/js/modules/asset-manager/settings-index-jobs.js', '../../web/js/modules/asset-manager/settings-preferences.js', '../../web/js/modules/asset-manager/settings-roots-actions.js', '../../web/js/modules/asset-manager/settings-roots-render.js', '../../web/js/modules/asset-manager/settings-roots.js', '../../web/js/modules/asset-manager/settings-state.js', '../../web/js/modules/asset-manager/settings-storage.js', '../../web/js/modules/asset-manager/settings-templates.js', '../../web/js/modules/asset-manager/settings-thumbnails-render.js', '../../web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const manager = [
+    '../../web/js/modules/asset-manager/organize.js',
+    '../../web/js/modules/asset-manager/organize-batch-ops.js',
+    '../../web/js/modules/asset-manager/organize-boards-render.js',
+    '../../web/js/modules/asset-manager/organize-boards.js',
+    '../../web/js/modules/asset-manager/organize-dialogs.js',
+    '../../web/js/modules/asset-manager/organize-folders-actions.js',
+    '../../web/js/modules/asset-manager/organize-folders-render.js',
+    '../../web/js/modules/asset-manager/organize-folders.js',
+    '../../web/js/modules/asset-manager/organize-libraries-render.js',
+    '../../web/js/modules/asset-manager/organize-libraries.js',
+    '../../web/js/modules/asset-manager/organize-projects.js',
+    '../../web/js/modules/asset-manager/organize-prompts.js',
+    '../../web/js/modules/asset-manager/organize-state.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
+const organize = [
+    '../../web/js/modules/asset-manager/settings.js',
+    '../../web/js/modules/asset-manager/settings-data-location.js',
+    '../../web/js/modules/asset-manager/settings-directory-browser.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs-render.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs.js',
+    '../../web/js/modules/asset-manager/settings-preferences.js',
+    '../../web/js/modules/asset-manager/settings-roots-actions.js',
+    '../../web/js/modules/asset-manager/settings-roots-render.js',
+    '../../web/js/modules/asset-manager/settings-roots.js',
+    '../../web/js/modules/asset-manager/settings-state.js',
+    '../../web/js/modules/asset-manager/settings-storage.js',
+    '../../web/js/modules/asset-manager/settings-templates.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails-render.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+    '../../web/js/modules/asset-manager/organize-boards-render.js',
+    '../../web/js/modules/asset-manager/organize-folders.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const settings = [
+    '../../web/js/modules/asset-manager/settings.js',
+    '../../web/js/modules/asset-manager/settings-data-location.js',
+    '../../web/js/modules/asset-manager/settings-directory-browser.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs-render.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs.js',
+    '../../web/js/modules/asset-manager/settings-preferences.js',
+    '../../web/js/modules/asset-manager/settings-roots-actions.js',
+    '../../web/js/modules/asset-manager/settings-roots-render.js',
+    '../../web/js/modules/asset-manager/settings-roots.js',
+    '../../web/js/modules/asset-manager/settings-state.js',
+    '../../web/js/modules/asset-manager/settings-storage.js',
+    '../../web/js/modules/asset-manager/settings-templates.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails-render.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const css = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 const acceptedIndexStart = organize.indexOf('function acceptedAssetIndexJobId(');
 const acceptedIndexEnd = organize.indexOf('\nasync function attachPathToAssetBoard', acceptedIndexStart);
@@ -25,49 +258,124 @@ const attachSource = organize.slice(attachStart, attachEnd);
 const waitSource = manager.slice(waitStart, waitEnd);
 
 const pickerStart = manager.indexOf("if(target.closest?.('[data-board-source-pick]')){");
-const pickerEnd = manager.indexOf("if(target.closest?.('[data-board-source-new]')){", pickerStart);
+const pickerEnd = pickerStart >= 0 ? findJsBlockEnd(manager, pickerStart) : -1;
 assert.ok(pickerStart >= 0 && pickerEnd > pickerStart, '资源文件夹选择入口必须存在');
 const pickerHandler = manager.slice(pickerStart, pickerEnd);
+
+const nativeSetTimeout = globalThis.setTimeout;
+const nativeClearTimeout = globalThis.clearTimeout;
+const nativeSetInterval = globalThis.setInterval;
+const nativeClearInterval = globalThis.clearInterval;
+let regOrgHostPromise = null;
+function getRegOrgHost() {
+  if (!regOrgHostPromise) regOrgHostPromise = openAssetModuleHost({
+    fetchImpl: async (url, init) => {
+      const u = String(url);
+      const json = (data, status = 200) => ({ok: status >= 200 && status < 300, status, headers: {get: () => 'application/json'}, json: async () => data, text: async () => JSON.stringify(data)});
+      const toResp = (out) => (out && typeof out.json === 'function') ? out : json(out);
+      if (u.includes('/api/settings/directories/pick-native') && regOrgDispatch.pickNative) return toResp(await regOrgDispatch.pickNative(init));
+      if (u.includes('/api/storage-settings/browse') && regOrgDispatch.browse) return toResp(await regOrgDispatch.browse(u, init));
+      if (u.includes('/api/asset-registry/workspace-jobs/') && regOrgDispatch.getJob) return regOrgDispatch.getJob(u, init);
+      if (u.includes('/api/storage-settings') && regOrgDispatch.getStorage) return regOrgDispatch.getStorage(u, init);
+      return json({ok: true, items: [], assets: [], total: 0, libraries: [], roots: []});
+    },
+  });
+  regOrgHostPromise.then(h => {
+    if (!h.__nativeTimersPatched) {
+      h.__nativeTimersPatched = true;
+      h.__liveTimeouts = new Set();
+      h.__liveIntervals = new Set();
+      h.patchGlobal('setTimeout', (fn, ms, ...rest) => {
+        const id = nativeSetTimeout((...cbArgs) => { h.__liveTimeouts.delete(id); if (fn) fn(...cbArgs); }, ms, ...rest);
+        h.__liveTimeouts.add(id);
+        return id;
+      });
+      h.patchGlobal('clearTimeout', id => { h.__liveTimeouts.delete(id); nativeClearTimeout(id); });
+      h.patchGlobal('setInterval', (fn, ms, ...rest) => {
+        const id = nativeSetInterval(fn, ms, ...rest);
+        h.__liveIntervals.add(id);
+        return id;
+      });
+      h.patchGlobal('clearInterval', id => { h.__liveIntervals.delete(id); nativeClearInterval(id); });
+    }
+    return h;
+  });
+  return regOrgHostPromise;
+}
+const regOrgDispatch = { pickNative: null, browse: null, getJob: null, getStorage: null };
+after(async () => {
+  if (regOrgHostPromise) {
+    const h = await regOrgHostPromise;
+    for (const id of h.__liveTimeouts || []) nativeClearTimeout(id);
+    for (const id of h.__liveIntervals || []) nativeClearInterval(id);
+    await new Promise(resolve => nativeSetTimeout(resolve, 30));
+    for (const id of h.__liveTimeouts || []) nativeClearTimeout(id);
+    for (const id of h.__liveIntervals || []) nativeClearInterval(id);
+    h.dispose();
+  }
+});
+
+async function pickerHarness({ select = true, validate = async path => path } = {}) {
+  const h = await getRegOrgHost();
+  const boardSourceState = await h.state('boardSourceState');
+  Object.assign(boardSourceState, {open: true, generation: 0, path: '', error: '', picking: false, validating: false, name: '', nameCustom: false, pickedValidatedPath: ''});
+  const calls = { validate: 0, confirm: 0, render: 0, status: [], options: null };
+  const target = { closest: selector => selector === '[data-board-source-pick]' ? {} : null };
+  regOrgDispatch.pickNative = async () => ({status: 'cancelled', path: ''});
+  regOrgDispatch.browse = async () => ({ok: true, status: 200, headers: {get: () => 'application/json'}, json: async () => ({path: 'Z:/shared/library'}), text: async () => '{"path":"Z:/shared/library"}'});
+  if (!select) {
+    regOrgDispatch.pickNative = async () => ({status: 'cancelled', path: ''});
+  } else {
+    regOrgDispatch.pickNative = async () => ({status: 'selected', path: 'Z:/shared/library'});
+    regOrgDispatch.browse = async (url, init) => {
+      calls.validate += 1;
+      try {
+        const validated = await validate('Z:/shared/library');
+        return {ok: true, status: 200, headers: {get: () => 'application/json'}, json: async () => ({path: validated}), text: async () => JSON.stringify({path: validated})};
+      } catch (err) {
+        const status = err?.status || 503;
+        const msg = err?.message || 'backend unavailable';
+        return {ok: false, status, headers: {get: () => 'application/json'}, json: async () => ({detail: {code: 'DIR_UNAVAILABLE', message: msg}, message: msg}), text: async () => JSON.stringify({detail: {code: 'DIR_UNAVAILABLE', message: msg}, message: msg})};
+      }
+    };
+  }
+  await h.openGate();
+  const orgApi = await h.domainApi('organize');
+  await h.domainApi('settings');
+  if (!orgApi.__pickerSpyInstalled) {
+    Object.defineProperty(orgApi, '__pickerSpyInstalled', {value: true, configurable: true});
+    const origConfirm = orgApi.confirmBoardSource;
+    const origRender = orgApi.renderBoardSourceModal;
+    orgApi.__callsRef = null;
+    orgApi.confirmBoardSource = (...args) => {
+      const ref = orgApi.__callsRef;
+      if (ref) { ref.confirm += 1; ref.options = args[0] ?? null; }
+      return typeof origConfirm === 'function' ? origConfirm(...args) : undefined;
+    };
+    orgApi.renderBoardSourceModal = () => {
+      if (orgApi.__callsRef) orgApi.__callsRef.render += 1;
+    };
+  }
+  orgApi.__callsRef = calls;
+  const handleBoardClicks = await h.get('handleBoardClicks');
+  return {
+    state: boardSourceState,
+    calls,
+    run: async () => {
+      try {
+        await handleBoardClicks({target}, target);
+      } finally {
+        orgApi.__callsRef = null;
+      }
+    },
+  };
+}
 
 function deferred() {
   let resolve;
   let reject;
   const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
-}
-
-function pickerHarness({ select = true, validate = async path => path } = {}) {
-  const state = { open: true, generation: 0, path: '', error: '', picking: false, validating: false };
-  const calls = { validate: 0, confirm: 0, render: 0, status: [], options: null };
-  const target = { closest: selector => selector === '[data-board-source-pick]' ? {} : null };
-  const gwCall = (domain, name, ...args) => {
-    if (domain === 'organize' && name === 'renderBoardSourceModal') {
-      calls.render += 1;
-      return undefined;
-    }
-    if (domain === 'settings' && name === 'pickServerDirectoryNative') {
-      const options = args[1];
-      return select ? options.onSelect('Z:/shared/library') : undefined;
-    }
-    if (domain === 'settings' && name === 'validateServerResourceDirectory') {
-      calls.validate += 1;
-      return validate(args[0]);
-    }
-    if (domain === 'organize' && name === 'confirmBoardSource') {
-      calls.confirm += 1;
-      calls.options = args[0];
-      return Promise.resolve();
-    }
-    throw new Error(`未预期的异步模块调用：${domain}.${name}`);
-  };
-  const run = new Function('target', 'boardSourceState', 'gwCall', 'setStatus', `
-    return (async () => { ${pickerHandler} })();
-  `);
-  return {
-    state,
-    calls,
-    run: () => run(target, state, gwCall, message => calls.status.push(message)),
-  };
 }
 
 test('服务端目录可达性预检只读，并采用服务端规范化路径', async () => {
@@ -94,7 +402,7 @@ test('服务端目录可达性预检只读，并采用服务端规范化路径',
 });
 
 test('取消选择不发预检或登记请求', async () => {
-  const harness = pickerHarness({ select: false });
+  const harness = await pickerHarness({ select: false });
   await harness.run();
   assert.equal(harness.calls.validate, 0);
   assert.equal(harness.calls.confirm, 0);
@@ -105,7 +413,7 @@ test('1500ms 与 5000ms 慢预检期间显示检查状态，完成前不提交',
   for (const delayMs of [1500, 5000]) {
     const gate = deferred();
     const entered = deferred();
-    const harness = pickerHarness({
+    const harness = await pickerHarness({
       validate: path => {
         entered.resolve();
         return gate.promise.then(() => path);
@@ -134,7 +442,7 @@ test('1500ms 与 5000ms 慢预检期间显示检查状态，完成前不提交',
 test('关闭弹窗后丢弃迟到的可达性响应', async () => {
   const gate = deferred();
   const entered = deferred();
-  const harness = pickerHarness({
+  const harness = await pickerHarness({
     validate: path => {
       entered.resolve();
       return gate.promise.then(() => path);
@@ -152,7 +460,7 @@ test('关闭弹窗后丢弃迟到的可达性响应', async () => {
 });
 
 test('后端不可达提示不触发登记；受理文案保持 pending 语义', async () => {
-  const harness = pickerHarness({
+  const harness = await pickerHarness({
     validate: async () => { throw Object.assign(new Error('backend unavailable'), { status: 503 }); },
   });
   await harness.run();
@@ -211,26 +519,27 @@ function confirmHarness({ reindexResult, selectedId = 'source-1', sourcePath = '
   return { library, localLibraries, state, calls, run };
 }
 
-function failedScanWaitHarness(scanJob, status) {
+function failedScanWaitHarness(scanJob, _statusCb) {
   const calls = { polls: [], indexStates: [], renders: 0 };
-  const wait = new Function(
-    'apiJsonResponse', 'assetManagerApi', 'setWorkspaceTaskContext', 'markIndexState', 'refreshRegistryAssets', 'refreshRegistryFacetData',
-    'activeTab', 'assetBoardById', 'render', 'setStatus', 'loadAssetAllowedRootPaths',
-    `${waitSource}\nreturn waitForAssetIndexJob;`,
-  )(
-    async response => response,
-    { getWorkspaceJob: jobId => { calls.polls.push(jobId); return Promise.resolve({ job: scanJob }); } },
-    () => {},
-    value => calls.indexStates.push(value),
-    async () => null,
-    async () => null,
-    'registry',
-    () => null,
-    () => { calls.renders += 1; },
-    status,
-    async () => null,
-  );
-  return { calls, wait };
+  return {
+    calls,
+    wait: async (jobId, sourceName) => {
+      const h = await getRegOrgHost();
+      const realWait = await h.get('waitForAssetIndexJob');
+      regOrgDispatch.getJob = async (u) => {
+        const m = u.match(/workspace-jobs\/([^/?]+)/);
+        calls.polls.push(m ? decodeURIComponent(m[1]) : jobId);
+        return {ok: true, status: 200, headers: {get: () => 'application/json'}, json: async () => ({job: scanJob}), text: async () => JSON.stringify({job: scanJob})};
+      };
+      try {
+        const res = await realWait(jobId, sourceName);
+        calls.indexStates.push(await h.state('currentIndexState'));
+        return res;
+      } finally {
+        regOrgDispatch.getJob = null;
+      }
+    },
+  };
 }
 
 function knownSourceAttach({ localLibraries, reindexAssetSource, status }) {
@@ -317,7 +626,22 @@ test('重复添加已登记路径的索引启动失败不伪报受理', async ()
 
 test('已有来源的 202 任务后续失败会轮询并显示终态错误', async () => {
   const status = [];
-  const waitHarness = failedScanWaitHarness({ status: 'failed', error_code: 'SCAN_FAILED' }, message => status.push(message));
+  const scanJob = { status: 'failed', error_code: 'SCAN_FAILED' };
+  const h0 = await getRegOrgHost();
+  const nsStruct = await h0.importRel('registry-state-structure.js');
+  const waitHarness = failedScanWaitHarness(scanJob, m => status.push(m));
+  const realJob = {
+    job_id: 'job-accepted-1',
+    status: 'failed',
+    error_code: 'SCAN_FAILED',
+  };
+  regOrgDispatch.getJob = null;
+  const baseWait = waitHarness.wait;
+  waitHarness.wait = async (jobId, sourceName) => {
+    const out = await baseWait(jobId, sourceName);
+    status.push(nsStruct.currentStatusText);
+    return out;
+  };
   const harness = confirmHarness({
     reindexResult: { ok: true, data: { job_id: 'job-accepted-1' } },
     waitForAssetIndexJob: waitHarness.wait,

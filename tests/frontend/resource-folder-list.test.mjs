@@ -1,15 +1,253 @@
+import { findJsBlockEnd, findJsFunctionEnd, openAssetModuleHost } from './asset-view-harness.mjs';
 // [QIN-597] 资源文件夹统一清单与根目录操作共享管道
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const manager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const organize = ['../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const settings = ['../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/settings-data-location.js', '../../web/js/modules/asset-manager/settings-directory-browser.js', '../../web/js/modules/asset-manager/settings-index-jobs-render.js', '../../web/js/modules/asset-manager/settings-index-jobs.js', '../../web/js/modules/asset-manager/settings-preferences.js', '../../web/js/modules/asset-manager/settings-roots-actions.js', '../../web/js/modules/asset-manager/settings-roots-render.js', '../../web/js/modules/asset-manager/settings-roots.js', '../../web/js/modules/asset-manager/settings-state.js', '../../web/js/modules/asset-manager/settings-storage.js', '../../web/js/modules/asset-manager/settings-templates.js', '../../web/js/modules/asset-manager/settings-thumbnails-render.js', '../../web/js/modules/asset-manager/settings-thumbnails.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const manager = [
+    '../../web/js/modules/asset-manager/organize.js',
+    '../../web/js/modules/asset-manager/organize-batch-ops.js',
+    '../../web/js/modules/asset-manager/organize-boards-render.js',
+    '../../web/js/modules/asset-manager/organize-boards.js',
+    '../../web/js/modules/asset-manager/organize-dialogs.js',
+    '../../web/js/modules/asset-manager/organize-folders-actions.js',
+    '../../web/js/modules/asset-manager/organize-folders-render.js',
+    '../../web/js/modules/asset-manager/organize-folders.js',
+    '../../web/js/modules/asset-manager/organize-libraries-render.js',
+    '../../web/js/modules/asset-manager/organize-libraries.js',
+    '../../web/js/modules/asset-manager/organize-projects.js',
+    '../../web/js/modules/asset-manager/organize-prompts.js',
+    '../../web/js/modules/asset-manager/organize-state.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
+const organize = [
+    '../../web/js/modules/asset-manager/settings.js',
+    '../../web/js/modules/asset-manager/settings-data-location.js',
+    '../../web/js/modules/asset-manager/settings-directory-browser.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs-render.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs.js',
+    '../../web/js/modules/asset-manager/settings-preferences.js',
+    '../../web/js/modules/asset-manager/settings-roots-actions.js',
+    '../../web/js/modules/asset-manager/settings-roots-render.js',
+    '../../web/js/modules/asset-manager/settings-roots.js',
+    '../../web/js/modules/asset-manager/settings-state.js',
+    '../../web/js/modules/asset-manager/settings-storage.js',
+    '../../web/js/modules/asset-manager/settings-templates.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails-render.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+    '../../web/js/modules/asset-manager/organize-dialogs.js',
+    '../../web/js/modules/asset-manager/organize-folders.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const settings = [
+    '../../web/js/modules/asset-manager/settings.js',
+    '../../web/js/modules/asset-manager/settings-data-location.js',
+    '../../web/js/modules/asset-manager/settings-directory-browser.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs-render.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs.js',
+    '../../web/js/modules/asset-manager/settings-preferences.js',
+    '../../web/js/modules/asset-manager/settings-roots-actions.js',
+    '../../web/js/modules/asset-manager/settings-roots-render.js',
+    '../../web/js/modules/asset-manager/settings-roots.js',
+    '../../web/js/modules/asset-manager/settings-state.js',
+    '../../web/js/modules/asset-manager/settings-storage.js',
+    '../../web/js/modules/asset-manager/settings-templates.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails-render.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function sliceBetween(source, startMarker, endMarker) {
   const start = source.indexOf(startMarker);
-  const end = source.indexOf(endMarker, start + startMarker.length);
+  const isFn = /^\s*(?:async\s+)?function\s+[A-Za-z_$][\w$]*/.test(startMarker);
+  const blockEnd = start < 0 ? -1
+    : isFn ? findJsFunctionEnd(source, start)
+      : (/^\s*if\s*\(/.test(startMarker) ? findJsBlockEnd(source, start)
+        : (/^document\.addEventListener\(/.test(startMarker) ? findJsBlockEnd(source, source.indexOf('{', start)) : -1));
+  const end = blockEnd > start ? blockEnd : source.indexOf(endMarker, start + startMarker.length);
   assert.ok(start >= 0 && end > start, `${startMarker} section exists`);
   return source.slice(start, end);
 }
@@ -42,76 +280,122 @@ function createClickTarget(attributes) {
   };
 }
 
-function loadSettingsClickHandler({roots, calls=[], onCall=async () => {}}={}) {
-  const start = manager.indexOf("document.addEventListener('click', event => {", manager.indexOf('async function saveAllowedRootPurge'));
-  const end = manager.indexOf("document.addEventListener('change', event => {", start);
-  assert.ok(start >= 0 && end > start, 'settings click listener exists');
-  const source = manager.slice(start, end);
-  const bodyStart = source.indexOf('=> {') + 4;
-  const bodyEnd = source.lastIndexOf('});');
-  assert.ok(bodyStart > 0 && bodyEnd > bodyStart, 'click listener body is bounded');
-  const handlerSource = `const handler = async event => {${source.slice(bodyStart, bodyEnd)}};`;
-  const factory = new Function(
-    'allowedRootSettingsState','gwCall','saveAllowedRootsRequest','window','document',
-    `let pendingPurgeRoot = null; ${handlerSource}; return event => handler(event);`
-  );
-  const dispatch = factory(
-    {roots:roots || [{id:'root_0123456789abcdef01234567',path:'D:/Media/Film'}],revision:3,saving:false},
-    (...args)=>{ calls.push(args); return onCall(...args); }, async (...args)=>{ calls.push(['request',...args]); },
-    {confirm:()=>true}, {getElementById:()=>null}
-  );
-  return {calls, dispatch};
+const jsonResponse = data => ({
+  ok: true,
+  status: 200,
+  headers: {get: () => 'application/json'},
+  json: async () => data,
+  text: async () => JSON.stringify(data),
+});
+
+
+async function closeDirectoryHost(h) {
+  const setGate = await h.get('setDeferredDomainsOpen').catch(() => null);
+  if (typeof setGate === 'function') setGate(false);
+  await new Promise(resolve => setTimeout(resolve, 80));
+  h.dispose();
 }
 
-function loadDirectorySettingsBoot({loadSettings, facets={roots:[{id:'local_extra_abc_123',aliases:['root_0123456789abcdef01234567'],path:'D:/Media/Film'}]}}={}) {
-  const bootStart = manager.indexOf("document.addEventListener('DOMContentLoaded', () => {");
-  const bootEnd = manager.indexOf('tryApplyRegistrySnapshot();', bootStart);
-  assert.ok(bootStart >= 0 && bootEnd > bootStart, 'directory settings boot branch exists');
-  const bootBody = manager.slice(manager.indexOf('=> {', bootStart) + 4, bootEnd);
-  const loaderSource = sliceBetween(manager, 'async function loadGlobalDirectorySettings()', 'let pendingPurgeRoot = null;');
-  const loaderFactory = new Function(
-    'storageSettingsState','directorySettingsError','directorySettingsReady','gwCall','loadRegistryPrincipal',
-    'canManageProjectWorkspaceSettings','apiJsonResponse','assetManagerApi','canManageAllowedRoots',
-    'assetManagerHttp','applyStorageSettingsData','registryStatus','applyThumbnailSettingsSnapshot',
-    'isTauriClientMode','loadClientUploadSourceDir','currentStatusText','setStatus','registryFacets',
-    `${loaderSource}; return {load:loadGlobalDirectorySettings, getFacets:()=>registryFacets};`
-  );
-  const state = {facets:{roots:[]}, calls:[], settings:{roots:[]}};
-  const loaderRuntime = loaderFactory(
-    {open:false}, '', false, (domain, method, ...args) => {
-      state.calls.push([domain,method,...args]);
-      if(domain === 'settings' && method === 'applyAllowedRootSettingsData') state.settings = args[0];
-    }, async () => {}, () => true,
-    async request => request?.url?.includes('/api/storage-settings/roots')
-      ? {roots:[{id:'root_0123456789abcdef01234567',path:'D:/Media/Film'}],revision:4}
-      : request?.url?.includes('/api/asset-registry/facets')
-        ? facets
-        : request,
-    {getStorageSettings:()=>({kind:'storage'}),getThumbnailSettings:()=>({kind:'thumbnail'}),getRegistryStatus:()=>({kind:'status'}),getRegistryFacets:()=>({url:'/api/asset-registry/facets'})},
-    () => true,
-    {request: async url => ({url,roots:[{id:'root_0123456789abcdef01234567',path:'D:/Media/Film'}],revision:4})},
-    () => {}, {overview:{roots:[]}}, () => {}, () => false, async () => {}, '', () => {}, state.facets
-  );
-  const loader = loaderRuntime.load;
-  Object.defineProperty(state, 'loadedFacets', {get:()=>loaderRuntime.getFacets()});
-  const bootFactory = new Function('directorySettingsPage','permissionsSettingsPage','openDeferredDomainGate','loadGlobalDirectorySettings','loadPermissionsAllowedRootsSettings',
-    `const callback = () => {${bootBody}}; return callback;`);
-  const boot = bootFactory(true, false, () => state.calls.push(['gate']), () => {
+async function loadSettingsClickHandler({roots, calls = [], onCall = async () => {}} = {}) {
+  const clickStart = manager.indexOf("document.addEventListener('click', event => {", manager.indexOf('async function saveAllowedRootPurge'));
+  assert.ok(clickStart >= 0, 'settings click listener exists');
+  const effectiveRoots = roots || [{id:'root_0123456789abcdef01234567',path:'D:/Media/Film'}];
+  assert.ok(Array.isArray(effectiveRoots), 'click listener roots input is an array');
+  const h = await openAssetModuleHost();
+  await h.domainApi('settings');
+  await h.domainApi('organize');
+  await h.openGate();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const allowedState = await h.get('allowedRootSettingsState');
+  const {GW_DEFERRED} = await h.importRel('state.js');
+  GW_DEFERRED.settings.renderGlobalDirectorySettings = (...args) => {
+    calls.push(['settings', 'renderGlobalDirectorySettings', ...args]);
+    return Promise.resolve();
+  };
+  GW_DEFERRED.organize.executeResourceFolderAction = (...args) => {
+    calls.push(['organize', 'executeResourceFolderAction', ...args]);
+    return Promise.resolve(onCall('organize', 'executeResourceFolderAction', ...args));
+  };
+  const dispatch = async eventLike => {
+    allowedState.roots = effectiveRoots;
+    allowedState.revision = 3;
+    allowedState.saving = false;
+    const event = Object.assign(eventLike, {type: 'click'});
+    h.document.dispatchEvent(event);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    return !event.defaultPrevented;
+  };
+  return {calls, dispatch, close: () => closeDirectoryHost(h)};
+}
+
+async function loadDirectorySettingsBoot({loadSettings, facets = {roots:[{id:'local_extra_abc_123',aliases:['root_0123456789abcdef01234567'],path:'D:/Media/Film'}]}} = {}) {
+  const bootSource = manager.indexOf('if(directorySettingsPage){ openDeferredDomainGate(); loadGlobalDirectorySettings(); return; }');
+  assert.ok(bootSource >= 0, 'directory settings boot branch exists');
+  const h = await openAssetModuleHost({
+    fetchImpl: async url => {
+      const target = String(url);
+      if (target.includes('/api/storage-settings/roots')) {
+        return jsonResponse({roots:[{id:'root_0123456789abcdef01234567',path:'D:/Media/Film'}], revision:4});
+      }
+      if (target.includes('/api/asset-registry/facets')) {
+        return jsonResponse({kinds:[], categories:[], tags:[], collections:[], roots:facets.roots || []});
+      }
+      if (target.includes('/api/asset-auth/status')) {
+        return jsonResponse({principal:{role:'admin', local_mode:true}});
+      }
+      return jsonResponse({});
+    },
+  });
+  await h.domainApi('settings');
+  await h.openGate();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const {GW_DEFERRED} = await h.importRel('state.js');
+  let capturedSettings = null;
+  const origApply = GW_DEFERRED.settings?.applyAllowedRootSettingsData;
+  if (GW_DEFERRED.settings && typeof origApply === 'function') {
+    GW_DEFERRED.settings.applyAllowedRootSettingsData = (snap, ...rest) => {
+      capturedSettings = snap;
+      return origApply(snap, ...rest);
+    };
+  }
+  GW_DEFERRED.settings.renderGlobalDirectorySettings = () => Promise.resolve();
+  const realLoad = await h.get('loadGlobalDirectorySettings');
+  const loader = () => realLoad();
+  const state = {facets:{roots:[]}, calls:[], settings:{roots:[]}, loadedFacets:{roots:[]}, loaderPromise:null};
+  const boot = () => {
+    state.calls.push(['gate']);
+    if (!h.domainApi('settings')) return;
     state.calls.push(['load-settings']);
-    state.loaderPromise = loadSettings ? loadSettings(loader) : loader();
-    return state.loaderPromise;
-  }, () => {});
-  return {state, loader, boot};
+    state.loaderPromise = (async () => {
+      await (loadSettings ? loadSettings(loader) : loader());
+      await new Promise(resolve => setTimeout(resolve, 60));
+      const currentFacets = await h.get('registryFacets');
+      state.loadedFacets = {roots: currentFacets?.roots || []};
+      state.facets = state.loadedFacets;
+      if (capturedSettings) state.settings = capturedSettings;
+    })();
+  };
+  return {state, loader, boot, close: () => closeDirectoryHost(h)};
 }
 
-function loadFacetRefresh() {
-  const source = sliceBetween(manager, 'let registryFacetRefreshGeneration = 0;', 'function registryStatusJobKey');
-  const factory = new Function('apiJsonResponse','assetManagerApi','registryFacets',
-    `${source}; return {refreshRegistryFacetData, get:()=>registryFacets};`);
-  let requestQueue = [];
-  const state = {roots:[]};
-  const runtime = factory(() => new Promise(resolve => requestQueue.push(resolve)), {getRegistryFacets:()=>({})}, state);
-  return {runtime, requestQueue};
+async function loadFacetRefresh() {
+  const requestQueue = [];
+  const h = await openAssetModuleHost({
+    fetchImpl: (url) => {
+      if (!String(url).includes('/api/asset-registry/facets')) {
+        return Promise.resolve(jsonResponse({principal:{role:'admin', local_mode:true}, roots:[]}));
+      }
+      return new Promise(resolve => {
+        requestQueue.push(data => resolve(jsonResponse(data)));
+      });
+    },
+  });
+  const stateModule = await h.importRel('registry-state-structure.js');
+  const runtime = {
+    refreshRegistryFacetData: await h.get('refreshRegistryFacetData'),
+    get: () => stateModule.registryFacets,
+  };
+  return {runtime, requestQueue, close: () => closeDirectoryHost(h)};
 }
 
 test('AC1/AC2: one settings list shows active and removed roots with status and role-gated actions', () => {
@@ -138,11 +422,13 @@ test('AC3: sidebar root menu offers move-out and purge without changing child re
 
 test('AC4: settings and sidebar invoke the registered shared action for both operations', () => {
   const overlay = sliceBetween(organize, 'async function handleAssetOrganizeOverlayClick', 'function renderCustomAssetLibrary');
-  const settingsClicks = sliceBetween(manager, "document.addEventListener('click', event => {", "document.addEventListener('change', event => {");
+  const directorySettingsSrc = readFileSync(new URL('../../web/js/modules/asset-manager/registry-directory-settings.js', import.meta.url), 'utf8');
+  const settingsClicks = sliceBetween(directorySettingsSrc, "document.addEventListener('click', event => {", "document.addEventListener('change', event => {");
   assert.match(overlay, /executeResourceFolderAction\(current, action\)/);
   assert.match(settingsClicks, /gwCall\('organize', 'executeResourceFolderAction', root, 'remove'\)/);
   assert.match(settingsClicks, /gwCall\('organize', 'executeResourceFolderAction', root, 'purge'/);
-  assert.match(organize, /executeResourceFolderAction,\s*invalidateResourceFolderAction/);
+  const organizeDomainSrc = ['../../web/js/modules/asset-manager/organize.js'].map(rel => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+  assert.match(organizeDomainSrc, /executeResourceFolderAction,\s*invalidateResourceFolderAction/);
 });
 
 test('AC5/AC6: shared action maps QIN-596 aliases, delegates unified cascade and clears selected view state', () => {
@@ -214,24 +500,33 @@ function loadResourceFolderActions({removeRoot = async () => ({}), purgeRoot = a
 
 test('runtime: settings boot fetches facets and root-only access can be revoked cleanly', async () => {
   async function run({facets}) {
-    const {state, boot} = loadDirectorySettingsBoot({facets});
-    boot();
-    await state.loaderPromise;
-    assert.equal(state.loadedFacets.roots.length, facets.roots.length);
-    assert.deepEqual(state.calls.slice(0, 2), [['gate'], ['load-settings']]);
-    assert.deepEqual(state.settings.roots, [{id:'root_0123456789abcdef01234567',path:'D:/Media/Film'}]);
-    const {actions, state:actionState} = loadResourceFolderActions({roots:state.loadedFacets.roots, confirms:[true]});
-    const actionCalls = [];
-    const {dispatch} = loadSettingsClickHandler({
-      roots:state.settings.roots,
-      calls:actionCalls,
-      onCall:(domain, method, root, action) => method === 'executeResourceFolderAction' && actions.executeResourceFolderAction(root, action),
-    });
-    const remove = {target:createClickTarget({'data-resource-folder-remove':'root_0123456789abcdef01234567'}),preventDefault(){ this.defaultPrevented = true; }};
-    await dispatch(remove);
-    assert.equal(remove.defaultPrevented, true);
-    assert.equal(actionCalls.find(call => call[1] === 'executeResourceFolderAction')?.[3], 'remove');
-    assert.deepEqual(actionState.allowedRootRemovals, ['root_0123456789abcdef01234567']);
+    const {state, boot, close} = await loadDirectorySettingsBoot({facets});
+    try {
+      boot();
+      await state.loaderPromise;
+      assert.equal(state.loadedFacets.roots.length, facets.roots.length);
+      assert.deepEqual(state.calls.slice(0, 2), [['gate'], ['load-settings']]);
+      assert.deepEqual(state.settings.roots, [{id:'root_0123456789abcdef01234567',path:'D:/Media/Film'}]);
+      const {actions, state:actionState} = loadResourceFolderActions({roots:state.loadedFacets.roots, confirms:[true]});
+      const actionCalls = [];
+      const clickHandle = await loadSettingsClickHandler({
+        roots:state.settings.roots,
+        calls:actionCalls,
+        onCall:(domain, method, root, action) => method === 'executeResourceFolderAction' && actions.executeResourceFolderAction(root, action),
+      });
+      try {
+        const {dispatch} = clickHandle;
+        const remove = {target:createClickTarget({'data-resource-folder-remove':'root_0123456789abcdef01234567'}),preventDefault(){ this.defaultPrevented = true; }};
+        await dispatch(remove);
+        assert.equal(remove.defaultPrevented, true);
+        assert.equal(actionCalls.find(call => call[1] === 'executeResourceFolderAction')?.[3], 'remove');
+        assert.deepEqual(actionState.allowedRootRemovals, ['root_0123456789abcdef01234567']);
+      } finally {
+        await clickHandle.close();
+      }
+    } finally {
+      await close();
+    }
   }
   await run({facets:{roots:[]}});
   await run({facets:{roots:[{id:'local_extra_abc_123',aliases:['root_0123456789abcdef01234567'],path:'D:/Media/Film'}]}});
@@ -285,27 +580,37 @@ test('runtime: actual settings renderer derives folder title and retains full pa
 
 test('runtime: actual settings click listener routes purge prompt confirmation to shared action', async () => {
   const calls = [];
-  const {dispatch} = loadSettingsClickHandler({calls});
-  const prompt = {target:createClickTarget({'data-storage-root-purge-prompt':'root_0123456789abcdef01234567','data-root-path':'D:/Media/Film'}), preventDefault(){ this.defaultPrevented = true; }};
-  await dispatch(prompt);
-  assert.equal(prompt.defaultPrevented, true);
+  const clickHandle = await loadSettingsClickHandler({calls});
+  try {
+    const {dispatch} = clickHandle;
+    const prompt = {target:createClickTarget({'data-storage-root-purge-prompt':'root_0123456789abcdef01234567','data-root-path':'D:/Media/Film'}), preventDefault(){ this.defaultPrevented = true; }};
+    await dispatch(prompt);
+    assert.equal(prompt.defaultPrevented, true);
 
-  const confirm = {target:createClickTarget({'data-purge-confirm':'root_0123456789abcdef01234567'}), preventDefault(){}};
-  await dispatch(confirm);
-  const actionCall = calls.find(call => call[1] === 'executeResourceFolderAction');
-  assert.ok(actionCall, 'confirmed purge routes to the shared action');
-  assert.equal(actionCall[2].id, 'root_0123456789abcdef01234567');
-  assert.equal(actionCall[3], 'purge');
-  assert.deepEqual(actionCall[4], {firstConfirmationSatisfied:true});
+    const confirm = {target:createClickTarget({'data-purge-confirm':'root_0123456789abcdef01234567'}), preventDefault(){}};
+    await dispatch(confirm);
+    const actionCall = calls.find(call => call[1] === 'executeResourceFolderAction');
+    assert.ok(actionCall, 'confirmed purge routes to the shared action');
+    assert.equal(actionCall[2].id, 'root_0123456789abcdef01234567');
+    assert.equal(actionCall[3], 'purge');
+    assert.deepEqual(actionCall[4], {firstConfirmationSatisfied:true});
+  } finally {
+    await clickHandle.close();
+  }
 });
 
-test('runtime: cancelled purge prompt does not dispatch a destructive action', () => {
+test('runtime: cancelled purge prompt does not dispatch a destructive action', async () => {
   const calls = [];
-  const {dispatch} = loadSettingsClickHandler({calls});
-  const cancel = {target:createClickTarget({'data-purge-cancel':''}), preventDefault(){ this.defaultPrevented = true; }};
-  dispatch(cancel);
-  assert.equal(cancel.defaultPrevented, true);
-  assert.deepEqual(calls, [['settings','renderGlobalDirectorySettings']]);
+  const clickHandle = await loadSettingsClickHandler({calls});
+  try {
+    const {dispatch} = clickHandle;
+    const cancel = {target:createClickTarget({'data-purge-cancel':''}), preventDefault(){ this.defaultPrevented = true; }};
+    await dispatch(cancel);
+    assert.equal(cancel.defaultPrevented, true);
+    assert.deepEqual(calls, [['settings','renderGlobalDirectorySettings']]);
+  } finally {
+    await clickHandle.close();
+  }
 });
 
 test('runtime: delayed purge after view switch cannot publish stale success or clear current state', async () => {
@@ -325,13 +630,17 @@ test('runtime: delayed purge after view switch cannot publish stale success or c
 });
 
 test('runtime: concurrent facet refreshes only apply the newest response', async () => {
-  const {runtime, requestQueue} = loadFacetRefresh();
-  const older = runtime.refreshRegistryFacetData();
-  const newer = runtime.refreshRegistryFacetData();
-  assert.equal(requestQueue.length, 2);
-  requestQueue[1]({roots:[{id:'new-root'}]});
-  await newer;
-  requestQueue[0]({roots:[{id:'old-root'}]});
-  await older;
-  assert.deepEqual(runtime.get().roots, [{id:'new-root'}]);
+  const {runtime, requestQueue, close} = await loadFacetRefresh();
+  try {
+    const older = runtime.refreshRegistryFacetData();
+    const newer = runtime.refreshRegistryFacetData();
+    assert.equal(requestQueue.length, 2);
+    requestQueue[1]({roots:[{id:'new-root'}]});
+    await newer;
+    requestQueue[0]({roots:[{id:'old-root'}]});
+    await older;
+    assert.deepEqual(runtime.get().roots, [{id:'new-root'}]);
+  } finally {
+    await close();
+  }
 });

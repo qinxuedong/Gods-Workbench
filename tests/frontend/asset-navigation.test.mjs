@@ -5,7 +5,70 @@ import test from 'node:test';
 
 const html = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
-const manager = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+const manager = [
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
 const managerCss = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
@@ -89,12 +152,12 @@ test('AC3: 统计网格 13 卡同排（固有最小宽为下限，空间充裕�
 test('QIN-569 AC1: 引导失败错误条可恢复且不被同轮清除', () => {
   // loadAll catch 设置失败标记并渲染后必须 rethrow：catch 吞掉拒绝会让 promise 恒
   // fulfill，尾部的 bootstrapOk 成败区分退化为恒真，错误条仍会被同轮抹掉。
-  assert.match(manager, /registryBootstrapError = err\.message \|\| '统一资产注册表加载失败';/);
+  assert.match(manager, /setRegistryBootstrapError\(err\.message \|\| '统一资产注册表加载失败'\);/);
   assert.match(manager, /throw err;\s*\n\s*\}\);/, 'catch 设置标记后必须 rethrow，把失败传给 loadAll 尾部的 bootstrapOk 成败区分');
   assert.match(manager, /const bootstrapOk = await registryBootstrap\.then\(\(\) => true, \(\) => false\);/);
-  assert.match(manager, /if\(bootstrapOk && registryRequestId === registryRequestSeq\) registryBootstrapError = '';/);
+  assert.match(manager, /if\(bootstrapOk && registryRequestId === registryRequestSeq\)\s*\(\(__gw_new\) => \(setRegistryBootstrapError\(__gw_new\), __gw_new\)\)\(''\);/);
   // registry 视图渲染可恢复错误条与重试入口；重试清标记后重走完整引导链路。
   assert.match(manager, /registryBootstrapError \? `<div class="registry-bootstrap-error" role="alert" data-registry-bootstrap-error><i data-lucide="alert-triangle"><\/i><span>统一资产注册表加载失败：\$\{escapeHtml\(registryBootstrapError\)\}<\/span><button class="hw-btn btn-size-sm" type="button" data-registry-bootstrap-retry>重试<\/button><\/div>` : ''/);
   assert.match(manager, /data-registry-bootstrap-retry/);
-  assert.match(manager, /\[data-registry-bootstrap-retry\]'\)\)\{\s*\n(?:\s*\/\/[^\n]*\n)?\s*registryBootstrapError = '';/);
+  assert.match(manager, /\[data-registry-bootstrap-retry\]'\)\)\{\s*(?:\/\/[^\n]*\n\s*)?setRegistryBootstrapError\(''\);/);
 });

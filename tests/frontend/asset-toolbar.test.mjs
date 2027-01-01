@@ -9,7 +9,20 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
 
-const js = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+const js = [
+                '../../web/js/modules/asset-manager/registry-session.js', '../../web/js/modules/asset-manager/registry-state-structure.js', '../../web/js/modules/asset-manager/registry-filters-board.js',
+                '../../web/js/modules/asset-manager/domain-gate.js', '../../web/js/modules/asset-manager/registry-events-board.js', '../../web/js/modules/asset-manager/registry-filters-source.js',
+                '../../web/js/modules/asset-manager/registry-filters-version.js', '../../web/js/modules/asset-manager/registry-directory-settings.js', '../../web/js/modules/asset-manager/registry-filters-structure.js',
+                '../../web/js/modules/asset-manager/registry-grid-group.js', '../../web/js/modules/asset-manager/registry-grid-tree.js', '../../web/js/modules/asset-manager/registry-tree-folder.js',
+                '../../web/js/modules/asset-manager/registry-tree-group.js', '../../web/js/modules/asset-manager/registry-tree-rack.js', '../../web/js/modules/asset-manager/registry-tree-tree.js',
+                '../../web/js/modules/asset-manager/registry-tree.js', '../../web/js/modules/asset-manager/registry-events-source.js', '../../web/js/modules/asset-manager/registry-filters-group.js',
+                '../../web/js/modules/asset-manager/registry-grid-folder.js', '../../web/js/modules/asset-manager/registry-helpers.js', '../../web/js/modules/asset-manager/registry-filters-query.js',
+                '../../web/js/modules/asset-manager/registry-tree-board.js', '../../web/js/modules/asset-manager/registry-filters-virtual.js', '../../web/js/modules/asset-manager/registry-filters.js',
+                '../../web/js/modules/asset-manager/registry-events-folder.js', '../../web/js/modules/asset-manager/registry-selection-group.js', '../../web/js/modules/asset-manager/registry-selection.js',
+                '../../web/js/modules/asset-manager/registry-grid.js', '../../web/js/modules/asset-manager/registry-filters-tree.js', '../../web/js/modules/asset-manager/registry-tree-structure.js',
+                '../../web/js/modules/asset-manager/registry-constants.js', '../../web/js/modules/asset-manager/registry-filters-detail.js', '../../web/js/modules/asset-manager/registry-filters-folder.js',
+                '../../web/js/modules/asset-manager/registry-grid-structure.js', '../../web/js/modules/asset-manager/detail-drawer.js', '../../web/js/modules/asset-manager/registry-events-structure.js'
+            ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 const css = read('web/css/pages/asset-manager.css');
 
 // 1. 排序/分组：胶囊复用 .hw-btn 硬件材质并带图标；QIN-531 起改为自绘 listbox（无原生 select）。

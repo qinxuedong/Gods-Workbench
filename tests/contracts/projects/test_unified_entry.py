@@ -14,7 +14,19 @@ from gw.api.app import app
 ROOT = Path(__file__).resolve().parents[3]
 STATIC = ROOT / "web"
 
-# asset-manager.js 已物理拆分，源文本断言须按原单体文件最小行号保序读取主文件与延后域模块。
+# asset-manager.js 已物理拆分，源文本断言须读取主壳与其静态引入的真实深模块及延后域模块。
+def _split_deep_module_paths() -> tuple[str, ...]:
+    main_js = (STATIC / "js/modules/asset-manager.js").read_text(encoding="utf-8")
+    names = sorted({
+        m.group(1) or m.group(2)
+        for m in re.finditer(
+            r"from\s*['\"]\./asset-manager/([a-z-]+\.js)['\"]|import\s+['\"]\./asset-manager/([a-z-]+\.js)['\"]",
+            main_js,
+        )
+    })
+    return tuple(f"js/modules/asset-manager/{name}" for name in names)
+
+
 ASSET_MANAGER_AGGREGATE_FILES = (
     "js/modules/asset-manager.js",
     "js/modules/asset-manager/state.js",
@@ -32,6 +44,8 @@ ASSET_MANAGER_AGGREGATE_FILES = (
     "js/modules/asset-manager/lut.js",
     "js/modules/asset-manager/tags.js",
     "js/modules/asset-manager/governance.js",
+    "js/modules/asset-manager/domain-gate.js",
+    *_split_deep_module_paths(),
 )
 
 
@@ -142,6 +156,7 @@ def test_workbench_user_surface_has_no_legacy_external_open_links():
         STATIC / "js" / "controllers" / "agents-controller.js",
         STATIC / "js" / "controllers" / "collab-controller.js",
         STATIC / "js" / "modules" / "asset-manager.js",
+        *(STATIC / item for item in ASSET_MANAGER_AGGREGATE_FILES[1:]),
         STATIC / "js" / "modules" / "episode-pipeline.js",
         STATIC / "js" / "core" / "hardware-telemetry.js",
     ]

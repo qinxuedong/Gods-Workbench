@@ -4,17 +4,188 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { findJsFunctionEnd, openAssetModuleHost } from './asset-view-harness.mjs';
 
-const ASSET_MANAGER = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
-const PREVIEW_JS = ['../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/preview-audio.js', '../../web/js/modules/asset-manager/preview-batch-jobs.js', '../../web/js/modules/asset-manager/preview-comfy.js', '../../web/js/modules/asset-manager/preview-document-render.js', '../../web/js/modules/asset-manager/preview-document.js', '../../web/js/modules/asset-manager/preview-events-actions.js', '../../web/js/modules/asset-manager/preview-events-render.js', '../../web/js/modules/asset-manager/preview-events.js', '../../web/js/modules/asset-manager/preview-image-editor-render.js', '../../web/js/modules/asset-manager/preview-image-editor.js', '../../web/js/modules/asset-manager/preview-image.js', '../../web/js/modules/asset-manager/preview-inspector-actions.js', '../../web/js/modules/asset-manager/preview-inspector-controls.js', '../../web/js/modules/asset-manager/preview-inspector-render.js', '../../web/js/modules/asset-manager/preview-inspector.js', '../../web/js/modules/asset-manager/preview-lightbox.js', '../../web/js/modules/asset-manager/preview-state.js', '../../web/js/modules/asset-manager/preview-video-actions.js', '../../web/js/modules/asset-manager/preview-video-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard.js', '../../web/js/modules/asset-manager/preview-video.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const ASSET_MANAGER = [
+    '../../web/js/modules/asset-manager/preview.js',
+    '../../web/js/modules/asset-manager/preview-audio.js',
+    '../../web/js/modules/asset-manager/preview-batch-jobs.js',
+    '../../web/js/modules/asset-manager/preview-comfy.js',
+    '../../web/js/modules/asset-manager/preview-document-render.js',
+    '../../web/js/modules/asset-manager/preview-document.js',
+    '../../web/js/modules/asset-manager/preview-events-actions.js',
+    '../../web/js/modules/asset-manager/preview-events-render.js',
+    '../../web/js/modules/asset-manager/preview-events.js',
+    '../../web/js/modules/asset-manager/preview-image-editor-render.js',
+    '../../web/js/modules/asset-manager/preview-image-editor.js',
+    '../../web/js/modules/asset-manager/preview-image.js',
+    '../../web/js/modules/asset-manager/preview-inspector-actions.js',
+    '../../web/js/modules/asset-manager/preview-inspector-controls.js',
+    '../../web/js/modules/asset-manager/preview-inspector-render.js',
+    '../../web/js/modules/asset-manager/preview-inspector.js',
+    '../../web/js/modules/asset-manager/preview-lightbox.js',
+    '../../web/js/modules/asset-manager/preview-state.js',
+    '../../web/js/modules/asset-manager/preview-video-actions.js',
+    '../../web/js/modules/asset-manager/preview-video-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard.js',
+    '../../web/js/modules/asset-manager/preview-video.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
+const PREVIEW_JS = [
+    '../../web/js/modules/asset-manager/preview.js',
+    '../../web/js/modules/asset-manager/preview-audio.js',
+    '../../web/js/modules/asset-manager/preview-batch-jobs.js',
+    '../../web/js/modules/asset-manager/preview-comfy.js',
+    '../../web/js/modules/asset-manager/preview-document-render.js',
+    '../../web/js/modules/asset-manager/preview-document.js',
+    '../../web/js/modules/asset-manager/preview-events-actions.js',
+    '../../web/js/modules/asset-manager/preview-events-render.js',
+    '../../web/js/modules/asset-manager/preview-events.js',
+    '../../web/js/modules/asset-manager/preview-image-editor-render.js',
+    '../../web/js/modules/asset-manager/preview-image-editor.js',
+    '../../web/js/modules/asset-manager/preview-image.js',
+    '../../web/js/modules/asset-manager/preview-inspector-actions.js',
+    '../../web/js/modules/asset-manager/preview-inspector-controls.js',
+    '../../web/js/modules/asset-manager/preview-inspector-render.js',
+    '../../web/js/modules/asset-manager/preview-inspector.js',
+    '../../web/js/modules/asset-manager/preview-lightbox.js',
+    '../../web/js/modules/asset-manager/preview-state.js',
+    '../../web/js/modules/asset-manager/preview-video-actions.js',
+    '../../web/js/modules/asset-manager/preview-video-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard.js',
+    '../../web/js/modules/asset-manager/preview-video.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function functionBody(source, name) {
   const start = source.indexOf(`function ${name}(`);
   assert.ok(start > 0, `未找到函数 ${name}`);
-  const next = source.indexOf('\nfunction ', start + 1);
-  const fallback = source.indexOf('\nasync function ', start + 1);
-  const end = Math.min(...[next, fallback].filter(index => index > 0));
-  return source.slice(start, Number.isFinite(end) ? end : undefined);
+  const end = start > 0 ? findJsFunctionEnd(source, start) : -1;
+  return source.slice(start, end > start ? end : undefined);
 }
 
 test('QIN-635：.jxl 纳入缩略图代理准入且不纳入浏览器直通集，preview.js 统一走 assetPreviewUrl', () => {
@@ -29,37 +200,28 @@ test('QIN-635：.jxl 纳入缩略图代理准入且不纳入浏览器直通集�
   assert.match(PREVIEW_JS, /class="asset-lightbox-image"[^>]*data-preview-fallback=/);
 });
 
-test('QIN-635：能力探测不支持 JXL 时 assetPreviewUrl 附带 fallback=webp，withPreviewFallbackUrl 幂等', () => {
-  const factory = new Function(`
-    let clientJxlSupport = false;
-    let clientJxlProbePromise = null;
-    const JXL_SUPPORT_PROBE_URI = 'data:image/jxl;base64,/woIELASCAgQBABw';
-    let thumbnailCacheVersion = 0;
-    const ASSET_PREVIEW_RENDER_VERSION = '2026.08.01.5';
-    const ASSET_VIDEO_EXTENSIONS = new Set(['mp4']);
-    const ASSET_PREVIEW_EXTENSIONS = new Set(['jxl', 'png']);
-    ${functionBody(ASSET_MANAGER, 'assetFileExtension')}
-    ${functionBody(ASSET_MANAGER, 'assetSupportsImagePreview')}
-    ${functionBody(ASSET_MANAGER, 'detectJxlSupport')}
-    ${functionBody(ASSET_MANAGER, 'applyClientJxlFallbackParam')}
-    ${functionBody(ASSET_MANAGER, 'withPreviewFallbackUrl')}
-    ${functionBody(ASSET_MANAGER, 'assetPreviewUrl')}
-    return { assetPreviewUrl, withPreviewFallbackUrl };
-  `);
-  const { assetPreviewUrl, withPreviewFallbackUrl } = factory();
-  const jxlUrl = assetPreviewUrl('/api/asset-registry/assets/a1/media', 256, {
-    id: 'a1',
-    name: 'photo.jxl',
-    storage_root_id: 'root1',
-    updated_at: 100,
-  });
-  assert.match(jxlUrl, /^\/api\/media-preview\?/);
-  assert.match(jxlUrl, /fallback=webp/);
-  assert.equal(withPreviewFallbackUrl('/api/media-preview?w=256&asset_id=a1'), '/api/media-preview?w=256&asset_id=a1&fallback=webp');
-  assert.equal(withPreviewFallbackUrl('/api/media-preview?w=256&fallback=webp'), '');
+test('QIN-635：能力探测不支持 JXL 时 assetPreviewUrl 附带 fallback=webp，withPreviewFallbackUrl 幂等', async () => {
+  const h = await openAssetModuleHost();
+  try {
+    const rsg = await h.importRel('registry-state-group.js');
+    rsg.setClientJxlSupport(false);
+    const assetPreviewUrl = await h.get('assetPreviewUrl');
+    const withPreviewFallbackUrl = await h.get('withPreviewFallbackUrl');
+    const jxlUrl = assetPreviewUrl('/api/asset-registry/assets/a1/media', 256, {
+      id: 'a1',
+      name: 'photo.jxl',
+      storage_root_id: 'root1',
+      updated_at: 100,
+    });
+    assert.match(jxlUrl, /^\/api\/media-preview\?/);
+    assert.match(jxlUrl, /fallback=webp/);
+    assert.equal(withPreviewFallbackUrl('/api/media-preview?w=256&asset_id=a1'), '/api/media-preview?w=256&asset_id=a1&fallback=webp');
+    assert.equal(withPreviewFallbackUrl('/api/media-preview?w=256&fallback=webp'), '');
+  } finally {
+    h.dispose();
+  }
 });
-
-test('QIN-635 DoD 慢档 9s/20s 与代际取消：超过 8s 触发回退与可见失败，切目录取消不写入新视图', () => {
+test('QIN-635 DoD 慢档 9s/20s 与代际取消：超过 8s 触发回退与可见失败，切目录取消不写入新视图', async () => {
   const timers = new Map();
   let nextTimerId = 1;
   const fakeSetTimeout = (fn, ms) => {
@@ -71,91 +233,65 @@ test('QIN-635 DoD 慢档 9s/20s 与代际取消：超过 8s 触发回退与可�
     timers.delete(id);
   };
 
-  let replacedWith = null;
-  const runWatchdogFactory = new Function(
-    'setTimeout',
-    'clearTimeout',
-    'document',
-    `
-    const REGISTRY_PREVIEW_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    const REGISTRY_PREVIEW_TIMEOUT_MS = 8000;
-    const registryPreviewWatchdogs = new Map();
-    let registryPreviewScheduleRevision = 1;
-    let registryPreviewQueueRevision = 1;
-    let registryPreviewQueue = [];
-    let registryPreviewObserver = null;
-    let registryPreviewSrcObserver = null;
-    let registryPreviewFallbackCleanup = null;
-    let registryVirtualScrollCleanup = null;
-    let registryVirtualObserver = null;
-    let registryVirtualScrollFrame = 0;
-    let registryMasonryScheduleRevision = 1;
-    let registryMasonryObserver = null;
-    const gwCall = () => {};
-    const refreshIcons = () => {};
-    const escapeHtml = s => String(s);
-    ${functionBody(ASSET_MANAGER, 'withPreviewFallbackUrl')}
-    ${functionBody(ASSET_MANAGER, 'clearRegistryPreviewWatchdog')}
-    ${functionBody(ASSET_MANAGER, 'clearRegistryPreviewWatchdogs')}
-    ${functionBody(ASSET_MANAGER, 'replaceImageWithPreviewUnavailable')}
-    ${functionBody(ASSET_MANAGER, 'attachRegistryPreviewWatchdog')}
-    ${functionBody(ASSET_MANAGER, 'disconnectRegistryPreviewScheduling')}
-    ${functionBody(ASSET_MANAGER, 'clearRegistryPreviewObservers')}
-    return { attachRegistryPreviewWatchdog, disconnectRegistryPreviewScheduling, registryPreviewWatchdogs };
-    `
-  );
-  const { attachRegistryPreviewWatchdog, disconnectRegistryPreviewScheduling } = runWatchdogFactory(
-    fakeSetTimeout,
-    fakeClearTimeout,
-    { createElement: () => ({ className: '', innerHTML: '' }) }
-  );
+  const h = await openAssetModuleHost();
+  try {
+    h.patchGlobal('setTimeout', fakeSetTimeout);
+    h.patchGlobal('clearTimeout', fakeClearTimeout);
+    h.patchGlobal('requestAnimationFrame', () => 1);
+    h.patchGlobal('cancelAnimationFrame', () => {});
+    (await h.get('setRegistryPreviewScheduleRevision'))(1);
+    const attachRegistryPreviewWatchdog = await h.get('attachRegistryPreviewWatchdog');
+    const disconnectRegistryPreviewScheduling = await h.get('disconnectRegistryPreviewScheduling');
 
-  const img = {
-    isConnected: true,
-    complete: false,
-    naturalWidth: 0,
-    dataset: { previewFallback: 'JXL' },
-    attrs: { src: '/api/media-preview?w=256&asset_id=a1' },
-    _src: '/api/media-preview?w=256&asset_id=a1',
-    get src() { return this._src; },
-    set src(v) { this._src = v; this.attrs.src = v; },
-    getAttribute(k) { return this.attrs[k] || ''; },
-    setAttribute(k, v) { this.attrs[k] = v; },
-    removeAttribute(k) { delete this.attrs[k]; },
-    addEventListener() {},
-    replaceWith(node) { replacedWith = node; },
-  };
+    let replacedWith = null;
+    const img = {
+      isConnected: true,
+      complete: false,
+      naturalWidth: 0,
+      dataset: { previewFallback: 'JXL' },
+      attrs: { src: '/api/media-preview?w=256&asset_id=a1' },
+      _src: '/api/media-preview?w=256&asset_id=a1',
+      get src() { return this._src; },
+      set src(v) { this._src = v; this.attrs.src = v; },
+      getAttribute(k) { return this.attrs[k] || ''; },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      addEventListener() {},
+      replaceWith(node) { replacedWith = node; },
+    };
 
-  attachRegistryPreviewWatchdog(img, 1);
-  // 3 秒内：尚未超时，保持 aria-busy=true 占位状态，未提前标就绪。
-  assert.equal(img.attrs['aria-busy'], 'true');
-  assert.notEqual(img.dataset.previewReady, 'true');
-  assert.equal(timers.size, 1);
+    attachRegistryPreviewWatchdog(img, 1);
+    // 3 秒内：尚未超时，保持 aria-busy=true 占位状态，未提前标就绪。
+    assert.equal(img.attrs['aria-busy'], 'true');
+    assert.notEqual(img.dataset.previewReady, 'true');
+    assert.equal(timers.size, 1);
 
-  // 超过 8 秒（模拟 9s）：首次触发 8000ms 看门狗，自动切换 fallback=webp 重试。
-  const firstTimer = [...timers.values()][0];
-  assert.equal(firstTimer.ms, 8000);
-  timers.clear();
-  firstTimer.fn();
-  assert.equal(img.dataset.jxlFallbackAttempted, '1');
-  assert.match(img.src, /fallback=webp/);
-  assert.equal(replacedWith, null);
+    // 超过 8 秒（模拟 9s）：首次触发 8000ms 看门狗，自动切换 fallback=webp 重试。
+    const firstTimer = [...timers.values()][0];
+    assert.equal(firstTimer.ms, 8000);
+    timers.clear();
+    firstTimer.fn();
+    assert.equal(img.dataset.jxlFallbackAttempted, '1');
+    assert.match(img.src, /fallback=webp/);
+    assert.equal(replacedWith, null);
 
-  // 再次超过 8 秒（模拟总计 20s 仍无响应）：触发可见失败占位，绝不无限转圈。
-  const secondTimer = [...timers.values()][0];
-  timers.clear();
-  secondTimer.fn();
-  assert.equal(img.dataset.registryPreviewFailed, 'true');
-  assert.ok(replacedWith && replacedWith.className.includes('preview-unavailable'));
+    // 再次超过 8 秒（模拟总计 20s 仍无响应）：触发可见失败占位，绝不无限转圈。
+    const secondTimer = [...timers.values()][0];
+    timers.clear();
+    secondTimer.fn();
+    assert.equal(img.dataset.registryPreviewFailed, 'true');
+    assert.ok(replacedWith && replacedWith.className.includes('preview-unavailable'));
 
-  // 代际取消：切目录后清理所有在途定时器，旧回调不生效。
-  const staleImg = { ...img, attrs: { src: '/api/media-preview?w=256&asset_id=old' }, _src: '/api/media-preview?w=256&asset_id=old', dataset: { previewFallback: 'JXL' } };
-  attachRegistryPreviewWatchdog(staleImg, 1);
-  assert.equal(timers.size, 1);
-  disconnectRegistryPreviewScheduling();
-  assert.equal(timers.size, 0);
+    // 代际取消：切目录后清理所有在途定时器，旧回调不生效。
+    const staleImg = { ...img, attrs: { src: '/api/media-preview?w=256&asset_id=old' }, _src: '/api/media-preview?w=256&asset_id=old', dataset: { previewFallback: 'JXL' } };
+    attachRegistryPreviewWatchdog(staleImg, 1);
+    assert.equal(timers.size, 1);
+    disconnectRegistryPreviewScheduling();
+    assert.equal(timers.size, 0);
+  } finally {
+    h.dispose();
+  }
 });
-
 test('QIN-701：仅已登记离线素材缩略图经队列转为缓存限定 URL', () => {
     const derive = new Function(functionBody(ASSET_MANAGER, 'registryDeferredPreviewSource')
         + '\nreturn registryDeferredPreviewSource;')();
@@ -185,46 +321,27 @@ test('QIN-701：离线视频缓存未命中不发无效的 WebP 重试，图片�
     assert.equal(fallback(url), url + '&fallback=webp');
 });
 
-test('QIN-711：在线图片不加 cache_only 预探测，离线资产与在线视频保持各自策略', () => {
+test('QIN-711：在线图片不加 cache_only 预探测，离线资产与在线视频保持各自策略', async () => {
     const thumbFn = functionBody(ASSET_MANAGER, 'assetThumb');
     const policyFn = functionBody(ASSET_MANAGER, 'registryAssetPreviewPolicyAttr');
     assert.match(policyFn, /item\.root_availability === 'available' && kind === 'video'/);
-    const factory = new Function(`
-        let clientJxlSupport = false;
-        let clientJxlProbePromise = null;
-        const JXL_SUPPORT_PROBE_URI = 'data:image/jxl;base64,/woIELASCAgQBABw';
-        let thumbnailCacheVersion = 0;
-        const ASSET_PREVIEW_RENDER_VERSION = '2026.08.01.5';
-        const ASSET_VIDEO_EXTENSIONS = new Set(['mp4']);
-        const ASSET_BROWSER_VIDEO_EXTENSIONS = new Set(['mp4']);
-        const ASSET_PREVIEW_EXTENSIONS = new Set(['png', 'jpg', 'webp']);
-        const ASSET_IMAGE_PREVIEW_EXTENSIONS = new Set(['png', 'jpg', 'webp']);
-        const escapeAttr = s => String(s || '');
-        const escapeHtml = s => String(s || '');
-        const workflowSourceId = () => '';
-        const lutPreviewIsAsset = () => false;
-        const assetKind = item => item.kind || 'image';
-        ${functionBody(ASSET_MANAGER, 'assetFileExtension')}
-        ${functionBody(ASSET_MANAGER, 'assetSupportsImagePreview')}
-        ${functionBody(ASSET_MANAGER, 'detectJxlSupport')}
-        ${functionBody(ASSET_MANAGER, 'applyClientJxlFallbackParam')}
-        ${functionBody(ASSET_MANAGER, 'assetPreviewUrl')}
-        ${functionBody(ASSET_MANAGER, 'assetVideoFingerprintUrl')}
-        ${functionBody(ASSET_MANAGER, 'assetVideoUrl')}
-        ${policyFn}
-        ${thumbFn}
-        return { assetThumb };
-    `);
-    const { assetThumb } = factory();
-    const onlineImg = assetThumb({ id: 'img1', name: 'a.png', kind: 'image', url: '/api/asset-registry/assets/img1/media', root_availability: 'available' });
-    assert.doesNotMatch(onlineImg, /data-registry-cache-first/, '在线图片不得先发 cache_only=1 404 往返');
-    assert.doesNotMatch(onlineImg, /data-registry-cache-only/);
-    const offlineImg = assetThumb({ id: 'img2', name: 'b.png', kind: 'image', url: '/api/asset-registry/assets/img2/media', root_availability: 'offline' });
-    assert.match(offlineImg, /data-registry-cache-only/, '离线图片仍保留 cache_only=1 策略');
-    const onlineVideo = assetThumb({ id: 'vid1', name: 'c.mp4', kind: 'video', url: '/api/asset-registry/assets/vid1/media', root_availability: 'available' });
-    assert.match(onlineVideo, /data-registry-cache-first/, '在线视频仍可先探缓存避免慢抽帧阻塞');
+    assert.ok(thumbFn.startsWith('function assetThumb('));
+    const h = await openAssetModuleHost();
+    try {
+        const rsg = await h.importRel('registry-state-group.js');
+        rsg.setClientJxlSupport(false);
+        const assetThumb = await h.get('assetThumb');
+        const onlineImg = assetThumb({ id: 'img1', name: 'a.png', kind: 'image', url: '/api/asset-registry/assets/img1/media', root_availability: 'available' });
+        assert.doesNotMatch(onlineImg, /data-registry-cache-first/, '在线图片不得先发 cache_only=1 404 往返');
+        assert.doesNotMatch(onlineImg, /data-registry-cache-only/);
+        const offlineImg = assetThumb({ id: 'img2', name: 'b.png', kind: 'image', url: '/api/asset-registry/assets/img2/media', root_availability: 'offline' });
+        assert.match(offlineImg, /data-registry-cache-only/, '离线图片仍保留 cache_only=1 策略');
+        const onlineVideo = assetThumb({ id: 'vid1', name: 'c.mp4', kind: 'video', url: '/api/asset-registry/assets/vid1/media', root_availability: 'available' });
+        assert.match(onlineVideo, /data-registry-cache-first/, '在线视频仍可先探缓存避免慢抽帧阻塞');
+    } finally {
+        h.dispose();
+    }
 });
-
 test('QIN-711 S1：透明占位图 load 不得误清看门狗或标记 previewReady', () => {
     const timers = new Map();
     let nextTimerId = 1;

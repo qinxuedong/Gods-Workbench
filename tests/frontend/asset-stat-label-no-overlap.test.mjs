@@ -11,7 +11,17 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
 
 const vaultCss = read('web/css/pages/asset-vault.css');
-const js = readFileSync(path.join(root, 'web/js/modules/asset-manager.js'), 'utf8');
+const js = [
+                'web/js/modules/asset-manager/registry-session.js', 'web/js/modules/asset-manager/registry-events-structure.js', 'web/js/modules/asset-manager/registry-filters-board.js',
+                'web/js/modules/asset-manager/registry-directory-settings.js', 'web/js/modules/asset-manager/registry-filters-structure.js', 'web/js/modules/asset-manager/registry-grid-tree.js',
+                'web/js/modules/asset-manager/registry-tree-board.js', 'web/js/modules/asset-manager/registry-tree-group.js', 'web/js/modules/asset-manager/registry-tree-rack.js',
+                'web/js/modules/asset-manager/registry-tree-tree.js', 'web/js/modules/asset-manager/registry-events-source.js', 'web/js/modules/asset-manager/registry-filters-group.js',
+                'web/js/modules/asset-manager/registry-grid-folder.js', 'web/js/modules/asset-manager/registry-filters-query.js', 'web/js/modules/asset-manager/registry-filters-virtual.js',
+                'web/js/modules/asset-manager/registry-tree-structure.js', 'web/js/modules/asset-manager/registry-filters-folder.js', 'web/js/modules/asset-manager/registry-tree-folder.js',
+                'web/js/modules/asset-manager/registry-tree.js', 'web/js/modules/asset-manager/registry-events.js', 'web/js/modules/asset-manager/registry-filters-tree.js',
+                'web/js/modules/asset-manager/registry-grid-group.js', 'web/js/modules/asset-manager/registry-filters-version.js', 'web/js/modules/asset-manager/registry-helpers.js',
+                'web/js/modules/asset-manager/registry-filters.js', 'web/js/modules/asset-manager/registry-grid.js', 'web/js/modules/asset-manager/registry-grid-structure.js'
+            ].map((p) => readFileSync(path.join(root, p), 'utf8')).join('\n');
 
 // AC1/AC2 核心契约：主卡徽标截断三件套保留；右对齐锚点仍在通用 em 规则上。
 const emAlign = vaultCss.match(/\.registry-stat-card em \{[^}]*justify-self: end[^}]*\}/);

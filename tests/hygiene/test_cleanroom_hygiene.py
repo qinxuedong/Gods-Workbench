@@ -327,7 +327,7 @@ def test_static_layer_has_no_legacy_integration_markers(repo_root: Path):
 # 任何票增删自己的分片都不需要重算下面这个常量，也就不会形成并行 PR 的热点。
 ADMISSION_METADATA_PATH = ADMISSION_BASE_METADATA_PATH
 ADMISSION_BASE_METADATA_SHA256 = (
-    "93d537fd5e301b0dc65144b929c4c052d8b016c7620271a3abada82c937def1c"
+    "8a2d62c51421f6e427993d2aa29e511339418d3f7688d0d16aa9032c425f7d87"
 )
 QUARANTINED_PROMPT_ORIGINAL_PATH = (
     "web/system-prompts/infinite-canvas-prompt-templates.md"

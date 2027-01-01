@@ -6,7 +6,18 @@ import test from 'node:test';
 const assetsHtml = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 const assetsControllerJs = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
 const assetManagerHtml = readFileSync(new URL('../../web/embeds/asset-manager.html', import.meta.url), 'utf8');
-const assetManagerJs = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+const assetManagerJs = [
+                '../../web/js/modules/asset-manager/registry-events-board.js', '../../web/js/modules/asset-manager/registry-filters-filter.js', '../../web/js/modules/asset-manager/registry-filters-source.js',
+                '../../web/js/modules/asset-manager/registry-filters.js', '../../web/js/modules/asset-manager/registry-selection-group.js', '../../web/js/modules/asset-manager/registry-selection.js',
+                '../../web/js/modules/asset-manager/registry-events-structure.js', '../../web/js/modules/asset-manager/registry-filters-board.js', '../../web/js/modules/asset-manager/registry-filters-group.js',
+                '../../web/js/modules/asset-manager/registry-grid-folder.js', '../../web/js/modules/asset-manager/registry-helpers.js', '../../web/js/modules/asset-manager/registry-filters-query.js',
+                '../../web/js/modules/asset-manager/registry-filters-virtual.js', '../../web/js/modules/asset-manager/domain-gate.js', '../../web/js/modules/asset-manager/registry-events-source.js',
+                '../../web/js/modules/asset-manager/registry-grid-source.js', '../../web/js/modules/asset-manager/registry-tree-board.js', '../../web/js/modules/asset-manager/registry-tree-structure.js',
+                '../../web/js/modules/asset-manager/registry-filters-preview.js', '../../web/js/modules/asset-manager/registry-grid-query.js', '../../web/js/modules/asset-manager/registry-grid.js',
+                '../../web/js/modules/asset-manager/image-codec-fallback.js', '../../web/js/modules/asset-manager/registry-filters-font.js', '../../web/js/modules/asset-manager/registry-state-group.js',
+                '../../web/js/modules/asset-manager/registry-tree-tree.js', '../../web/js/modules/asset-manager/registry-tree.js', '../../web/js/modules/asset-manager/registry-constants.js',
+                '../../web/js/modules/asset-manager/registry-session.js', '../../web/js/modules/asset-manager/registry-render.js'
+            ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 
 test('AC1: assets.html 的 iframe#assetVaultFrame 原生直出 src，并发加载避免串行阻塞', () => {
   // 必须原生包含 src 与 data-src，且 src 指向内嵌金库页

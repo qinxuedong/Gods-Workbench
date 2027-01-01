@@ -222,21 +222,21 @@ export const FROZEN_BASELINE_SELECTS = [
     "pattern": "transfer-choice"
   },
   {
-    "file": "web/js/modules/asset-manager.js",
-    "line": 6520,
+    "file": "web/js/modules/asset-manager/registry-selection-group.js",
+    "line": 60,
     "col": 77,
     "pattern": "registryCanvasTarget"
   },
   {
-    "file": "web/js/modules/asset-manager.js",
-    "line": 6521,
+    "file": "web/js/modules/asset-manager/registry-selection-group.js",
+    "line": 61,
     "col": 199,
     "pattern": "registryNewCanvasKind"
   },
   {
-    "file": "web/js/modules/asset-manager.js",
-    "line": 6633,
-    "col": 19,
+    "file": "web/js/modules/asset-manager/registry-constants.js",
+    "line": 189,
+    "col": 7,
     "pattern": "<select>"
   },
   {

@@ -7,8 +7,105 @@ import test from 'node:test';
 // gwCall('inbox','openAssetInbox') 派发副作用，字面量与原文一致，因此无需任何范围追认。
 import {createAssetViewHost} from './asset-view-harness.mjs';
 
-const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/preview-audio.js', '../../web/js/modules/asset-manager/preview-batch-jobs.js', '../../web/js/modules/asset-manager/preview-comfy.js', '../../web/js/modules/asset-manager/preview-document-render.js', '../../web/js/modules/asset-manager/preview-document.js', '../../web/js/modules/asset-manager/preview-events-actions.js', '../../web/js/modules/asset-manager/preview-events-render.js', '../../web/js/modules/asset-manager/preview-events.js', '../../web/js/modules/asset-manager/preview-image-editor-render.js', '../../web/js/modules/asset-manager/preview-image-editor.js', '../../web/js/modules/asset-manager/preview-image.js', '../../web/js/modules/asset-manager/preview-inspector-actions.js', '../../web/js/modules/asset-manager/preview-inspector-controls.js', '../../web/js/modules/asset-manager/preview-inspector-render.js', '../../web/js/modules/asset-manager/preview-inspector.js', '../../web/js/modules/asset-manager/preview-lightbox.js', '../../web/js/modules/asset-manager/preview-state.js', '../../web/js/modules/asset-manager/preview-video-actions.js', '../../web/js/modules/asset-manager/preview-video-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard.js', '../../web/js/modules/asset-manager/preview-video.js', '../../web/js/modules/asset-manager/inbox.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const source = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/preview.js',
+    '../../web/js/modules/asset-manager/preview-audio.js',
+    '../../web/js/modules/asset-manager/preview-batch-jobs.js',
+    '../../web/js/modules/asset-manager/preview-comfy.js',
+    '../../web/js/modules/asset-manager/preview-document-render.js',
+    '../../web/js/modules/asset-manager/preview-document.js',
+    '../../web/js/modules/asset-manager/preview-events-actions.js',
+    '../../web/js/modules/asset-manager/preview-events-render.js',
+    '../../web/js/modules/asset-manager/preview-events.js',
+    '../../web/js/modules/asset-manager/preview-image-editor-render.js',
+    '../../web/js/modules/asset-manager/preview-image-editor.js',
+    '../../web/js/modules/asset-manager/preview-image.js',
+    '../../web/js/modules/asset-manager/preview-inspector-actions.js',
+    '../../web/js/modules/asset-manager/preview-inspector-controls.js',
+    '../../web/js/modules/asset-manager/preview-inspector-render.js',
+    '../../web/js/modules/asset-manager/preview-inspector.js',
+    '../../web/js/modules/asset-manager/preview-lightbox.js',
+    '../../web/js/modules/asset-manager/preview-state.js',
+    '../../web/js/modules/asset-manager/preview-video-actions.js',
+    '../../web/js/modules/asset-manager/preview-video-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard.js',
+    '../../web/js/modules/asset-manager/preview-video.js',
+    '../../web/js/modules/asset-manager/inbox.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+
+async function waitFor(predicate, timeout = 5000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+        if (predicate()) return true;
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    return predicate();
+}
 
 function functionSource(name){
     const marker = `function ${name}(`;
@@ -71,11 +168,18 @@ test('AC1/AC2: 收集箱视图读取真实接口并区分三类来源', async ()
     // 主渲染分发统一收口到 renderActiveAssetView()，改为真实执行汇聚点并断言落点，
     // 意图（主渲染分发接入收集箱）不变，且不再依赖源码字面量。
     const inboxHost = await createAssetViewHost({tab: 'inbox'});
-    assert.ok(inboxHost.root.innerHTML.includes('inbox-content'), '主渲染分发应接入收集箱');
-    inboxHost.dispose();
+    try {
+        await waitFor(() => inboxHost.root.innerHTML.includes('inbox-content'));
+        assert.ok(inboxHost.root.innerHTML.includes('inbox-content'), '主渲染分发应接入收集箱');
+    } finally {
+        inboxHost.dispose();
+    }
     const registryHost = await createAssetViewHost({tab: 'registry'});
-    assert.ok(!registryHost.root.innerHTML.includes('inbox-content'), '总览不得误调收集箱渲染');
-    registryHost.dispose();
+    try {
+        assert.ok(!registryHost.root.innerHTML.includes('inbox-content'), '总览不得误调收集箱渲染');
+    } finally {
+        registryHost.dispose();
+    }
 });
 
 test('AC1: 设置里可改位置并提示是否迁移已有文件', () => {
@@ -188,9 +292,10 @@ test('QIN-588 AC5: 停留收集箱低频回读，签名变化才重绘且保持�
     ]});
     assert.notEqual(changed(), before, '内容变化签名必须不同（触发重绘）');
 
+    const pollingStart = source.indexOf('setInboxBadgeTimer(window.setInterval');
     const polling = source.slice(
-        source.indexOf('inboxBadgeTimer = window.setInterval'),
-        source.indexOf('},30000);'),
+        pollingStart,
+        source.indexOf('},30000));', pollingStart),
     );
     assert.ok(polling.length > 0, '停留刷新必须挂在 30s 低频定时器上');
     assert.match(polling, /if\(document\.hidden\) return;/, '页面隐藏时不得轮询');

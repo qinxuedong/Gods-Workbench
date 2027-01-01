@@ -24,6 +24,7 @@ tests/frontend/asset-library-keep-thumbnails-on-reenter.test.mjs
 tests/frontend/asset-library-layout.test.mjs
 tests/frontend/asset-library-type-chips-narrow-layout.test.mjs
 tests/frontend/asset-manager-deferred-split.test.mjs
+tests/frontend/asset-manager-split.test.mjs
 tests/frontend/asset-manager-thumbnail-root-prompt.mjs
 tests/frontend/asset-nav-redesign.test.mjs
 tests/frontend/asset-navigation.test.mjs

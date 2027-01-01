@@ -1,3 +1,5 @@
+import {after} from 'node:test';
+import {openAssetModuleHost} from './asset-view-harness.mjs';
 /**
  * QIN-534（GitHub #583）：统一资产库多选交互 —— 右键菜单与底部批量栏按素材状态切换「合并 / 解除」。
  *
@@ -12,7 +14,94 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 
-const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/preview-audio.js', '../../web/js/modules/asset-manager/preview-batch-jobs.js', '../../web/js/modules/asset-manager/preview-comfy.js', '../../web/js/modules/asset-manager/preview-document-render.js', '../../web/js/modules/asset-manager/preview-document.js', '../../web/js/modules/asset-manager/preview-events-actions.js', '../../web/js/modules/asset-manager/preview-events-render.js', '../../web/js/modules/asset-manager/preview-events.js', '../../web/js/modules/asset-manager/preview-image-editor-render.js', '../../web/js/modules/asset-manager/preview-image-editor.js', '../../web/js/modules/asset-manager/preview-image.js', '../../web/js/modules/asset-manager/preview-inspector-actions.js', '../../web/js/modules/asset-manager/preview-inspector-controls.js', '../../web/js/modules/asset-manager/preview-inspector-render.js', '../../web/js/modules/asset-manager/preview-inspector.js', '../../web/js/modules/asset-manager/preview-lightbox.js', '../../web/js/modules/asset-manager/preview-state.js', '../../web/js/modules/asset-manager/preview-video-actions.js', '../../web/js/modules/asset-manager/preview-video-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard.js', '../../web/js/modules/asset-manager/preview-video.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const MANAGER = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/preview.js',
+    '../../web/js/modules/asset-manager/preview-audio.js',
+    '../../web/js/modules/asset-manager/preview-batch-jobs.js',
+    '../../web/js/modules/asset-manager/preview-comfy.js',
+    '../../web/js/modules/asset-manager/preview-document-render.js',
+    '../../web/js/modules/asset-manager/preview-document.js',
+    '../../web/js/modules/asset-manager/preview-events-actions.js',
+    '../../web/js/modules/asset-manager/preview-events-render.js',
+    '../../web/js/modules/asset-manager/preview-events.js',
+    '../../web/js/modules/asset-manager/preview-image-editor-render.js',
+    '../../web/js/modules/asset-manager/preview-image-editor.js',
+    '../../web/js/modules/asset-manager/preview-image.js',
+    '../../web/js/modules/asset-manager/preview-inspector-actions.js',
+    '../../web/js/modules/asset-manager/preview-inspector-controls.js',
+    '../../web/js/modules/asset-manager/preview-inspector-render.js',
+    '../../web/js/modules/asset-manager/preview-inspector.js',
+    '../../web/js/modules/asset-manager/preview-lightbox.js',
+    '../../web/js/modules/asset-manager/preview-state.js',
+    '../../web/js/modules/asset-manager/preview-video-actions.js',
+    '../../web/js/modules/asset-manager/preview-video-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard.js',
+    '../../web/js/modules/asset-manager/preview-video.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 
 function functionSource(name){
     // async 定义必须整体取走：只匹配 "function name(" 会丢掉 async 关键字，
@@ -228,37 +317,53 @@ test('AC2-反馈 4: 关联状态由素材的 related_assets 判定', () => {
     assert.equal(context.registrySelectionRelationState(['a1']), false);
 });
 
+let structHostPromise = null;
+let structFetchHandler = null;
+after(async () => { if (structHostPromise) (await structHostPromise).dispose(); });
+function jsonStructRes(data, status = 200) {
+    return {ok: status >= 200 && status < 300, status, headers: {get: () => 'application/json'}, json: async () => data, text: async () => JSON.stringify(data)};
+}
+async function getStructHost() {
+    if (!structHostPromise) {
+        structHostPromise = openAssetModuleHost({
+            fetchImpl: async (url, init) => {
+                if (structFetchHandler) return structFetchHandler(url, init || {});
+                return jsonStructRes({items: [], assets: [], total: 0});
+            },
+        });
+    }
+    const h = await structHostPromise;
+    const rel = await h.get('releaseRegistryStructureMembers');
+    return {h, rel};
+}
+
 test('AC2-反馈 4: 解除结构只移出选中素材，其余成员保留', async () => {
     const requests = [];
-    const context = buildContext({
-        registryAssetStructures: new Map([
-            ['strc_0001', {
+    const {h, rel} = await getStructHost();
+    structFetchHandler = async (url, init = {}) => {
+        requests.push({url, init});
+        return jsonStructRes({
+            structure: {
                 id: 'strc_0001',
+                kind: 'version',
                 structure_type: 'version',
-                version: 3,
-                current_asset_id: 'a1',
-                members: [{asset_id: 'a1'}, {asset_id: 'a2'}, {asset_id: 'a3'}],
-            }],
-        ]),
-        assetManagerHttp: {
-            request: async (url, init) => {
-                requests.push({url, init});
-                return {
-                    ok: true,
-                    status: 200,
-                    json: async () => ({
-                        structure: {
-                            id: 'strc_0001',
-                            kind: 'version',
-                            version: 4,
-                            current_asset_id: 'a2',
-                            members: [{asset_id: 'a2'}, {asset_id: 'a3'}],
-                        },
-                    }),
-                };
+                version: 4,
+                current_asset_id: 'a2',
+                members: [{asset_id: 'a2'}, {asset_id: 'a3'}],
             },
-        },
-    });
+        });
+    };
+    const m = new Map([
+        ['strc_0001', {
+            id: 'strc_0001',
+            structure_type: 'version',
+            version: 3,
+            current_asset_id: 'a1',
+            members: [{asset_id: 'a1'}, {asset_id: 'a2'}, {asset_id: 'a3'}],
+        }],
+    ]);
+    await h.setState('registryAssetStructures', m);
+    const context = {registryAssetStructures: await h.state('registryAssetStructures'), releaseRegistryStructureMembers: rel};
 
     await context.releaseRegistryStructureMembers(
         context.registryAssetStructures.get('strc_0001'),
@@ -278,24 +383,29 @@ test('AC2-反馈 4: 解除结构只移出选中素材，其余成员保留', asy
 
 test('AC2-反馈 4: 剩余成员不足两个时整体删除结构', async () => {
     const deletes = [];
-    const context = buildContext({
-        registryAssetStructures: new Map([
-            ['strc_0001', {
-                id: 'strc_0001',
-                structure_type: 'group',
-                version: 5,
-                current_asset_id: 'a1',
-                members: [{asset_id: 'a1'}, {asset_id: 'a2'}],
-            }],
-        ]),
-        assetManagerApi: {
-            deleteAssetStructure: async (id, expectedVersion) => {
-                deletes.push({id, expectedVersion});
-                return {ok: true, status: 200, json: async () => ({deleted_structure_id: id, revision: 7})};
-            },
-            removeRegistryAssetRelation: async () => ({ok: true, status: 200, json: async () => ({revision: 2})}),
-        },
-    });
+    const {h, rel} = await getStructHost();
+    structFetchHandler = async (url, init = {}) => {
+        const u = String(url);
+        const method = String(init.method || 'GET').toUpperCase();
+        if (method === 'DELETE' && u.includes('/api/asset-registry/asset-structures/')) {
+            const id = decodeURIComponent(u.split('/api/asset-registry/asset-structures/')[1].split('?')[0]);
+            const expectedVersion = Number(new URL(u, 'http://127.0.0.1').searchParams.get('expected_version'));
+            deletes.push({id, expectedVersion});
+            return jsonStructRes({deleted_structure_id: id, revision: 7});
+        }
+        return jsonStructRes({items: [], assets: [], total: 0});
+    };
+    const m = new Map([
+        ['strc_0001', {
+            id: 'strc_0001',
+            structure_type: 'group',
+            version: 5,
+            current_asset_id: 'a1',
+            members: [{asset_id: 'a1'}, {asset_id: 'a2'}],
+        }],
+    ]);
+    await h.setState('registryAssetStructures', m);
+    const context = {registryAssetStructures: await h.state('registryAssetStructures'), releaseRegistryStructureMembers: rel};
 
     await context.releaseRegistryStructureMembers(
         context.registryAssetStructures.get('strc_0001'),

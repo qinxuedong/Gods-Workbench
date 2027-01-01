@@ -4,6 +4,7 @@
  */
 
 import test from 'node:test';
+import {openAssetModuleHost} from './asset-view-harness.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -446,7 +447,7 @@ test('AC1/AC5/AC6 静态门禁：旧浮窗 DOM/CSS 与 9 处原生 alert 已清�
   assert.match(assetReviewCss, /\.asset-review-toast/, '保留 asset-review.css 独立打开兜底样式');
 
   // AC6 豁免面保持完整
-  const assetMgrJs = read('web/js/modules/asset-manager.js');
+  const assetMgrJs = read('web/js/modules/asset-manager/registry-filters-source.js');
   assert.match(assetMgrJs, /function showAssetNotice\s*\(/);
   assert.match(homeCtrl, /function showAuraUploadNotice\s*\(/);
 });
@@ -691,7 +692,7 @@ test('AC2/B1/B3 真实运行：episode-pipeline.js toast() 实测 error=true dan
   assert.equal(timers[timers.length - 1]?.ms, 6200);
 });
 
-test('AC3/B1/B4 真实运行：assets-controller showShellOrganizeToast（纯撤销 4200ms vs 显式动作 8000ms + 回调透传）、organize.js 与 asset-manager skipTopbar', () => {
+test('AC3/B1/B4 真实运行：assets-controller showShellOrganizeToast（纯撤销 4200ms vs 显式动作 8000ms + 回调透传）、organize.js 与 asset-manager skipTopbar', async () => {
   // 1. 真实运行 assets-controller.js 的 showShellOrganizeToast（P4 action:null 与 B4 durationMs 偏差必红）
   const assetsSrc = read('web/js/controllers/assets-controller.js');
   const showToastSrc = extractFunctionSource(assetsSrc, 'showShellOrganizeToast');
@@ -764,38 +765,22 @@ test('AC3/B1/B4 真实运行：assets-controller showShellOrganizeToast（纯撤
   assert.equal(orgUndoCount, 1);
   assert.equal(fallbackStatus, '');
 
-  // 3. 真实运行 asset-manager.js 的 setStatus skipTopbar 守卫
-  const assetMgrSrc = read('web/js/modules/asset-manager.js');
-  const setStatusSrc = extractFunctionSource(assetMgrSrc, 'setStatus');
+  // 3. 真实 ESM 运行 asset-manager 主壳的 setStatus skipTopbar 守卫
+  const statusHost = await openAssetModuleHost({embedded: false, tab: null});
   let topbarSent = 0;
-  let currentStatusText = '';
-  const statusEl = { textContent: '', hidden: false, style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } };
-  const setStatus = new Function(
-    'currentStatusElement',
-    'announceTopbarStatus',
-    'resolveEffectiveStatusText',
-    'resolveEffectiveStatusOptions',
-    'currentStatusText',
-    'activeTab',
-    'currentIndexState',
-    'document',
-    'window',
-    `${setStatusSrc}\nreturn setStatus;`
-  )(
-    () => statusEl,
-    () => { topbarSent += 1; return true; },
-    (t) => String(t ?? ''),
-    (_t, opts) => opts,
-    currentStatusText,
-    'mine',
-    '',
-    { body: { classList: { contains: () => false } } },
-    {},
-  );
-  setStatus('已删除文件夹「测试」', { skipTopbar: true });
-  assert.equal(topbarSent, 0, 'skipTopbar:true 必须阻止同 tick 覆写顶栏撤销按钮');
-  setStatus('普通状态同步');
-  assert.equal(topbarSent, 1, '未传 skipTopbar 时正常上报顶栏');
+  try {
+    statusHost.patchGlobal('GWTopbarStatus', {
+      snapshot: () => ({idleText: '准备就绪'}),
+      announce: () => { topbarSent += 1; return true; },
+    });
+    const setStatus = (text, options) => statusHost.main.setStatus(text, options);
+    setStatus('已删除文件夹「测试」', { skipTopbar: true });
+    assert.equal(topbarSent, 0, 'skipTopbar:true 必须阻止同 tick 覆写顶栏撤销按钮');
+    setStatus('普通状态同步');
+    assert.equal(topbarSent, 1, '未传 skipTopbar 时正常上报顶栏');
+  } finally {
+    statusHost.dispose();
+  }
 });
 
 test('AC1/AC4/B3 真实运行：projects-controller / task-center / governance 顶栏桥接与 403/409/500 失败态 danger 播报', () => {

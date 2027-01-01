@@ -5,7 +5,18 @@ import test from 'node:test';
 // QIN-602：工具栏 hideHeading 契约由源码正则改为等价行为断言（真实执行渲染函数）。
 import {createAssetViewHost} from './asset-view-harness.mjs';
 
-const managerJs = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+const managerJs = [
+                '../../web/js/modules/asset-manager/registry-filters-detail.js', '../../web/js/modules/asset-manager/registry-filters-source.js', '../../web/js/modules/asset-manager/registry-filters-version.js',
+                '../../web/js/modules/asset-manager/registry-tree-board.js', '../../web/js/modules/asset-manager/registry-tree-structure.js', '../../web/js/modules/asset-manager/registry-state-structure.js',
+                '../../web/js/modules/asset-manager/registry-filters-filter.js', '../../web/js/modules/asset-manager/registry-tree-folder.js', '../../web/js/modules/asset-manager/registry-constants.js',
+                '../../web/js/modules/asset-manager/registry-filters-board.js', '../../web/js/modules/asset-manager/registry-events-source.js', '../../web/js/modules/asset-manager/registry-filters-group.js',
+                '../../web/js/modules/asset-manager/registry-helpers.js', '../../web/js/modules/asset-manager/registry-filters-query.js', '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+                '../../web/js/modules/asset-manager/registry-filters-tree.js', '../../web/js/modules/asset-manager/registry-filters.js', '../../web/js/modules/asset-manager/registry-selection-group.js',
+                '../../web/js/modules/asset-manager/registry-events-folder.js', '../../web/js/modules/asset-manager/registry-tree-tree.js', '../../web/js/modules/asset-manager/registry-tree.js',
+                '../../web/js/modules/asset-manager/registry-grid-tree.js', '../../web/js/modules/asset-manager/registry-events-structure.js', '../../web/js/modules/asset-manager/registry-filters-font.js',
+                '../../web/js/modules/asset-manager/registry-grid-folder.js', '../../web/js/modules/asset-manager/registry-session.js', '../../web/js/modules/asset-manager/registry-events.js',
+                '../../web/js/modules/asset-manager/registry-events-query.js'
+            ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 
 test('AC1: 嵌入态下剧本标签隐藏 content-heading，实现 Coverflow 与工具栏控件靠左对齐', async () => {
   // 【QIN-602 改前 → 改后】原 4 条源码正则（scripts 显式 hideHeading / QIN-574 隐藏名单 /

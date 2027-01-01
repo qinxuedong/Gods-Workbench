@@ -3,7 +3,86 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js', '../../web/js/modules/asset-manager/upload.js', '../../web/js/modules/asset-manager/canvas-bridge.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const source = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/organize.js',
+    '../../web/js/modules/asset-manager/organize-batch-ops.js',
+    '../../web/js/modules/asset-manager/organize-boards-render.js',
+    '../../web/js/modules/asset-manager/organize-boards.js',
+    '../../web/js/modules/asset-manager/organize-dialogs.js',
+    '../../web/js/modules/asset-manager/organize-folders-actions.js',
+    '../../web/js/modules/asset-manager/organize-folders-render.js',
+    '../../web/js/modules/asset-manager/organize-folders.js',
+    '../../web/js/modules/asset-manager/organize-libraries-render.js',
+    '../../web/js/modules/asset-manager/organize-libraries.js',
+    '../../web/js/modules/asset-manager/organize-projects.js',
+    '../../web/js/modules/asset-manager/organize-prompts.js',
+    '../../web/js/modules/asset-manager/organize-state.js',
+    '../../web/js/modules/asset-manager/upload.js',
+    '../../web/js/modules/asset-manager/canvas-bridge.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 
 function functionSource(name){
@@ -120,7 +199,7 @@ test('AC1: 左栏顶部系统资源/我的资源两个标签页，各一棵树',
     assert.match(panel, /data-asset-tree-tab="system"[^>]*>系统资源</, '系统资源标签页应存在');
     assert.match(panel, /data-asset-tree-tab="mine"[^>]*>我的资源</, '我的资源标签页应存在');
     assert.match(panel, /mine \? renderAssetTreeMineTree\(\) : renderAssetTreeSystemTree\(\)/, '两个标签页各渲染一棵树');
-    assert.match(functionSource('activateAssetTreeTab'), /assetTreeTab = next/, '标签页切换应更新状态');
+    assert.match(functionSource('activateAssetTreeTab'), /setAssetTreeTab\(next\)/, '标签页切换应更新状态');
     assert.doesNotMatch(functionSource('render'), /asset-rack-collapsed/, '新树布局不得沿用旧机架折叠态');
     assert.doesNotMatch(styles, /\.asset-rack-collapsed\b/, '旧机架折叠 CSS 应已清理');
     assert.match(styles, /\.asset-manager-root\.asset-manager-root-library\.registry-detail-collapsed \{ grid-template-columns:240px minmax\(0,1fr\) 44px; \}/, '详情面板 44px 折叠样式必须保留');
@@ -215,9 +294,9 @@ test('AC6: 管线样式：竖线+圆点、金色支路、选中淡金底、空�
 test('AC7: 面包屑逐级可点击 + 键盘上下切换与回车进入', () => {
     assert.match(functionSource('renderAssetTreeBreadcrumb'), /data-asset-tree-crumb/, '面包屑应输出可点击节点');
     const crumbClick = functionSource('handleAssetTreeCrumbClick');
-    assert.match(crumbClick, /registryProjectFilterId = ''/, '根级面包屑应清空过滤');
-    assert.match(crumbClick, /assetTreeSelectedKey = ''/, '根级面包屑应清空树选中态');
-    assert.match(crumbClick, /activeTab = 'registry'/, '根级面包屑应返回资产总览');
+    assert.match(crumbClick, /setRegistryProjectFilterId\(''\)/, '根级面包屑应清空过滤');
+    assert.match(crumbClick, /setAssetTreeSelectedKey\(''\)/, '根级面包屑应清空树选中态');
+    assert.match(crumbClick, /setActiveTabValue\('registry'\)/, '根级面包屑应返回资产总览');
     assert.match(crumbClick, /render\(\)/, '根级面包屑应立即重绘页面');
     assert.match(crumbClick, /refreshRegistryAssets\(false\)/, '根级面包屑应刷新未过滤素材');
     assert.match(source, /document\.querySelector\('\.asset-breadcrumbs \.asset-heading-row'\)\?\.addEventListener\('click'/, '面包屑容器应自行接收点击委托');
@@ -230,7 +309,7 @@ test('AC7: 面包屑逐级可点击 + 键盘上下切换与回车进入', () => 
 });
 test('AC8: 选中态分发：项目/分组/条目/目录各自收敛素材', () => {
     const select = functionSource('selectAssetTreeNode');
-    assert.match(select, /registryProjectFilterId = pid/, '点项目应设置项目过滤');
+    assert.match(select, /setRegistryProjectFilterId\(pid\)/, '点项目应设置项目过滤');
     assert.match(select, /entityTypes:new Set\(\[typeId\]\)/, '点分组应设置类型过滤');
     assert.match(select, /entityId/, '点条目应设置条目过滤');
     // QIN-591：目录点击派发 gwCall 化（登记在案），仍收敛到目录过滤

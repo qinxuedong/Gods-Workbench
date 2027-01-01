@@ -12,7 +12,102 @@ import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const MANAGER = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/settings.js', '../../web/js/modules/asset-manager/settings-data-location.js', '../../web/js/modules/asset-manager/settings-directory-browser.js', '../../web/js/modules/asset-manager/settings-index-jobs-render.js', '../../web/js/modules/asset-manager/settings-index-jobs.js', '../../web/js/modules/asset-manager/settings-preferences.js', '../../web/js/modules/asset-manager/settings-roots-actions.js', '../../web/js/modules/asset-manager/settings-roots-render.js', '../../web/js/modules/asset-manager/settings-roots.js', '../../web/js/modules/asset-manager/settings-state.js', '../../web/js/modules/asset-manager/settings-storage.js', '../../web/js/modules/asset-manager/settings-templates.js', '../../web/js/modules/asset-manager/settings-thumbnails-render.js', '../../web/js/modules/asset-manager/settings-thumbnails.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js', '../../web/js/modules/asset-manager/legacy-pages.js', '../../web/js/modules/asset-manager/upload.js', '../../web/js/modules/asset-manager/canvas-bridge.js', '../../web/js/modules/asset-manager/lut.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const MANAGER = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/settings.js',
+    '../../web/js/modules/asset-manager/settings-data-location.js',
+    '../../web/js/modules/asset-manager/settings-directory-browser.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs-render.js',
+    '../../web/js/modules/asset-manager/settings-index-jobs.js',
+    '../../web/js/modules/asset-manager/settings-preferences.js',
+    '../../web/js/modules/asset-manager/settings-roots-actions.js',
+    '../../web/js/modules/asset-manager/settings-roots-render.js',
+    '../../web/js/modules/asset-manager/settings-roots.js',
+    '../../web/js/modules/asset-manager/settings-state.js',
+    '../../web/js/modules/asset-manager/settings-storage.js',
+    '../../web/js/modules/asset-manager/settings-templates.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails-render.js',
+    '../../web/js/modules/asset-manager/settings-thumbnails.js',
+    '../../web/js/modules/asset-manager/organize.js',
+    '../../web/js/modules/asset-manager/organize-batch-ops.js',
+    '../../web/js/modules/asset-manager/organize-boards-render.js',
+    '../../web/js/modules/asset-manager/organize-boards.js',
+    '../../web/js/modules/asset-manager/organize-dialogs.js',
+    '../../web/js/modules/asset-manager/organize-folders-actions.js',
+    '../../web/js/modules/asset-manager/organize-folders-render.js',
+    '../../web/js/modules/asset-manager/organize-folders.js',
+    '../../web/js/modules/asset-manager/organize-libraries-render.js',
+    '../../web/js/modules/asset-manager/organize-libraries.js',
+    '../../web/js/modules/asset-manager/organize-projects.js',
+    '../../web/js/modules/asset-manager/organize-prompts.js',
+    '../../web/js/modules/asset-manager/organize-state.js',
+    '../../web/js/modules/asset-manager/legacy-pages.js',
+    '../../web/js/modules/asset-manager/upload.js',
+    '../../web/js/modules/asset-manager/canvas-bridge.js',
+    '../../web/js/modules/asset-manager/lut.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const CSS = readFileSync(
     new URL('../../web/css/pages/asset-manager.css', import.meta.url),
     'utf8'
@@ -102,7 +197,7 @@ test('AC1: 自定义看板中栏改用同一套双模机架，旧堆叠导航与
     }
     assert.match(
         functionSource('refreshRegistryAssetsFromRack'),
-        /activeTab = 'registry'/,
+        /setActiveTabValue\('registry'\)/,
         '系统看板态的机架筛选必须跳转资产总览应用，不得做无落点的假按钮'
     );
 });
@@ -320,7 +415,7 @@ test('QIN-532 AC3: 路由离开前同步保存，并恢复任一资产看板', (
     assert.match(restore, /return desired/, '恢复流程必须把滚动值交给初始化收尾阶段');
     assert.match(functionSource('applyRegistryBrowseSessionScroll'), /desired <= area\.scrollHeight - area\.clientHeight/, '必须等待滚动容器完成布局后再应用原位置');
     assert.match(functionSource('applyRegistryBrowseSessionScroll'), /area\.scrollTop = desired/, '布局完成后必须写回原滚动位置');
-    assert.match(MANAGER, /registrySessionReady = true;\s*if\(Number\.isFinite\(restoredScroll\)\) await applyRegistryBrowseSessionScroll\(restoredScroll\);\s*saveRegistryBrowseSession\(\)/, '最终 session 写入必须发生在还原滚动之后');
+    assert.match(MANAGER, /setRegistrySessionReady\(true\);\s*if\(Number\.isFinite\(restoredScroll\)\) await applyRegistryBrowseSessionScroll\(restoredScroll\);\s*saveRegistryBrowseSession\(\)/, '最终 session 写入必须发生在还原滚动之后');
 
     assert.match(ASSETS_CONTROLLER, /document\.addEventListener\('click', saveBrowseStateBeforeRoute, true\)/, '宿主导航点击捕获阶段必须先保存 iframe 状态');
     assert.match(ASSETS_CONTROLLER, /window\.addEventListener\('popstate', saveBrowseStateBeforeRoute, true\)/, '浏览器前进/后退必须先保存 iframe 状态');

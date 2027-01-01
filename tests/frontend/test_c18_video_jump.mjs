@@ -21,7 +21,25 @@ import test from 'node:test';
 
 // 真实加载源码，绝不在测试内重写待测函数
 const playerSource = readFileSync(new URL('../../web/js/modules/media-preview-player.js', import.meta.url), 'utf8');
-const assetManagerSource = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+const assetManagerSource = [
+                '../../web/js/modules/asset-manager/registry-grid-structure.js', '../../web/js/modules/asset-manager/registry-events.js', '../../web/js/modules/asset-manager/registry-selection.js',
+                '../../web/js/modules/asset-manager/registry-events-tag.js', '../../web/js/modules/asset-manager/registry-state-group.js', '../../web/js/modules/asset-manager/registry-filters-facet.js',
+                '../../web/js/modules/asset-manager/registry-index-jobs.js', '../../web/js/modules/asset-manager/registry-filters-source.js', '../../web/js/modules/asset-manager/registry-filters-folder.js',
+                '../../web/js/modules/asset-manager/registry-grid.js', '../../web/js/modules/asset-manager/registry-directory-settings.js', '../../web/js/modules/asset-manager/registry-events-click.js',
+                '../../web/js/modules/asset-manager/registry-events-folder.js', '../../web/js/modules/asset-manager/registry-filters-font.js', '../../web/js/modules/asset-manager/registry-filters-version.js',
+                '../../web/js/modules/asset-manager/registry-render.js', '../../web/js/modules/asset-manager/registry-events-structure.js', '../../web/js/modules/asset-manager/registry-events-source.js',
+                '../../web/js/modules/asset-manager/registry-filters-board.js', '../../web/js/modules/asset-manager/registry-filters-filter.js', '../../web/js/modules/asset-manager/registry-filters-list.js',
+                '../../web/js/modules/asset-manager/registry-filters-preview.js', '../../web/js/modules/asset-manager/registry-filters-tree.js', '../../web/js/modules/asset-manager/registry-filters.js',
+                '../../web/js/modules/asset-manager/registry-grid-tree.js', '../../web/js/modules/asset-manager/registry-remote-actions.js', '../../web/js/modules/asset-manager/registry-tree-folder.js',
+                '../../web/js/modules/asset-manager/registry-tree-tree.js', '../../web/js/modules/asset-manager/registry-filters-group.js', '../../web/js/modules/asset-manager/registry-filters-rack.js',
+                '../../web/js/modules/asset-manager/registry-filters-structure.js', '../../web/js/modules/asset-manager/registry-grid-query.js', '../../web/js/modules/asset-manager/registry-selection-board.js',
+                '../../web/js/modules/asset-manager/registry-tree.js', '../../web/js/modules/asset-manager/registry-grid-board.js', '../../web/js/modules/asset-manager/registry-grid-group.js',
+                '../../web/js/modules/asset-manager/registry-tree-query.js', '../../web/js/modules/asset-manager/registry-filters-virtual.js', '../../web/js/modules/asset-manager/registry-grid-folder.js',
+                '../../web/js/modules/asset-manager/detail-drawer.js', '../../web/js/modules/asset-manager/registry-selection-group.js', '../../web/js/modules/asset-manager/registry-tree-structure.js',
+                '../../web/js/modules/asset-manager/registry-filters-query.js', '../../web/js/modules/asset-manager/registry-grid-source.js', '../../web/js/modules/asset-manager/registry-session.js',
+                '../../web/js/modules/asset-manager/registry-tree-group.js', '../../web/js/modules/asset-manager/registry-events-preview.js', '../../web/js/modules/asset-manager/registry-tree-board.js',
+                '../../web/js/modules/asset-manager/registry-events-board.js', '../../web/js/modules/asset-manager/registry-helpers.js', '../../web/js/modules/asset-manager/registry-filters-detail.js'
+            ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 
 /** 按花括号配对从真实源码提取完整函数，保证测试运行的是生产代码 */
 function extractFunction(source, name) {

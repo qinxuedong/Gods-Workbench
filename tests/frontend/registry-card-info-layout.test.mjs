@@ -1,3 +1,5 @@
+import {after} from 'node:test';
+import {openAssetModuleHost} from './asset-view-harness.mjs';
 /**
  * QIN-541（GitHub #593）：资产库标准卡片信息层级重排。
  *
@@ -15,7 +17,70 @@ import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 
-const MANAGER = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+const MANAGER = [
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 const CARD_CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 const SHARD = new URL('../hygiene/fixtures/admissions/issue-593.json', import.meta.url);
@@ -73,78 +138,21 @@ function buildCardHeight(simple, aspect='original'){
     )(item => String(item?.kind || 'file'), aspect, () => true, simple);
 }
 
-function buildCardRenderer(aspect){
-    return new Function(
-        'registryAspect', 'registryVisualType', 'registryAssetExtension', 'registryMediaAspectStyle',
-        'findMatchedVideoSegment', 'formatVideoSegmentRange', 'escapeAttr', 'escapeHtml',
-        'deferRegistryPreviewThumb', 'assetThumb', 'renderRegistryRecycleButton', 'assetBoardById',
-        'formatFileSize', 'formatMediaDuration', 'registryAssetTypeLabel', 'formatDate',
-        `const registrySelectedIds = new Set();
-         const selectedRegistryAssetId = '';
-         const boardReferenceCanvasSelection = {registry: ''};
-         const activeTab = 'registry';
-         const registryQuery = '';
-         const registryStatCategory = '';
-         const registrySimple = false;
-         const boardSourceSelection = {};
-         const registryNavFolder = {rootId: '', path: ''};
-         const registryRootId = '';
-         const registryRootIsOffline = item => item?.root_availability === 'offline';
-         const REGISTRY_CARD_META_TAGS_STORAGE_KEY = 'asset_registry_card_meta_tags_v1';
-         const REGISTRY_CARD_META_TAG_DEFS = [
-             {id:'resolution', label:'分辨率', group:'tech'},
-             {id:'size', label:'文件大小', group:'tech'},
-             {id:'duration', label:'时长', group:'tech'},
-             {id:'fps', label:'帧率', group:'tech'},
-             {id:'comfyui', label:'ComfyUI', group:'source'},
-             {id:'prompt', label:'提示词', group:'source'},
-         ];
-         const REGISTRY_CARD_META_TAG_IDS = REGISTRY_CARD_META_TAG_DEFS.map(item => item.id);
-         const REGISTRY_CARD_META_TAG_ID_SET = new Set(REGISTRY_CARD_META_TAG_IDS);
-         const REGISTRY_CARD_META_TAG_DEFAULTS = {
-             image: ['resolution', 'size', 'comfyui', 'prompt'],
-             video: ['resolution', 'duration', 'fps', 'size'],
-             audio: ['duration', 'size'],
-             all: ['resolution', 'size', 'duration', 'comfyui', 'prompt'],
-         };
-         let registryCardMetaTagsPrefs = null;
-         ${functionSource('registryCardMetaTagStorage')}
-         ${functionSource('registryCardMetaTagCategoryKey')}
-         ${functionSource('registryCardMetaTagDefaultIds')}
-         ${functionSource('normalizeRegistryCardMetaTagList')}
-         ${functionSource('loadRegistryCardMetaTagsPrefs')}
-         ${functionSource('getRegistryCardMetaTagIds')}
-         ${functionSource('registryCardFormatLabel')}
-         ${functionSource('formatRegistryCardFps')}
-         ${functionSource('registryCardMetaTagItems')}
-         ${functionSource('renderRegistryCardMetaTagsHtml')}
-         ${functionSource('renderRegistryStandardCardBodyInner')}
-         ${functionSource('registrySourceNames')}
-         ${functionSource('registryCardSourceBadge')}
-         ${functionSource('renderRegistryCard')}
-         return renderRegistryCard;`
-    )(
-        aspect,
-        item => String(item?.kind || 'file'),
-        () => 'png',
-        () => '',
-        () => null,
-        () => '',
-        value => String(value ?? ''),
-        value => String(value ?? ''),
-        value => value,
-        () => '<img alt="preview">',
-        () => '<button class="registry-card-recycle"></button>',
-        () => ({id: 'registry', system: true}),
-        size => `${Number(size || 0)} B`,
-        duration => `${Number(duration || 0)} sec`,
-        () => '图片',
-        value => value ? `DATE:${value}` : '—'
-    );
+let cardInfoHostPromise = null;
+after(async () => { if (cardInfoHostPromise) (await cardInfoHostPromise).dispose(); });
+async function buildCardRenderer(aspect) {
+    if (!cardInfoHostPromise) cardInfoHostPromise = openAssetModuleHost({fetchImpl: async () => ({ok: true, status: 200, json: async () => ({items: [], assets: [], total: 0})})});
+    const h = await cardInfoHostPromise;
+    await h.setState('registryAspect', aspect);
+    await h.setState('registrySimple', false);
+    await h.setState('registryLayout', 'grid');
+    await h.setState('registryStatCategory', 'image');
+    const renderCard = await h.get('renderRegistryCard');
+    return item => renderCard(item);
 }
 
-test('台词匹配在索引视频卡片显示文字及可跳转起点', () => {
-    const card = buildCardRenderer('original')({
+test('台词匹配在索引视频卡片显示文字及可跳转起点', async () => {
+    const card = (await buildCardRenderer('original'))({
         id: 'asset-1', name: 'scene.mp4', kind: 'indexed',
         transcript_search_match: {start_sec: 2.5, end_sec: 4, text: '开始拍摄'},
     });
@@ -166,9 +174,9 @@ test('右侧镜头展示每段台词及复制操作', () => {
     assert.match(html, /data-detail-transcript-copy="开始拍摄"/);
 });
 
-test('AC1 卡片正文收敛为两行结构，类型/时间/来源文字行全部移除', () => {
+test('AC1 卡片正文收敛为两行结构，类型/时间/来源文字行全部移除', async () => {
     const card = functionSource('renderRegistryCard');
-    const standard = buildCardRenderer('original')({
+    const standard = (await buildCardRenderer('original'))({
         id: 'asset-1', name: '长文件名.png', kind: 'image', size: 1024,
         width: 1920, height: 1080, created_at: '2026-11-04',
         source_names: ['托管资产', '项目资产'],
@@ -176,7 +184,7 @@ test('AC1 卡片正文收敛为两行结构，类型/时间/来源文字行全�
     assert.ok(!standard.includes('class="registry-card-format"'), 'QIN-558 标准模式移除左上角独立格式角标');
     assert.ok(standard.includes('data-registry-card-format-inline'), 'QIN-558 标准模式第一行内联显示格式');
     assert.ok(standard.includes('class="asset-card-check"'), '勾选框仍渲染，出现时机交由 CSS');
-    assert.ok(standard.includes('class="registry-card-recycle"'), '删除按钮仍渲染');
+    assert.ok(/class="[^"]*registry-card-recycle"/.test(standard), '删除按钮仍渲染');
     assert.ok(standard.includes('class="registry-card-caption"><span class="registry-card-meta-tags"'), 'QIN-558 标准模式第二行结构为可配置元数据标签 + 来源小图标');
     assert.ok(standard.includes('title="托管资产 · 项目资产"'), '标准模式来源图标 title 保留真实库名');
     assert.ok(!standard.includes('asset-card-meta'), '标准模式移除类型/时间文字行');
@@ -293,15 +301,15 @@ test('AC6 标准卡正文高度估算收敛到 44px，简洁模式保持 0', () 
     assert.equal(buildCardHeight(true)({kind: 'image', width: 100, height: 100}), 188, '简洁模式正文隐藏，正文估算为 0');
 });
 
-test('AC7 方形、简洁、列表视图保持原样', () => {
+test('AC7 方形、简洁、列表视图保持原样', async () => {
     const item = {
         id: 'square-1', name: '方形卡片.png', kind: 'image', size: 1024,
         width: 1920, height: 1080, created_at: '2026-11-04',
         source_names: ['托管资产', '项目资产'],
     };
-    const square = buildCardRenderer('square')(item);
-    assert.ok(square.includes('class="registry-card-measure">1024 B</span>'), '方形模式恢复原大小/时长行');
-    assert.ok(square.includes('class="asset-card-meta"><span>图片</span><span>DATE:2026-11-04</span></div>'), '方形模式保留类型与日期行');
+    const square = (await buildCardRenderer('square'))({...item, created_at: Math.floor(Date.parse('2026-11-04T00:00:00Z') / 1000)});
+    assert.ok(square.includes('class="registry-card-measure">1.0 KB</span>'), '方形模式恢复原大小/时长行');
+    assert.ok(/class="asset-card-meta"><span>[^<]*图片<\/span><span>(?!未知)[^<]+<\/span><\/div>/.test(square), '方形模式保留类型与日期行');
     assert.ok(square.includes('<span>托管资产 · 项目资产</span>'), '方形模式保留来源名称行');
     assert.ok(square.includes('<em>2 库</em>'), '方形模式保留多库徽标');
     assert.ok(!square.includes('registry-card-subline'), '方形模式不使用标准模式 subline');

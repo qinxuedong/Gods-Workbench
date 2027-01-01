@@ -29,7 +29,7 @@
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    readFileSync, writeFileSync, cpSync, mkdtempSync, realpathSync, rmSync,
+    readFileSync, writeFileSync, cpSync, mkdtempSync, realpathSync, rmSync, readdirSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,6 +39,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const MAIN_REL = 'web/js/modules/asset-manager.js';
 const MAIN_SOURCE = readFileSync(path.join(ROOT, MAIN_REL), 'utf8');
+const NODE_NATIVE_TIMERS = {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    setInterval: globalThis.setInterval.bind(globalThis),
+    clearInterval: globalThis.clearInterval.bind(globalThis),
+};
 
 /* ------------------------------------------------------------------------- *
  * 最小 DOM 宿主：解析 innerHTML、按选择器查询、记录属性与文本。
@@ -542,11 +548,30 @@ function makeProductTree(loaderPatches = {}, sourceEdits = [], fileEdits = []) {
         assert.ok(pattern.test(source), `主文件里找不到 ${domain} 域的 loader 定义`);
         source = source.replace(pattern, `'${domain}': ${replacement}`);
     }
-    for (const edit of sourceEdits) {
-        assert.ok(source.includes(edit.from), `反证补丁锚点不存在：${edit.from}`);
-        source = source.replace(edit.from, edit.to);
-    }
     writeFileSync(mainFile, source, 'utf8');
+    for (const edit of sourceEdits) {
+        if (edit.file) {
+            const targetFile = path.join(root, edit.file);
+            const targetText = readFileSync(targetFile, 'utf8');
+            assert.ok(targetText.includes(edit.from), `反证补丁锚点不存在于 ${edit.file}：${edit.from}`);
+            writeFileSync(targetFile, targetText.replace(edit.from, edit.to), 'utf8');
+        } else if (readFileSync(mainFile, 'utf8').includes(edit.from)) {
+            const mainText = readFileSync(mainFile, 'utf8');
+            writeFileSync(mainFile, mainText.replace(edit.from, edit.to), 'utf8');
+        } else {
+            // 深模块反证补丁：在主壳无锚点时到真实子模块目录中定位唯一命中文件做纯文本替换
+            const subDir = path.join(root, 'web', 'js', 'modules', 'asset-manager');
+            const hits = [];
+            for (const name of readdirSync(subDir)) {
+                if (!name.endsWith('.js')) continue;
+                const full = path.join(subDir, name);
+                const text = readFileSync(full, 'utf8');
+                if (text.includes(edit.from)) hits.push({full, text});
+            }
+            assert.equal(hits.length, 1, `反证补丁锚点未唯一定位深模块（命中 ${hits.length}）：${edit.from}`);
+            writeFileSync(hits[0].full, hits[0].text.replace(edit.from, edit.to), 'utf8');
+        }
+    }
     for (const edit of fileEdits) {
         const target = path.join(root, edit.file);
         const text = readFileSync(target, 'utf8');
@@ -624,8 +649,40 @@ function installHost({embedded = true, theme = 'dark', boards = MOUNTED_BOARD, f
     });
     put('matchMedia', () => ({matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}}));
     put('getComputedStyle', () => ({getPropertyValue() { return ''; }}));
-    put('requestAnimationFrame', callback => setTimeout(() => callback(Date.now()), 0));
-    put('cancelAnimationFrame', id => clearTimeout(id));
+    const pendingTimeouts = new Set();
+    const pendingIntervals = new Set();
+    let timersDisposed = false;
+    const nativeSetTimeout = globalThis.setTimeout.bind(globalThis);
+    const nativeClearTimeout = globalThis.clearTimeout.bind(globalThis);
+    const nativeSetInterval = globalThis.setInterval.bind(globalThis);
+    const nativeClearInterval = globalThis.clearInterval.bind(globalThis);
+    const nativeQueueMicrotask = globalThis.queueMicrotask.bind(globalThis);
+    put('setTimeout', (fn, ms, ...args) => {
+        if (timersDisposed) return 0;
+        const id = nativeSetTimeout((...cbArgs) => {
+            pendingTimeouts.delete(id);
+            if (!timersDisposed && typeof fn === 'function') fn(...cbArgs);
+        }, ms, ...args);
+        pendingTimeouts.add(id);
+        return id;
+    });
+    put('clearTimeout', id => { pendingTimeouts.delete(id); nativeClearTimeout(id); });
+    put('setInterval', (fn, ms, ...args) => {
+        if (timersDisposed) return 0;
+        const id = nativeSetInterval((...cbArgs) => {
+            if (!timersDisposed && typeof fn === 'function') fn(...cbArgs);
+        }, ms, ...args);
+        pendingIntervals.add(id);
+        if (typeof id?.unref === 'function') id.unref();
+        return id;
+    });
+    put('clearInterval', id => { pendingIntervals.delete(id); nativeClearInterval(id); });
+    // 卸载后不再触发此前排队的微任务回调，避免测试结束拆卸 document 后访问已卸载全局。
+    put('queueMicrotask', fn => nativeQueueMicrotask(() => {
+        if (!timersDisposed && typeof fn === 'function') fn();
+    }));
+    put('requestAnimationFrame', callback => globalThis.setTimeout(() => callback(Date.now()), 0));
+    put('cancelAnimationFrame', id => globalThis.clearTimeout(id));
     // 空闲回调在本宿主不主动触发：收集箱/治理的投递请求因此不会抢在用例驱动之前
     // 把目标域提前加载好，用例才能精确控制每个域的落地时机。
     put('requestIdleCallback', () => 0);
@@ -655,13 +712,30 @@ function installHost({embedded = true, theme = 'dark', boards = MOUNTED_BOARD, f
         return fetchImpl ? fetchImpl(url, init, entry) : defaultFetch(url, init);
     });
 
-    uninstallHost = () => {
-        for (const [key, descriptor] of saved) {
-            if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-            else delete globalThis[key];
-        }
+    const timerKeys = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask'];
+    const restoreSaved = key => {
+        if (!saved.has(key)) return;
+        const descriptor = saved.get(key);
+        saved.delete(key);
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else delete globalThis[key];
     };
-    return {document, root: document.getElementById('assetManagerRoot'), storage: storageApi, requests};
+    // 只停止宿主计时器并交还原生计时器，供 dispose 使用：全局桩（document 等）保留到下一次
+    // installHost 或 after 钩子，避免测试末尾已排队的微任务/动态导入访问已卸载全局；计时器
+    // 必须还原，否则 dispose 后测试代码的 await setTimeout 会落到已停用的包装器上永不兑现。
+    const stopTimers = () => {
+        timersDisposed = true;
+        for (const id of pendingTimeouts) nativeClearTimeout(id);
+        for (const id of pendingIntervals) nativeClearInterval(id);
+        pendingTimeouts.clear();
+        pendingIntervals.clear();
+        for (const key of timerKeys) restoreSaved(key);
+    };
+    uninstallHost = () => {
+        stopTimers();
+        for (const key of [...saved.keys()]) restoreSaved(key);
+    };
+    return {document, root: document.getElementById('assetManagerRoot'), storage: storageApi, requests, stopTimers};
 }
 
 async function loadProduct(treeRoot) {
@@ -764,8 +838,422 @@ export async function createAssetViewHost({
             main.setActiveTab(nextTab);
             return main.renderRegistryToolbar(null, `标题-${nextTab}`, `副标题-${nextTab}`, {allowUrl: true, ...options});
         },
-        dispose() { dropTree(tree); },
+        dispose() { host.stopTimers(); dropTree(tree); },
     };
+}
+
+
+const DEEP_INDEX_CACHE = new Map();
+
+function deepExportIndex(treeRoot) {
+    if (DEEP_INDEX_CACHE.has(treeRoot)) return DEEP_INDEX_CACHE.get(treeRoot);
+    const adir = path.join(treeRoot, 'web', 'js', 'modules', 'asset-manager');
+    const entries = [];
+    for (const name of readdirSync(adir).filter(n => n.endsWith('.js')).sort()) {
+        const file = path.join(adir, name);
+        entries.push({file, text: readFileSync(file, 'utf8')});
+    }
+    DEEP_INDEX_CACHE.set(treeRoot, entries);
+    return entries;
+}
+
+function findExportFile(treeRoot, name) {
+    assert.match(name, /^[A-Za-z_$][\w$]*$/, `非法导出符号名: ${name}`);
+    const declRe = new RegExp(`^(?:export\\s+)?(?:async\\s+)?(?:function\\s+${name}\\b|const\\s+${name}\\b|let\\s+${name}\\b)`, 'm');
+    const expRe = new RegExp(`(?:export\\s*\\{[^}]*\\b${name}\\b[^}]*\\}|export\\s+(?:async\\s+)?(?:function|const|let)\\s+${name}\\b)`, 'm');
+    const hits = deepExportIndex(treeRoot).filter(e => declRe.test(e.text) && expRe.test(e.text));
+    assert.equal(hits.length, 1, `未唯一定位导出 ${name} 的模块（命中 ${hits.map(h => path.basename(h.file)).join(', ')}）`);
+    return hits[0].file;
+}
+
+const DEEP_ALL_EXPORT_CACHE = new Map();
+
+function deepAllExportsIndex(treeRoot) {
+    if (DEEP_ALL_EXPORT_CACHE.has(treeRoot)) return DEEP_ALL_EXPORT_CACHE.get(treeRoot);
+    const declHits = new Map();
+    const anyHits = new Map();
+    const add = (map, name, file) => {
+        if (!map.has(name)) map.set(name, []);
+        const list = map.get(name);
+        if (!list.includes(file)) list.push(file);
+    };
+    for (const {file, text} of deepExportIndex(treeRoot)) {
+        for (const m of text.matchAll(/^export\s+(?:async\s+)?(?:function|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)) {
+            add(declHits, m[1], file);
+            add(anyHits, m[1], file);
+        }
+        for (const m of text.matchAll(/export\s*\{([^}]*)\}(?:\s*from\s*['"][^'"]+['"])?/g)) {
+            for (const rawPart of m[1].split(',')) {
+                const part = rawPart.replace(/\/\/.*$/gm, '').trim();
+                if (!part) continue;
+                const bits = part.split(/\s+as\s+/);
+                const local = bits[0].trim();
+                const exported = bits[bits.length - 1].trim();
+                if (!/^[A-Za-z_$][\w$]*$/.test(local) || !/^[A-Za-z_$][\w$]*$/.test(exported)) continue;
+                add(anyHits, exported, file);
+                const declRe = new RegExp(`^(?:async\\s+)?(?:function\\s+${local}\\b|(?:const|let|var)\\s+${local}\\b)`, 'm');
+                if (declRe.test(text)) add(declHits, exported, file);
+            }
+        }
+    }
+    const result = {declHits, anyHits};
+    DEEP_ALL_EXPORT_CACHE.set(treeRoot, result);
+    return result;
+}
+
+async function importDeepSymbolFile(api, name, files) {
+    assert.ok(files && files.length >= 1, `深模块未导出符号: ${name}（可用主壳导出或 GW_DEFERRED 域接口）`);
+    if (files.length === 1) {
+        return import(pathToFileURL(files[0]).href);
+    }
+    // 多文件再导出时优先返回声明文件（活绑定源），调用方只读取导出值因此任一真实导出模块一致
+    const modCache = api._modCache;
+    for (const f of files) {
+        const url = pathToFileURL(f).href;
+        if (!modCache.has(url)) modCache.set(url, await import(url));
+        if (name in modCache.get(url)) return modCache.get(url);
+    }
+    throw new Error(`符号未在任何候选模块导出: ${name}`);
+}
+
+/**
+ * 真实 ESM 模块宿主（不切片、不剥 import/export、不进 vm）：
+ * 独立临时树内 import() 主壳与深模块，共享同一组 ESM 实例与活绑定状态。
+ */
+
+/**
+ * 从 openIndex 起第一个 '{' 做花括号配对（跳过字符串、模板字符串、注释），
+ * 返回闭合 '}' 之后的下标；找不到返回 -1。仅做静态文本切片，不执行任何代码。
+ */
+function findJsBlockEnd(source, openIndex) {
+    const braceAt = source.indexOf('{', openIndex);
+    if (braceAt < 0) return -1;
+    const stack = [{kind: 'code'}];
+    let i = braceAt;
+    let prevChar = '';
+    let prevWord = '';
+    const regexKeywords = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+    while (i < source.length) {
+        const frame = stack[stack.length - 1];
+        const ch = source[i];
+        const next = source[i + 1];
+        if (frame.kind === 'line') {
+            if (ch === '\n') { stack.pop(); prevChar = '\n'; }
+            i += 1;
+            continue;
+        }
+        if (frame.kind === 'block') {
+            if (ch === '*' && next === '/') { stack.pop(); i += 2; continue; }
+            i += 1;
+            continue;
+        }
+        if (frame.kind === 'str') {
+            if (ch === '\\') { i += 2; continue; }
+            if (ch === frame.quote) { stack.pop(); prevChar = frame.quote; }
+            i += 1;
+            continue;
+        }
+        if (frame.kind === 'tpl') {
+            if (ch === '\\') { i += 2; continue; }
+            if (ch === '`') { stack.pop(); prevChar = '`'; i += 1; continue; }
+            if (ch === '$' && next === '{') {
+                stack.push({kind: 'expr'});
+                prevChar = '{';
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if (frame.kind === 'regex') {
+            if (ch === '\\') { i += 2; continue; }
+            if (ch === '[') { frame.inClass = true; i += 1; continue; }
+            if (ch === ']' && frame.inClass) { frame.inClass = false; i += 1; continue; }
+            if (ch === '/' && !frame.inClass) {
+                stack.pop();
+                prevChar = 'x';
+                prevWord = '';
+                i += 1;
+                while (i < source.length && /[a-z]/i.test(source[i])) i += 1;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if (ch === '/' && next === '/') { stack.push({kind: 'line'}); i += 2; continue; }
+        if (ch === '/' && next === '*') { stack.push({kind: 'block'}); i += 2; continue; }
+        if (ch === '/') {
+            if (!prevChar || '([{:;,=!?&|+-*%<>^~'.includes(prevChar) || regexKeywords.has(prevWord)) {
+                stack.push({kind: 'regex', inClass: false});
+                i += 1;
+                continue;
+            }
+            prevChar = ch; prevWord = '';
+            i += 1;
+            continue;
+        }
+        if (ch === "'" || ch === '"') { stack.push({kind: 'str', quote: ch}); prevWord = ''; i += 1; continue; }
+        if (ch === '`') { stack.push({kind: 'tpl'}); prevWord = ''; i += 1; continue; }
+        if (ch === '{') { stack.push({kind: 'brace'}); prevChar = ch; prevWord = ''; i += 1; continue; }
+        if (ch === '}') {
+            if (frame.kind === 'brace') {
+                stack.pop();
+                if (stack.length === 1) return i + 1;
+            } else if (frame.kind === 'expr') {
+                stack.pop();
+            }
+            prevChar = ch; prevWord = '';
+            i += 1;
+            continue;
+        }
+        if (/\s/.test(ch)) {
+            if (ch === '\n') prevChar = prevChar === '' ? prevChar : prevChar;
+            i += 1;
+            continue;
+        }
+        if (/[A-Za-z_$0-9]/.test(ch)) {
+            let j = i + 1;
+            while (j < source.length && /[A-Za-z_$0-9]/.test(source[j])) j += 1;
+            prevWord = source.slice(i, j);
+            prevChar = 'x';
+            i = j;
+            continue;
+        }
+        prevChar = ch;
+        prevWord = '';
+        i += 1;
+    }
+    return -1;
+}
+
+
+/** 跳过参数列表（含默认参数 {}、解构与字符串）后，用 findJsBlockEnd 切出完整函数块。 */
+function findJsFunctionEnd(source, funcStartIndex) {
+    const openParen = source.indexOf('(', funcStartIndex);
+    if (openParen < 0) return -1;
+    const stack = [{kind: 'code'}];
+    let i = openParen;
+    let prevChar = '';
+    let prevWord = '';
+    const regexKeywords = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+    while (i < source.length) {
+        const frame = stack[stack.length - 1];
+        const ch = source[i];
+        const next = source[i + 1];
+        if (frame.kind === 'line') {
+            if (ch === '\n') { stack.pop(); prevChar = '\n'; }
+            i += 1;
+            continue;
+        }
+        if (frame.kind === 'block') {
+            if (ch === '*' && next === '/') { stack.pop(); i += 2; continue; }
+            i += 1;
+            continue;
+        }
+        if (frame.kind === 'str') {
+            if (ch === '\\') { i += 2; continue; }
+            if (ch === frame.quote) { stack.pop(); prevChar = frame.quote; }
+            i += 1;
+            continue;
+        }
+        if (frame.kind === 'tpl') {
+            if (ch === '\\') { i += 2; continue; }
+            if (ch === '`') { stack.pop(); prevChar = '`'; i += 1; continue; }
+            if (ch === '$' && next === '{') { stack.push({kind: 'expr'}); prevChar = '{'; i += 2; continue; }
+            i += 1;
+            continue;
+        }
+        if (frame.kind === 'regex') {
+            if (ch === '\\') { i += 2; continue; }
+            if (ch === '[') { frame.inClass = true; i += 1; continue; }
+            if (ch === ']' && frame.inClass) { frame.inClass = false; i += 1; continue; }
+            if (ch === '/' && !frame.inClass) {
+                stack.pop(); prevChar = 'x'; prevWord = ''; i += 1;
+                while (i < source.length && /[a-z]/i.test(source[i])) i += 1;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if (ch === '/' && next === '/') { stack.push({kind: 'line'}); i += 2; continue; }
+        if (ch === '/' && next === '*') { stack.push({kind: 'block'}); i += 2; continue; }
+        if (ch === '/') {
+            if (!prevChar || '([{:;,=!?&|+-*%<>^~'.includes(prevChar) || regexKeywords.has(prevWord)) {
+                stack.push({kind: 'regex', inClass: false}); i += 1; continue;
+            }
+            prevChar = ch; prevWord = ''; i += 1; continue;
+        }
+        if (ch === "'" || ch === '"') { stack.push({kind: 'str', quote: ch}); prevWord = ''; i += 1; continue; }
+        if (ch === '`') { stack.push({kind: 'tpl'}); prevWord = ''; i += 1; continue; }
+        if (ch === '(') { stack.push({kind: 'paren'}); prevChar = ch; prevWord = ''; i += 1; continue; }
+        if (ch === ')') {
+            if (frame.kind === 'paren') {
+                stack.pop();
+                if (stack.length === 1) {
+                    const braceIdx = source.indexOf('{', i);
+                    return braceIdx >= 0 ? findJsBlockEnd(source, braceIdx) : -1;
+                }
+            } else if (frame.kind === 'expr') {
+                stack.pop();
+            }
+            prevChar = ch; prevWord = ''; i += 1; continue;
+        }
+        if (ch === '{') { stack.push({kind: 'brace'}); prevChar = ch; prevWord = ''; i += 1; continue; }
+        if (ch === '}') {
+            if (frame.kind === 'brace') stack.pop();
+            else if (frame.kind === 'expr') stack.pop();
+            prevChar = ch; prevWord = ''; i += 1; continue;
+        }
+        if (/\s/.test(ch)) { i += 1; continue; }
+        if (/[A-Za-z_$0-9]/.test(ch)) {
+            let j = i + 1;
+            while (j < source.length && /[A-Za-z_$0-9]/.test(source[j])) j += 1;
+            prevWord = source.slice(i, j); prevChar = 'x'; i = j; continue;
+        }
+        prevChar = ch; prevWord = ''; i += 1;
+    }
+    return -1;
+}
+
+/** 静态提取 startMarker 所在的单个函数/分支块（不跨模块吞代码）；非块锚点退回 [startMarker, endMarker) 切片。 */
+function sliceJsSection(source, startMarker, endMarker = '') {
+    const start = source.indexOf(startMarker);
+    if (start < 0) return '';
+    if (/(?:function\s+[A-Za-z_$][\w$]*\s*\(|\bif\s*\()/.test(startMarker)) {
+        const end = findJsBlockEnd(source, start);
+        if (end > start) return source.slice(start, end);
+    }
+    const end = endMarker ? source.indexOf(endMarker, start + startMarker.length) : -1;
+    return end > start ? source.slice(start, end) : '';
+}
+
+async function openAssetModuleHost(options = {}) {
+    const {
+        loaderPatches = {}, sourceEdits = [], fileEdits = [],
+        fetchImpl = null, embedded = true, theme = 'dark', boards = MOUNTED_BOARD,
+    } = options;
+    const host = installHost({embedded, theme, boards, fetchImpl});
+    if (!host.root) host.document.body.innerHTML = '<div id="assetManagerRoot"></div>';
+    host.root = host.document.getElementById('assetManagerRoot') || host.root;
+    const tree = makeProductTree(loaderPatches, sourceEdits, fileEdits);
+    const main = await loadProduct(tree);
+    const savedOverrides = new Map();
+    const modCache = new Map();
+    const realTimers = {timeouts: new Set(), intervals: new Set(), active: false};
+    const api = {
+        main,
+        tree,
+        document: host.document,
+        root: host.root,
+        storage: host.storage,
+        requests: host.requests,
+        patchGlobal(key, value) {
+            if (!savedOverrides.has(key)) {
+                savedOverrides.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+            }
+            Object.defineProperty(globalThis, key, {configurable: true, writable: true, value});
+        },
+        importRel(relFile) {
+            const target = relFile.startsWith('web/')
+                ? path.join(tree, relFile)
+                : path.join(tree, 'web', 'js', 'modules', 'asset-manager', relFile);
+            return import(pathToFileURL(target).href);
+        },
+        async modFile(relFile) {
+            const url = pathToFileURL(path.join(tree, 'web', 'js', 'modules', 'asset-manager', relFile)).href;
+            if (!modCache.has(url)) modCache.set(url, await import(url));
+            return modCache.get(url);
+        },
+        async modOf(name) {
+            const file = findExportFile(tree, name);
+            const url = pathToFileURL(file).href;
+            if (!modCache.has(url)) modCache.set(url, await import(url));
+            return modCache.get(url);
+        },
+        _modCache: modCache,
+        async get(name) {
+            if (name in main) return main[name];
+            try {
+                const mod = await api.modOf(name);
+                assert.ok(name in mod, `模块未导出 ${name}`);
+                return mod[name];
+            } catch (err) {
+                const {declHits, anyHits} = deepAllExportsIndex(tree);
+                const files = declHits.get(name) || anyHits.get(name);
+                if (!files || !files.length) throw err;
+                const mod = await importDeepSymbolFile(api, name, files);
+                assert.ok(name in mod, `模块未导出 ${name}`);
+                return mod[name];
+            }
+        },
+        async state(name) {
+            if (name in main && typeof main[name] !== 'function') return main[name];
+            const {declHits, anyHits} = deepAllExportsIndex(tree);
+            const files = declHits.get(name) || anyHits.get(name);
+            if (!files || !files.length) {
+                if (name in main) return main[name];
+                assert.fail(`深模块未导出状态变量: ${name}`);
+            }
+            const mod = await importDeepSymbolFile(api, name, files);
+            assert.ok(name in mod, `模块未导出状态变量 ${name}`);
+            return mod[name];
+        },
+        async setState(name, value) {
+            const setterName = 'set' + name[0].toUpperCase() + name.slice(1);
+            const setter = await api.get(setterName).catch(() => null);
+            assert.equal(typeof setter, 'function', `未找到状态 ${name} 的 setter (${setterName})`);
+            return setter(value);
+        },
+        async call(name, ...args) {
+            const fn = await api.get(name);
+            assert.equal(typeof fn, 'function', `${name} 不是可调用函数`);
+            return fn(...args);
+        },
+        async domainApi(domain) {
+            const {GW_DEFERRED} = await api.importRel('state.js');
+            const gate = await api.importRel('domain-gate.js');
+            gate.openDeferredDomainGate();
+            if (!GW_DEFERRED[domain]) {
+                await gate.gwLoadNow(domain).catch(() => null);
+            }
+            return GW_DEFERRED[domain] || {};
+        },
+        openGate() {
+            return api.importRel('domain-gate.js').then(m => m.openDeferredDomainGate());
+        },
+        useRealTimers() {
+            if (realTimers.active) return;
+            realTimers.active = true;
+            api.patchGlobal('setTimeout', (fn, ms, ...rest) => {
+                const id = NODE_NATIVE_TIMERS.setTimeout((...cbArgs) => {
+                    realTimers.timeouts.delete(id);
+                    if (typeof fn === 'function') fn(...cbArgs);
+                }, ms, ...rest);
+                realTimers.timeouts.add(id);
+                return id;
+            });
+            api.patchGlobal('clearTimeout', id => { realTimers.timeouts.delete(id); NODE_NATIVE_TIMERS.clearTimeout(id); });
+            api.patchGlobal('setInterval', (fn, ms, ...rest) => {
+                const id = NODE_NATIVE_TIMERS.setInterval(fn, ms, ...rest);
+                realTimers.intervals.add(id);
+                return id;
+            });
+            api.patchGlobal('clearInterval', id => { realTimers.intervals.delete(id); NODE_NATIVE_TIMERS.clearInterval(id); });
+        },
+        dispose() {
+            for (const id of realTimers.timeouts) NODE_NATIVE_TIMERS.clearTimeout(id);
+            for (const id of realTimers.intervals) NODE_NATIVE_TIMERS.clearInterval(id);
+            realTimers.timeouts.clear();
+            realTimers.intervals.clear();
+            for (const [key, descriptor] of savedOverrides) {
+                if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+                else delete globalThis[key];
+            }
+            host.stopTimers();
+            dropTree(tree);
+        },
+    };
+    return api;
 }
 
 export {
@@ -776,7 +1264,11 @@ export {
     dropTree,
     installHost,
     loadProduct,
+    findJsBlockEnd,
+    findJsFunctionEnd,
     makeProductTree,
+    openAssetModuleHost,
+    sliceJsSection,
     toolbarTitle,
     topbar,
     wait,

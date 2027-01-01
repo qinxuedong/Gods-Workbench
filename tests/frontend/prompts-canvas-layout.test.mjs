@@ -4,7 +4,13 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 
 const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
-const managerJs = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+const managerJs = [
+                '../../web/js/modules/asset-manager/registry-session.js', '../../web/js/modules/asset-manager/registry-events-structure.js', '../../web/js/modules/asset-manager/registry-filters-board.js',
+                '../../web/js/modules/asset-manager/registry-events-source.js', '../../web/js/modules/asset-manager/registry-filters-group.js', '../../web/js/modules/asset-manager/registry-grid-folder.js',
+                '../../web/js/modules/asset-manager/registry-helpers.js', '../../web/js/modules/asset-manager/registry-filters-query.js', '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+                '../../web/js/modules/asset-manager/registry-filters-detail.js', '../../web/js/modules/asset-manager/registry-selection.js', '../../web/js/modules/asset-manager/registry-tree-rack.js',
+                '../../web/js/modules/asset-manager/registry-selection-group.js', '../../web/js/modules/asset-manager/registry-filters-tree.js'
+            ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 
 test('AC1: vault 嵌入态提示词与画布资产视图首列收为零宽，消除 240px 空白列', () => {
   // 必须存在针对 prompts、canvas-assets 的零宽规则，且右侧保留 minmax(280px,320px) 抽屉列

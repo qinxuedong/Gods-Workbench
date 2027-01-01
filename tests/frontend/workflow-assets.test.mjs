@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createAssetViewHost } from './asset-view-harness.mjs';
+import { createAssetViewHost, findJsFunctionEnd, openAssetModuleHost } from './asset-view-harness.mjs';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {createContext, runInContext} from 'node:vm';
@@ -28,7 +28,119 @@ test('批量导出限制在取得完整包前拒绝空集合、过多文档和�
 });
 
 function deletionHarness(getDocument, deleteDocument) {
-    const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/preview-audio.js', '../../web/js/modules/asset-manager/preview-batch-jobs.js', '../../web/js/modules/asset-manager/preview-comfy.js', '../../web/js/modules/asset-manager/preview-document-render.js', '../../web/js/modules/asset-manager/preview-document.js', '../../web/js/modules/asset-manager/preview-events-actions.js', '../../web/js/modules/asset-manager/preview-events-render.js', '../../web/js/modules/asset-manager/preview-events.js', '../../web/js/modules/asset-manager/preview-image-editor-render.js', '../../web/js/modules/asset-manager/preview-image-editor.js', '../../web/js/modules/asset-manager/preview-image.js', '../../web/js/modules/asset-manager/preview-inspector-actions.js', '../../web/js/modules/asset-manager/preview-inspector-controls.js', '../../web/js/modules/asset-manager/preview-inspector-render.js', '../../web/js/modules/asset-manager/preview-inspector.js', '../../web/js/modules/asset-manager/preview-lightbox.js', '../../web/js/modules/asset-manager/preview-state.js', '../../web/js/modules/asset-manager/preview-video-actions.js', '../../web/js/modules/asset-manager/preview-video-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard.js', '../../web/js/modules/asset-manager/preview-video.js', '../../web/js/modules/asset-manager/media-canvas.js', '../../web/js/modules/asset-manager/media-canvas-annotations.js', '../../web/js/modules/asset-manager/media-canvas-events.js', '../../web/js/modules/asset-manager/media-canvas-export.js', '../../web/js/modules/asset-manager/media-canvas-library.js', '../../web/js/modules/asset-manager/media-canvas-selection-render.js', '../../web/js/modules/asset-manager/media-canvas-selection.js', '../../web/js/modules/asset-manager/media-canvas-state.js', '../../web/js/modules/asset-manager/media-canvas-timeline.js', '../../web/js/modules/asset-manager/media-canvas-viewport-actions.js', '../../web/js/modules/asset-manager/media-canvas-viewport-render.js', '../../web/js/modules/asset-manager/media-canvas-viewport.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+    const source = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/organize.js',
+    '../../web/js/modules/asset-manager/organize-batch-ops.js',
+    '../../web/js/modules/asset-manager/organize-boards-render.js',
+    '../../web/js/modules/asset-manager/organize-boards.js',
+    '../../web/js/modules/asset-manager/organize-dialogs.js',
+    '../../web/js/modules/asset-manager/organize-folders-actions.js',
+    '../../web/js/modules/asset-manager/organize-folders-render.js',
+    '../../web/js/modules/asset-manager/organize-folders.js',
+    '../../web/js/modules/asset-manager/organize-libraries-render.js',
+    '../../web/js/modules/asset-manager/organize-libraries.js',
+    '../../web/js/modules/asset-manager/organize-projects.js',
+    '../../web/js/modules/asset-manager/organize-prompts.js',
+    '../../web/js/modules/asset-manager/organize-state.js',
+    '../../web/js/modules/asset-manager/preview.js',
+    '../../web/js/modules/asset-manager/preview-audio.js',
+    '../../web/js/modules/asset-manager/preview-batch-jobs.js',
+    '../../web/js/modules/asset-manager/preview-comfy.js',
+    '../../web/js/modules/asset-manager/preview-document-render.js',
+    '../../web/js/modules/asset-manager/preview-document.js',
+    '../../web/js/modules/asset-manager/preview-events-actions.js',
+    '../../web/js/modules/asset-manager/preview-events-render.js',
+    '../../web/js/modules/asset-manager/preview-events.js',
+    '../../web/js/modules/asset-manager/preview-image-editor-render.js',
+    '../../web/js/modules/asset-manager/preview-image-editor.js',
+    '../../web/js/modules/asset-manager/preview-image.js',
+    '../../web/js/modules/asset-manager/preview-inspector-actions.js',
+    '../../web/js/modules/asset-manager/preview-inspector-controls.js',
+    '../../web/js/modules/asset-manager/preview-inspector-render.js',
+    '../../web/js/modules/asset-manager/preview-inspector.js',
+    '../../web/js/modules/asset-manager/preview-lightbox.js',
+    '../../web/js/modules/asset-manager/preview-state.js',
+    '../../web/js/modules/asset-manager/preview-video-actions.js',
+    '../../web/js/modules/asset-manager/preview-video-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard.js',
+    '../../web/js/modules/asset-manager/preview-video.js',
+    '../../web/js/modules/asset-manager/media-canvas.js',
+    '../../web/js/modules/asset-manager/media-canvas-annotations.js',
+    '../../web/js/modules/asset-manager/media-canvas-events.js',
+    '../../web/js/modules/asset-manager/media-canvas-export.js',
+    '../../web/js/modules/asset-manager/media-canvas-library.js',
+    '../../web/js/modules/asset-manager/media-canvas-selection-render.js',
+    '../../web/js/modules/asset-manager/media-canvas-selection.js',
+    '../../web/js/modules/asset-manager/media-canvas-state.js',
+    '../../web/js/modules/asset-manager/media-canvas-timeline.js',
+    '../../web/js/modules/asset-manager/media-canvas-viewport-actions.js',
+    '../../web/js/modules/asset-manager/media-canvas-viewport-render.js',
+    '../../web/js/modules/asset-manager/media-canvas-viewport.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
     const start = source.indexOf('async function deleteWorkflowItem(');
     const body = source.slice(start, source.indexOf('\nasync function deleteSelectedWorkflows(', start));
     const frames = [];
@@ -84,44 +196,48 @@ test('删除请求期间重复确认只发一次，冲突后解除锁且不沿�
 
 function sourceBetween(source, startMarker, endMarker) {
     const start = source.indexOf(startMarker);
-    const end = source.indexOf(endMarker, start);
+    const fnEnd = start >= 0 && /^(?:async\s+)?function\s/.test(startMarker) ? findJsFunctionEnd(source, start) : -1;
+    const markerEnd = start >= 0 ? source.indexOf(endMarker, start) : -1;
+    const end = fnEnd > start ? fnEnd : markerEnd;
     assert.notEqual(start, -1, `missing source marker: ${startMarker}`);
     assert.notEqual(end, -1, `missing source marker: ${endMarker}`);
     return source.slice(start, end);
 }
 
-function registryTypeHarness() {
-    const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/preview-audio.js', '../../web/js/modules/asset-manager/preview-batch-jobs.js', '../../web/js/modules/asset-manager/preview-comfy.js', '../../web/js/modules/asset-manager/preview-document-render.js', '../../web/js/modules/asset-manager/preview-document.js', '../../web/js/modules/asset-manager/preview-events-actions.js', '../../web/js/modules/asset-manager/preview-events-render.js', '../../web/js/modules/asset-manager/preview-events.js', '../../web/js/modules/asset-manager/preview-image-editor-render.js', '../../web/js/modules/asset-manager/preview-image-editor.js', '../../web/js/modules/asset-manager/preview-image.js', '../../web/js/modules/asset-manager/preview-inspector-actions.js', '../../web/js/modules/asset-manager/preview-inspector-controls.js', '../../web/js/modules/asset-manager/preview-inspector-render.js', '../../web/js/modules/asset-manager/preview-inspector.js', '../../web/js/modules/asset-manager/preview-lightbox.js', '../../web/js/modules/asset-manager/preview-state.js', '../../web/js/modules/asset-manager/preview-video-actions.js', '../../web/js/modules/asset-manager/preview-video-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard.js', '../../web/js/modules/asset-manager/preview-video.js', '../../web/js/modules/asset-manager/media-canvas.js', '../../web/js/modules/asset-manager/media-canvas-annotations.js', '../../web/js/modules/asset-manager/media-canvas-events.js', '../../web/js/modules/asset-manager/media-canvas-export.js', '../../web/js/modules/asset-manager/media-canvas-library.js', '../../web/js/modules/asset-manager/media-canvas-selection-render.js', '../../web/js/modules/asset-manager/media-canvas-selection.js', '../../web/js/modules/asset-manager/media-canvas-state.js', '../../web/js/modules/asset-manager/media-canvas-timeline.js', '../../web/js/modules/asset-manager/media-canvas-viewport-actions.js', '../../web/js/modules/asset-manager/media-canvas-viewport-render.js', '../../web/js/modules/asset-manager/media-canvas-viewport.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-    const assetKindSource = sourceBetween(source, 'function assetKind(item){', '\nfunction assetClassificationEntriesForLibrary');
-    // QIN-591：拆分后相邻函数可能落入不同文件，收口改用同文件内紧随的下一函数（保序聚合）。
-    const viewerTypeSource = sourceBetween(source, 'function detailViewerType(source, item={}){', '\nfunction detailViewerSourceLabel');
-    const coverflowKindSource = sourceBetween(source, 'function registryCoverflowSourceMediaKind(source, item={}){', '\nfunction registryCoverflowSourceIsVisual');
-    const extension = item => {
-        const value = String(item.name || item.relative_path || item.relativePath || item.file || item.url || item.public_url || '')
-            .split('?')[0].split('#')[0];
-        return value.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
-    };
-    const context = createContext({
-        workflowSourceId: item => workflowSourceId(item, 'http://127.0.0.1:2077'),
-        assetFileExtension: extension,
-        assetSupportsImagePreview: item => extension(item) === 'png',
-        ASSET_VIDEO_EXTENSIONS: new Set(['mp4', 'webm']),
-        ASSET_3D_PREVIEW_EXTENSIONS: ['glb'],
-        ASSET_FONT_PREVIEW_EXTENSIONS: ['otf'],
-        ASSET_AUDIO_PREVIEW_EXTENSIONS: ['mp3'],
-        ASSET_IMAGE_PREVIEW_EXTENSIONS: new Set(['png']),
-        ASSET_DOCUMENT_PREVIEW_EXTENSIONS: ['pdf'],
-    });
-    runInContext(`${assetKindSource}\n${viewerTypeSource}\n${coverflowKindSource}`, context);
-    return context;
+async function closeWfHost(h) {
+    const sg = await h.get('setDeferredDomainsOpen').catch(() => null);
+    if (typeof sg === 'function') sg(false);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    h.dispose();
 }
 
-test('工作流深链即使名称带图片扩展名也不分类为媒体', () => {
-    const h = registryTypeHarness();
-    const item = {name:'workflow-preview.png', url:'/static/pages/workflow.html?id=wf-preview'};
-    assert.equal(h.assetKind(item), 'workflow');
-    assert.equal(h.detailViewerType('registry', item), 'workflow');
-    assert.equal(h.registryCoverflowSourceMediaKind('registry', {...item, kind:'image'}), '');
+async function registryTypeHarness() {
+    const helperSrc = readFileSync(new URL('../../web/js/modules/asset-manager/registry-helpers.js', import.meta.url), 'utf8');
+    assert.ok(helperSrc.includes('function assetKind('), 'assetKind implementation present');
+    const host = await openAssetModuleHost();
+    const [assetKind, detailViewerType, registryCoverflowSourceMediaKind] = await Promise.all([
+        host.get('assetKind'),
+        host.get('detailViewerType'),
+        host.get('registryCoverflowSourceMediaKind'),
+    ]);
+    return {
+        assetKind,
+        detailViewerType,
+        registryCoverflowSourceMediaKind,
+        close: () => closeWfHost(host),
+    };
+}
+
+test('工作流深链即使名称带图片扩展名也不分类为媒体', async () => {
+    const h = await registryTypeHarness();
+    try {
+        const item = {name:'workflow-preview.png', url:'/static/pages/workflow.html?id=wf-preview'};
+        assert.equal(h.assetKind(item), 'workflow');
+        assert.equal(h.detailViewerType('registry', item), 'workflow');
+        assert.equal(h.registryCoverflowSourceMediaKind('registry', {...item, kind:'image'}), '');
+    } finally {
+        await h.close();
+    }
 });
 
 test('工作流深链不会进入画布媒体列表或生成媒体元素', async () => {
@@ -148,7 +264,119 @@ test('工作流深链不会进入画布媒体列表或生成媒体元素', async
 });
 
 function marqueeHarness(zone) {
-    const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/preview-audio.js', '../../web/js/modules/asset-manager/preview-batch-jobs.js', '../../web/js/modules/asset-manager/preview-comfy.js', '../../web/js/modules/asset-manager/preview-document-render.js', '../../web/js/modules/asset-manager/preview-document.js', '../../web/js/modules/asset-manager/preview-events-actions.js', '../../web/js/modules/asset-manager/preview-events-render.js', '../../web/js/modules/asset-manager/preview-events.js', '../../web/js/modules/asset-manager/preview-image-editor-render.js', '../../web/js/modules/asset-manager/preview-image-editor.js', '../../web/js/modules/asset-manager/preview-image.js', '../../web/js/modules/asset-manager/preview-inspector-actions.js', '../../web/js/modules/asset-manager/preview-inspector-controls.js', '../../web/js/modules/asset-manager/preview-inspector-render.js', '../../web/js/modules/asset-manager/preview-inspector.js', '../../web/js/modules/asset-manager/preview-lightbox.js', '../../web/js/modules/asset-manager/preview-state.js', '../../web/js/modules/asset-manager/preview-video-actions.js', '../../web/js/modules/asset-manager/preview-video-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard.js', '../../web/js/modules/asset-manager/preview-video.js', '../../web/js/modules/asset-manager/media-canvas.js', '../../web/js/modules/asset-manager/media-canvas-annotations.js', '../../web/js/modules/asset-manager/media-canvas-events.js', '../../web/js/modules/asset-manager/media-canvas-export.js', '../../web/js/modules/asset-manager/media-canvas-library.js', '../../web/js/modules/asset-manager/media-canvas-selection-render.js', '../../web/js/modules/asset-manager/media-canvas-selection.js', '../../web/js/modules/asset-manager/media-canvas-state.js', '../../web/js/modules/asset-manager/media-canvas-timeline.js', '../../web/js/modules/asset-manager/media-canvas-viewport-actions.js', '../../web/js/modules/asset-manager/media-canvas-viewport-render.js', '../../web/js/modules/asset-manager/media-canvas-viewport.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+    const source = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/organize.js',
+    '../../web/js/modules/asset-manager/organize-batch-ops.js',
+    '../../web/js/modules/asset-manager/organize-boards-render.js',
+    '../../web/js/modules/asset-manager/organize-boards.js',
+    '../../web/js/modules/asset-manager/organize-dialogs.js',
+    '../../web/js/modules/asset-manager/organize-folders-actions.js',
+    '../../web/js/modules/asset-manager/organize-folders-render.js',
+    '../../web/js/modules/asset-manager/organize-folders.js',
+    '../../web/js/modules/asset-manager/organize-libraries-render.js',
+    '../../web/js/modules/asset-manager/organize-libraries.js',
+    '../../web/js/modules/asset-manager/organize-projects.js',
+    '../../web/js/modules/asset-manager/organize-prompts.js',
+    '../../web/js/modules/asset-manager/organize-state.js',
+    '../../web/js/modules/asset-manager/preview.js',
+    '../../web/js/modules/asset-manager/preview-audio.js',
+    '../../web/js/modules/asset-manager/preview-batch-jobs.js',
+    '../../web/js/modules/asset-manager/preview-comfy.js',
+    '../../web/js/modules/asset-manager/preview-document-render.js',
+    '../../web/js/modules/asset-manager/preview-document.js',
+    '../../web/js/modules/asset-manager/preview-events-actions.js',
+    '../../web/js/modules/asset-manager/preview-events-render.js',
+    '../../web/js/modules/asset-manager/preview-events.js',
+    '../../web/js/modules/asset-manager/preview-image-editor-render.js',
+    '../../web/js/modules/asset-manager/preview-image-editor.js',
+    '../../web/js/modules/asset-manager/preview-image.js',
+    '../../web/js/modules/asset-manager/preview-inspector-actions.js',
+    '../../web/js/modules/asset-manager/preview-inspector-controls.js',
+    '../../web/js/modules/asset-manager/preview-inspector-render.js',
+    '../../web/js/modules/asset-manager/preview-inspector.js',
+    '../../web/js/modules/asset-manager/preview-lightbox.js',
+    '../../web/js/modules/asset-manager/preview-state.js',
+    '../../web/js/modules/asset-manager/preview-video-actions.js',
+    '../../web/js/modules/asset-manager/preview-video-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard.js',
+    '../../web/js/modules/asset-manager/preview-video.js',
+    '../../web/js/modules/asset-manager/media-canvas.js',
+    '../../web/js/modules/asset-manager/media-canvas-annotations.js',
+    '../../web/js/modules/asset-manager/media-canvas-events.js',
+    '../../web/js/modules/asset-manager/media-canvas-export.js',
+    '../../web/js/modules/asset-manager/media-canvas-library.js',
+    '../../web/js/modules/asset-manager/media-canvas-selection-render.js',
+    '../../web/js/modules/asset-manager/media-canvas-selection.js',
+    '../../web/js/modules/asset-manager/media-canvas-state.js',
+    '../../web/js/modules/asset-manager/media-canvas-timeline.js',
+    '../../web/js/modules/asset-manager/media-canvas-viewport-actions.js',
+    '../../web/js/modules/asset-manager/media-canvas-viewport-render.js',
+    '../../web/js/modules/asset-manager/media-canvas-viewport.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
     const beginSource = sourceBetween(source, 'function beginMarqueeSelection(event){', '\nfunction updateMarqueeSelection');
     let created = 0, prevented = 0;
     const area = {appendChild(){}};
@@ -193,35 +421,62 @@ test('详情面板与预览播放器中的指针按下不启动框选', () => {
     }
 });
 
-function endMarqueeHarness(hasSelection) {
-    const source = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/preview-audio.js', '../../web/js/modules/asset-manager/preview-batch-jobs.js', '../../web/js/modules/asset-manager/preview-comfy.js', '../../web/js/modules/asset-manager/preview-document-render.js', '../../web/js/modules/asset-manager/preview-document.js', '../../web/js/modules/asset-manager/preview-events-actions.js', '../../web/js/modules/asset-manager/preview-events-render.js', '../../web/js/modules/asset-manager/preview-events.js', '../../web/js/modules/asset-manager/preview-image-editor-render.js', '../../web/js/modules/asset-manager/preview-image-editor.js', '../../web/js/modules/asset-manager/preview-image.js', '../../web/js/modules/asset-manager/preview-inspector-actions.js', '../../web/js/modules/asset-manager/preview-inspector-controls.js', '../../web/js/modules/asset-manager/preview-inspector-render.js', '../../web/js/modules/asset-manager/preview-inspector.js', '../../web/js/modules/asset-manager/preview-lightbox.js', '../../web/js/modules/asset-manager/preview-state.js', '../../web/js/modules/asset-manager/preview-video-actions.js', '../../web/js/modules/asset-manager/preview-video-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard.js', '../../web/js/modules/asset-manager/preview-video.js', '../../web/js/modules/asset-manager/media-canvas.js', '../../web/js/modules/asset-manager/media-canvas-annotations.js', '../../web/js/modules/asset-manager/media-canvas-events.js', '../../web/js/modules/asset-manager/media-canvas-export.js', '../../web/js/modules/asset-manager/media-canvas-library.js', '../../web/js/modules/asset-manager/media-canvas-selection-render.js', '../../web/js/modules/asset-manager/media-canvas-selection.js', '../../web/js/modules/asset-manager/media-canvas-state.js', '../../web/js/modules/asset-manager/media-canvas-timeline.js', '../../web/js/modules/asset-manager/media-canvas-viewport-actions.js', '../../web/js/modules/asset-manager/media-canvas-viewport-render.js', '../../web/js/modules/asset-manager/media-canvas-viewport.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-    const clearSource = sourceBetween(source, 'function clearRegistrySelectionDom(){', '\nfunction renderRegistryToolbar');
-    // QIN-591：createAssetLibrary 迁入 organize.js，收口改为主文件内紧随的下一函数。
-    const endSource = sourceBetween(source, 'function endMarqueeSelection(){', '\nasync function saveAssetTreeEdit');
-    let renders = 0, syncs = 0;
-    const context = createContext({
-        marqueeState:{mode:'registry', moved:false, box:{remove(){}}},
-        pendingBatchDelete:'batch',
-        selectedRegistryAssetId:hasSelection ? 'asset-one' : '',
-        registryDetail:hasSelection ? {id:'asset-one'} : null,
-        registrySelectedIds:new Set(hasSelection ? ['asset-one'] : []),
-        captureRegistrySessionSelection:() => {},
-        registrySelectionAnchorId:hasSelection ? 'asset-one' : '',
-        registryManageMode:hasSelection,
-        registryBulkPanel:hasSelection ? 'tags' : '',
-        syncRegistrySelectionDom:() => { syncs += 1; },
-        render:() => { renders += 1; },
-    });
-    runInContext(`${clearSource}\n${endSource}\nendMarqueeSelection()`, context);
-    return {context, renders:() => renders, syncs:() => syncs};
+async function endMarqueeHarness(hasSelection) {
+    const clearSrc = readFileSync(new URL('../../web/js/modules/asset-manager/registry-tree-rack.js', import.meta.url), 'utf8');
+    assert.ok(clearSrc.includes('function clearRegistrySelectionDom('), 'clearRegistrySelectionDom present');
+    const h = await openAssetModuleHost();
+    const rsg = await h.importRel('registry-state-group.js');
+    (await h.get('setActiveTabValue'))('registry');
+    (await h.get('setRegistrySessionSuspended'))(false);
+    (await h.get('setMarqueeState'))({mode:'registry', moved:false, box:{remove(){}}});
+    (await h.get('setPendingBatchDelete'))('batch');
+    (await h.get('setSelectedRegistryAssetId'))(hasSelection ? 'asset-one' : '');
+    (await h.get('setRegistryDetail'))(hasSelection ? {id:'asset-one'} : null);
+    const selectedIds = await h.get('registrySelectedIds');
+    selectedIds.clear();
+    if (hasSelection) selectedIds.add('asset-one');
+    (await h.get('setRegistrySelectionAnchorId'))(hasSelection ? 'asset-one' : '');
+    (await h.get('setRegistryManageMode'))(hasSelection);
+    (await h.get('setRegistryBulkPanel'))(hasSelection ? 'tags' : '');
+    let renders = 0;
+    let syncs = 0;
+    const proto = Object.getPrototypeOf(h.root);
+    const desc = Object.getOwnPropertyDescriptor(proto, 'innerHTML');
+    if (desc?.set) {
+        Object.defineProperty(h.root, 'innerHTML', {
+            configurable: true,
+            get: () => desc.get.call(h.root),
+            set(v) { renders += 1; desc.set.call(h.root, v); },
+        });
+    }
+    const origQuerySelector = h.root.querySelector.bind(h.root);
+    h.root.querySelector = selector => {
+        if (selector === '.registry-content') syncs += 1;
+        return origQuerySelector(selector);
+    };
+    try {
+        (await h.get('endMarqueeSelection'))();
+        await new Promise(resolve => setTimeout(resolve, 20));
+    } finally {
+        await closeWfHost(h);
+    }
+    return {
+        context: {
+            get selectedRegistryAssetId() { return rsg.selectedRegistryAssetId; },
+            get registryDetail() { return rsg.registryDetail; },
+            registrySelectedIds: selectedIds,
+        },
+        renders: () => renders,
+        syncs: () => syncs,
+    };
 }
 
-test('无位移空白点击只在存在选择时局部清选中状态', () => {
-    const empty = endMarqueeHarness(false);
+test('无位移空白点击只在存在选择时局部清选中状态', async () => {
+    const empty = await endMarqueeHarness(false);
     assert.equal(empty.renders(), 0);
     assert.equal(empty.syncs(), 0);
 
-    const selected = endMarqueeHarness(true);
+    const selected = await endMarqueeHarness(true);
     assert.equal(selected.renders(), 0);
     assert.equal(selected.syncs(), 1);
     assert.equal(selected.context.selectedRegistryAssetId, '');

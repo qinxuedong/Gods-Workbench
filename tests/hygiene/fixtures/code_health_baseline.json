@@ -82,7 +82,6 @@
     "web/js/core/hardware-telemetry.js": 2203,
     "web/js/core/omnibar.js": 755,
     "web/js/core/workbench-shell.js": 2045,
-    "web/js/modules/asset-manager.js": 17865,
     "web/js/modules/asset-manager/api.js": 1019,
     "web/js/modules/asset-manager/canvas-bridge.js": 613,
     "web/js/modules/asset-manager/coverflow.js": 1450,

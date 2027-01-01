@@ -163,7 +163,6 @@
     "web/js/modules/agent-gate-card.js": 1,
     "web/js/modules/asset-auth/api.js": 1,
     "web/js/modules/asset-collect-panel.js": 6,
-    "web/js/modules/asset-manager.js": 300,
     "web/js/modules/asset-manager/batch.js": 2,
     "web/js/modules/asset-manager/canvas-bridge.js": 5,
     "web/js/modules/asset-manager/collect-provenance.js": 1,

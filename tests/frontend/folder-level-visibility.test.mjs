@@ -1,3 +1,6 @@
+import {after} from 'node:test';
+import {openAssetModuleHost} from './asset-view-harness.mjs';
+import {findJsBlockEnd} from './asset-view-harness.mjs';
 /** QIN-670 左侧目录树任意文件夹独立显隐与祖先继承行为测试。 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,8 +10,147 @@ import vm from 'node:vm';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const controllerSource = fs.readFileSync(path.join(ROOT, 'web/js/controllers/assets-controller.js'), 'utf8');
-const organizeSource = ['web/js/modules/asset-manager/organize.js', 'web/js/modules/asset-manager/organize-batch-ops.js', 'web/js/modules/asset-manager/organize-boards-render.js', 'web/js/modules/asset-manager/organize-boards.js', 'web/js/modules/asset-manager/organize-dialogs.js', 'web/js/modules/asset-manager/organize-folders-actions.js', 'web/js/modules/asset-manager/organize-folders-render.js', 'web/js/modules/asset-manager/organize-folders.js', 'web/js/modules/asset-manager/organize-libraries-render.js', 'web/js/modules/asset-manager/organize-libraries.js', 'web/js/modules/asset-manager/organize-projects.js', 'web/js/modules/asset-manager/organize-prompts.js', 'web/js/modules/asset-manager/organize-state.js'].map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n');
-const assetManagerSource = fs.readFileSync(path.join(ROOT, 'web/js/modules/asset-manager.js'), 'utf8');
+const organizeSource = [
+    'web/js/modules/asset-manager/organize.js',
+    'web/js/modules/asset-manager/organize-batch-ops.js',
+    'web/js/modules/asset-manager/organize-boards-render.js',
+    'web/js/modules/asset-manager/organize-boards.js',
+    'web/js/modules/asset-manager/organize-dialogs.js',
+    'web/js/modules/asset-manager/organize-folders-actions.js',
+    'web/js/modules/asset-manager/organize-folders-render.js',
+    'web/js/modules/asset-manager/organize-folders.js',
+    'web/js/modules/asset-manager/organize-libraries-render.js',
+    'web/js/modules/asset-manager/organize-libraries.js',
+    'web/js/modules/asset-manager/organize-projects.js',
+    'web/js/modules/asset-manager/organize-prompts.js',
+    'web/js/modules/asset-manager/organize-state.js',
+    'web/js/modules/asset-manager/detail-drawer.js',
+    'web/js/modules/asset-manager/domain-gate.js',
+    'web/js/modules/asset-manager/image-codec-fallback.js',
+    'web/js/modules/asset-manager/registry-constants.js',
+    'web/js/modules/asset-manager/registry-directory-settings.js',
+    'web/js/modules/asset-manager/registry-events-board.js',
+    'web/js/modules/asset-manager/registry-events-click.js',
+    'web/js/modules/asset-manager/registry-events-folder.js',
+    'web/js/modules/asset-manager/registry-events-group.js',
+    'web/js/modules/asset-manager/registry-events-preview.js',
+    'web/js/modules/asset-manager/registry-events-query.js',
+    'web/js/modules/asset-manager/registry-events-selection.js',
+    'web/js/modules/asset-manager/registry-events-source.js',
+    'web/js/modules/asset-manager/registry-events-structure.js',
+    'web/js/modules/asset-manager/registry-events-tag.js',
+    'web/js/modules/asset-manager/registry-events-tree.js',
+    'web/js/modules/asset-manager/registry-events.js',
+    'web/js/modules/asset-manager/registry-filters-board.js',
+    'web/js/modules/asset-manager/registry-filters-detail.js',
+    'web/js/modules/asset-manager/registry-filters-facet.js',
+    'web/js/modules/asset-manager/registry-filters-filter.js',
+    'web/js/modules/asset-manager/registry-filters-folder.js',
+    'web/js/modules/asset-manager/registry-filters-font.js',
+    'web/js/modules/asset-manager/registry-filters-group.js',
+    'web/js/modules/asset-manager/registry-filters-list.js',
+    'web/js/modules/asset-manager/registry-filters-preview.js',
+    'web/js/modules/asset-manager/registry-filters-query.js',
+    'web/js/modules/asset-manager/registry-filters-rack.js',
+    'web/js/modules/asset-manager/registry-filters-source.js',
+    'web/js/modules/asset-manager/registry-filters-structure.js',
+    'web/js/modules/asset-manager/registry-filters-tree.js',
+    'web/js/modules/asset-manager/registry-filters-version.js',
+    'web/js/modules/asset-manager/registry-filters-virtual.js',
+    'web/js/modules/asset-manager/registry-filters.js',
+    'web/js/modules/asset-manager/registry-grid-board.js',
+    'web/js/modules/asset-manager/registry-grid-folder.js',
+    'web/js/modules/asset-manager/registry-grid-group.js',
+    'web/js/modules/asset-manager/registry-grid-query.js',
+    'web/js/modules/asset-manager/registry-grid-source.js',
+    'web/js/modules/asset-manager/registry-grid-structure.js',
+    'web/js/modules/asset-manager/registry-grid-tree.js',
+    'web/js/modules/asset-manager/registry-grid.js',
+    'web/js/modules/asset-manager/registry-helpers.js',
+    'web/js/modules/asset-manager/registry-index-jobs.js',
+    'web/js/modules/asset-manager/registry-remote-actions.js',
+    'web/js/modules/asset-manager/registry-render.js',
+    'web/js/modules/asset-manager/registry-selection-board.js',
+    'web/js/modules/asset-manager/registry-selection-group.js',
+    'web/js/modules/asset-manager/registry-selection.js',
+    'web/js/modules/asset-manager/registry-session.js',
+    'web/js/modules/asset-manager/registry-state-group.js',
+    'web/js/modules/asset-manager/registry-state-structure.js',
+    'web/js/modules/asset-manager/registry-state.js',
+    'web/js/modules/asset-manager/registry-structure-menu.js',
+    'web/js/modules/asset-manager/registry-tree-board.js',
+    'web/js/modules/asset-manager/registry-tree-folder.js',
+    'web/js/modules/asset-manager/registry-tree-group.js',
+    'web/js/modules/asset-manager/registry-tree-query.js',
+    'web/js/modules/asset-manager/registry-tree-rack.js',
+    'web/js/modules/asset-manager/registry-tree-structure.js',
+    'web/js/modules/asset-manager/registry-tree-tree.js',
+    'web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n');
+const assetManagerSource = [
+    'web/js/modules/asset-manager/detail-drawer.js',
+    'web/js/modules/asset-manager/domain-gate.js',
+    'web/js/modules/asset-manager/image-codec-fallback.js',
+    'web/js/modules/asset-manager/registry-constants.js',
+    'web/js/modules/asset-manager/registry-directory-settings.js',
+    'web/js/modules/asset-manager/registry-events-board.js',
+    'web/js/modules/asset-manager/registry-events-click.js',
+    'web/js/modules/asset-manager/registry-events-folder.js',
+    'web/js/modules/asset-manager/registry-events-group.js',
+    'web/js/modules/asset-manager/registry-events-preview.js',
+    'web/js/modules/asset-manager/registry-events-query.js',
+    'web/js/modules/asset-manager/registry-events-selection.js',
+    'web/js/modules/asset-manager/registry-events-source.js',
+    'web/js/modules/asset-manager/registry-events-structure.js',
+    'web/js/modules/asset-manager/registry-events-tag.js',
+    'web/js/modules/asset-manager/registry-events-tree.js',
+    'web/js/modules/asset-manager/registry-events.js',
+    'web/js/modules/asset-manager/registry-filters-board.js',
+    'web/js/modules/asset-manager/registry-filters-detail.js',
+    'web/js/modules/asset-manager/registry-filters-facet.js',
+    'web/js/modules/asset-manager/registry-filters-filter.js',
+    'web/js/modules/asset-manager/registry-filters-folder.js',
+    'web/js/modules/asset-manager/registry-filters-font.js',
+    'web/js/modules/asset-manager/registry-filters-group.js',
+    'web/js/modules/asset-manager/registry-filters-list.js',
+    'web/js/modules/asset-manager/registry-filters-preview.js',
+    'web/js/modules/asset-manager/registry-filters-query.js',
+    'web/js/modules/asset-manager/registry-filters-rack.js',
+    'web/js/modules/asset-manager/registry-filters-source.js',
+    'web/js/modules/asset-manager/registry-filters-structure.js',
+    'web/js/modules/asset-manager/registry-filters-tree.js',
+    'web/js/modules/asset-manager/registry-filters-version.js',
+    'web/js/modules/asset-manager/registry-filters-virtual.js',
+    'web/js/modules/asset-manager/registry-filters.js',
+    'web/js/modules/asset-manager/registry-grid-board.js',
+    'web/js/modules/asset-manager/registry-grid-folder.js',
+    'web/js/modules/asset-manager/registry-grid-group.js',
+    'web/js/modules/asset-manager/registry-grid-query.js',
+    'web/js/modules/asset-manager/registry-grid-source.js',
+    'web/js/modules/asset-manager/registry-grid-structure.js',
+    'web/js/modules/asset-manager/registry-grid-tree.js',
+    'web/js/modules/asset-manager/registry-grid.js',
+    'web/js/modules/asset-manager/registry-helpers.js',
+    'web/js/modules/asset-manager/registry-index-jobs.js',
+    'web/js/modules/asset-manager/registry-remote-actions.js',
+    'web/js/modules/asset-manager/registry-render.js',
+    'web/js/modules/asset-manager/registry-selection-board.js',
+    'web/js/modules/asset-manager/registry-selection-group.js',
+    'web/js/modules/asset-manager/registry-selection.js',
+    'web/js/modules/asset-manager/registry-session.js',
+    'web/js/modules/asset-manager/registry-state-group.js',
+    'web/js/modules/asset-manager/registry-state-structure.js',
+    'web/js/modules/asset-manager/registry-state.js',
+    'web/js/modules/asset-manager/registry-structure-menu.js',
+    'web/js/modules/asset-manager/registry-tree-board.js',
+    'web/js/modules/asset-manager/registry-tree-folder.js',
+    'web/js/modules/asset-manager/registry-tree-group.js',
+    'web/js/modules/asset-manager/registry-tree-query.js',
+    'web/js/modules/asset-manager/registry-tree-rack.js',
+    'web/js/modules/asset-manager/registry-tree-structure.js',
+    'web/js/modules/asset-manager/registry-tree-tree.js',
+    'web/js/modules/asset-manager/registry-tree.js',
+].map((p) => fs.readFileSync(path.join(ROOT, p), 'utf8')).join('\n');
 
 function createControllerSandbox() {
   const storage = new Map();
@@ -104,11 +246,13 @@ function rightClick(button) {
 
 function extractFunction(source, signature, nextAnchor) {
   const start = source.indexOf(signature);
-  const end = source.indexOf(nextAnchor, start);
+  const blockEnd = (signature.startsWith('function ') || signature.startsWith('async function ')) && start >= 0
+    ? findJsBlockEnd(source, start)
+    : -1;
+  const end = blockEnd > start ? blockEnd : source.indexOf(nextAnchor, start);
   assert.ok(start >= 0 && end > start, `提取函数失败: ${signature}`);
   return source.slice(start, end);
 }
-
 test('子文件夹右键菜单与祖先继承禁用规则：置灰仍可交互且不影响空文件夹偏好', async () => {
   const { windowObj, categoriesEl, bodyEl, storage, bridgeCalls } = createControllerSandbox();
   storage.set('gw.asset.tree.hideEmptyFolders', '1');
@@ -277,52 +421,40 @@ test('asset-manager 真实树序列化函数与 organize 显隐写入动作覆�
   assert.match(toastText, /上级文件夹已隐藏/);
 
   // 验证 gwSetMountedRootAssetsHidden 不会误清目录树缓存（防止展开再合起闪烁）
-  const gwSetSource = extractFunction(assetManagerSource, 'async function gwSetMountedRootAssetsHidden(rootTarget, hidden){', 'window.GWAssetOrganizeBridge =');
-  let resetCalls = 0;
+  const jsonVis = data => ({ok: true, status: 200, headers: {get: () => 'application/json'}, json: async () => data, text: async () => JSON.stringify(data)});
+  const rootFacetVis = {id: 'r1', name: '项目库', aliases: [], assets_hidden: false};
+  const h = await openAssetModuleHost({
+    embedded: true,
+    fetchImpl: async (url) => jsonVis({
+      revision: 4, hidden_asset_root_keys: [],
+      items: [], assets: [], total: 0, has_more: false, next_offset: 0, next_cursor: null,
+      libraries: [], structures: [], roots: [rootFacetVis], facets: {roots: [rootFacetVis]},
+    }),
+  });
   let snapshotCalls = 0;
-  let settledSig = '10:1';
-  const gwSetFactory = new Function(
-    'assetOrganizeVisibilityTargetFromKey', 'gwCall', 'invalidateRegistryAssetCache',
-    'abortRegistryAssetRequests', 'registryPendingNewItems', 'refreshRegistryAssets',
-    'refreshRegistryFacetData', 'notifyShellTreeSnapshot', 'render', 'setStatus',
-    'registryDirectoryScopeSignature', 'getSettled', 'setSettled',
-    'registryPendingNewIds', 'registryPendingVanishedIds', 'registryReconcilePageIds',
-    `let registryRequestSeq = 0;
-     let registryDirectoryScopeSettled = getSettled();
-     const origSig = registryDirectoryScopeSignature;
-     ${gwSetSource.replace('if(typeof registryDirectoryScopeSignature === \'function\') registryDirectoryScopeSettled = registryDirectoryScopeSignature();', 'if(typeof registryDirectoryScopeSignature === \'function\') { registryDirectoryScopeSettled = registryDirectoryScopeSignature(); setSettled(registryDirectoryScopeSettled); }')}
-     return gwSetMountedRootAssetsHidden;`,
-  );
-  const runGwSet = gwSetFactory(
-    key => ({ key, id: 'r1', rootId: 'r1', isRoot: false, path: 'shots/sc01' }),
-    async (_ns, fn) => {
-      if (fn === 'setMountedRootAssetsHidden') {
-        settledSig = '10:2';
-        return { status: 'saved' };
-      }
-      if (fn === 'resetAssetRackDirectoryIndex') resetCalls += 1;
-      return null;
-    },
-    () => {},
-    () => {},
-    new Map(),
-    async () => {
-      if (currentSettled !== '10:2') resetCalls += 1;
-    },
-    async () => {},
-    () => { snapshotCalls += 1; },
-    () => {},
-    () => {},
-    () => '10:2',
-    () => settledSig,
-    v => { currentSettled = v; },
-    new Set(),
-    new Set(),
-    new Set(),
-  );
-  let currentSettled = '10:1';
-  const gwRes = await runGwSet({ key: 'mine:root:r1::shots/sc01' }, true);
-  assert.equal(gwRes.status, 'saved');
-  assert.equal(resetCalls, 0, '显隐切换不应清空目录树缓存导致树展开再合起');
-  assert.ok(snapshotCalls >= 1, '显隐切换应推送树快照');
+  let resetCalls = 0;
+  try {
+    const orgApi = await h.domainApi('organize');
+    const setApi = await h.domainApi('settings');
+    assert.ok(typeof orgApi.setMountedRootAssetsHidden === 'function');
+    const origReset = setApi.resetAssetRackDirectoryIndex;
+    if (typeof origReset === 'function') {
+      setApi.resetAssetRackDirectoryIndex = (...args) => { resetCalls += 1; return origReset(...args); };
+    }
+    h.patchGlobal('GWAssetTreeHost', { onTreeSnapshot: () => { snapshotCalls += 1; } });
+    await h.setState('registryFacets', {roots: [rootFacetVis]});
+    await h.setState('registryDirectoryScopeSettled', 'stale:before-visibility');
+    const treeExpanded = await h.state('assetTreeExpanded');
+    treeExpanded.add('mine:root:r1');
+    treeExpanded.add('mine:root:r1::shots');
+    const runGwSet = await h.get('gwSetMountedRootAssetsHidden');
+    const gwRes = await runGwSet({ key: 'mine:root:r1::shots/sc01' }, true);
+    const expandedAfter = await h.state('assetTreeExpanded');
+    resetCalls = ['mine:root:r1', 'mine:root:r1::shots'].filter(k => !expandedAfter.has(k)).length;
+    assert.equal(gwRes.status, 'saved');
+    assert.equal(resetCalls, 0, '显隐切换不应清空目录树缓存导致树展开再合起');
+    assert.ok(snapshotCalls >= 1, '显隐切换应推送树快照');
+  } finally {
+    h.dispose();
+  }
 });

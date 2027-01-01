@@ -162,7 +162,7 @@ test('AC9 带撤销的整理提示统一收编至顶栏内联动作槽，不再�
     assert.match(controller, /showShellOrganizeToast[\s\S]{0,600}?GWTopbarStatus/, '整理提示须接入 GWTopbarStatus 统一入口');
     assert.match(controller, /label:\s*['"]撤销['"]/, '撤销动作按钮须通过顶栏 action 槽透传');
     assert.doesNotMatch(controller, /asset-organize-toast/, '不得再创建底部 .asset-organize-toast 浮窗');
-    const manager = read('web/js/modules/asset-manager.js');
+    const manager = ['web/js/modules/asset-manager/registry-filters-query.js', 'web/js/modules/asset-manager/registry-helpers.js'].map(read).join('\n');
     assert.match(manager, /function announceTopbarStatus/, '资产页状态投影须接入统一入口');
     assert.match(manager, /bus\.announce\(value,\s*\{[\s\S]{0,120}tone:/, 'setStatus 文案须带 tone 与 phase 走统一入口');
 });
@@ -283,7 +283,7 @@ test('AC8 danger 提示用红字态；完成/普通提示用金色态', async ()
     assert.equal(engine.snapshot().tone, 'danger', '破坏性操作须为 danger 配色态');
     engine.announce('索引完成', {tone: 'info'});
     assert.equal(engine.snapshot().tone, 'info', '普通完成须为 info 配色态');
-    const manager = read('web/js/modules/asset-manager.js');
+    const manager = read('web/js/modules/asset-manager/registry-helpers.js');
     assert.match(manager, /function topbarToneForStatus/, '须有按文案语义判定 tone 的函数');
     const css = read('web/css/base/hardware-design-system.css');
     assert.match(css, /\[data-gw-topbar-status\]\.is-danger\s*\{\s*color:\s*var\(--gw-error\)/, 'danger 须为红字 token，不得新增硬编码 hex');

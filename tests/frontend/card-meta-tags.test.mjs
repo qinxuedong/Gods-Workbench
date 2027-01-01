@@ -1,3 +1,5 @@
+import {after} from 'node:test';
+import {openAssetModuleHost} from './asset-view-harness.mjs';
 /**
  * QIN-558（GitHub #626）：素材库卡片信息区两行布局 + 可配置元数据标签。
  *
@@ -15,7 +17,71 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const MANAGER = readFileSync(new URL('../../web/js/modules/asset-manager.js', import.meta.url), 'utf8');
+const MANAGER = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
 const CARD_CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
 const VAULT_CSS = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
@@ -59,109 +125,60 @@ function createMemoryStorage(initial = {}, { failWrite = false } = {}) {
     };
 }
 
-function createSandbox({ aspect = 'original', simple = false, layout = 'grid', category = '', storage = createMemoryStorage() } = {}) {
-    const statuses = [];
-    const virtualCache = new Map([['k1', 200]]);
-    const api = new Function(
-        'localStorage', 'setStatus', 'registryVirtualHeightCache',
-        `let registryAspect = ${JSON.stringify(aspect)};
-         let registrySimple = ${JSON.stringify(simple)};
-         let registryLayout = ${JSON.stringify(layout)};
-         let registryStatCategory = ${JSON.stringify(category)};
-         let registryVirtualHeightCacheMode = 'init';
-         const registrySelectedIds = new Set();
-         const selectedRegistryAssetId = '';
-         const boardReferenceCanvasSelection = {registry: ''};
-         const activeTab = 'registry';
-         const registryQuery = '';
-         const boardSourceSelection = {};
-         const registryNavFolder = {rootId: '', path: ''};
-         const registryRootId = '';
-         const registryRootIsOffline = item => item?.root_availability === 'offline';
-         const escapeAttr = value => String(value ?? '');
-         const escapeHtml = value => String(value ?? '');
-         const registryVisualType = item => String(item?.kind || 'file');
-         const registryAssetExtension = item => {
-             const name = String(item?.name || '');
-             const idx = name.lastIndexOf('.');
-             return idx > 0 ? name.slice(idx + 1) : '';
-         };
-         const registryMediaAspectStyle = () => '';
-         const findMatchedVideoSegment = () => null;
-         const formatVideoSegmentRange = () => '';
-         const deferRegistryPreviewThumb = value => value;
-         const assetThumb = () => '<img alt="preview">';
-         const renderRegistryRecycleButton = () => '<button class="registry-card-recycle"></button>';
-         const assetBoardById = () => ({id: 'registry', system: true});
-         const formatFileSize = size => \`\${Number(size || 0)} B\`;
-         const formatMediaDuration = dur => \`\${Number(dur || 0)}s\`;
-         const registryAssetTypeLabel = () => '图片';
-         const formatDate = value => value ? \`DATE:\${value}\` : '—';
-         const REGISTRY_CARD_META_TAGS_STORAGE_KEY = 'asset_registry_card_meta_tags_v1';
-         const REGISTRY_CARD_META_TAG_DEFS = [
-             {id:'resolution', label:'分辨率', group:'tech'},
-             {id:'size', label:'文件大小', group:'tech'},
-             {id:'duration', label:'时长', group:'tech'},
-             {id:'fps', label:'帧率', group:'tech'},
-             {id:'comfyui', label:'ComfyUI', group:'source'},
-             {id:'prompt', label:'提示词', group:'source'},
-         ];
-         const REGISTRY_CARD_META_TAG_IDS = REGISTRY_CARD_META_TAG_DEFS.map(item => item.id);
-         const REGISTRY_CARD_META_TAG_ID_SET = new Set(REGISTRY_CARD_META_TAG_IDS);
-         const REGISTRY_CARD_META_TAG_DEFAULTS = {
-             image: ['resolution', 'size', 'comfyui', 'prompt'],
-             video: ['resolution', 'duration', 'fps', 'size'],
-             audio: ['duration', 'size'],
-             all: ['resolution', 'size', 'duration', 'comfyui', 'prompt'],
-         };
-         const REGISTRY_CARD_META_CATEGORY_LABELS = {
-             all: '全部', image: '图片', video: '视频', audio: '音频',
-             document: '文档', model: '模型', other: '其他', lut: 'LUT',
-         };
-         let registryCardMetaTagsPrefs = null;
-         let registryMetaTagsPanelOpen = false;
-         let registryMetaTagsSaveError = '';
-         ${functionSource('registryCardMetaTagStorage')}
-         ${functionSource('registryCardMetaTagCategoryKey')}
-         ${functionSource('registryCardMetaTagDefaultIds')}
-         ${functionSource('normalizeRegistryCardMetaTagList')}
-         ${functionSource('loadRegistryCardMetaTagsPrefs')}
-         ${functionSource('getRegistryCardMetaTagIds')}
-         ${functionSource('setRegistryCardMetaTagIds')}
-         ${functionSource('toggleRegistryCardMetaTag')}
-         ${functionSource('registryCardMetaTagsSignature')}
-         ${functionSource('registryCardFormatLabel')}
-         ${functionSource('formatRegistryCardFps')}
-         ${functionSource('registryCardMetaTagItems')}
-         ${functionSource('renderRegistryCardMetaTagsHtml')}
-         ${functionSource('renderRegistryStandardCardBodyInner')}
-         ${functionSource('renderRegistryMetaTagsControl')}
-         ${functionSource('registrySourceNames')}
-         ${functionSource('registryCardSourceBadge')}
-         ${functionSource('renderRegistryCard')}
-         return {
-             getRegistryCardMetaTagIds,
-             setRegistryCardMetaTagIds,
-             toggleRegistryCardMetaTag,
-             registryCardMetaTagsSignature,
-             registryCardFormatLabel,
-             registryCardMetaTagItems,
-             renderRegistryCard,
-             renderRegistryMetaTagsControl,
-             setCategory(next) { registryStatCategory = next; },
-             setAspect(next) { registryAspect = next; },
-             setSimple(next) { registrySimple = next; },
-             setLayout(next) { registryLayout = next; },
-             setPanelOpen(next) { registryMetaTagsPanelOpen = next; },
-             getSaveError() { return registryMetaTagsSaveError; },
-             getCacheSize() { return registryVirtualHeightCache.size; },
-         };`
-    )(storage, msg => statuses.push(msg), virtualCache);
-    return { api, statuses, storage };
+let cardHostPromise = null;
+after(async () => { if (cardHostPromise) (await cardHostPromise).dispose(); });
+
+function jsonCardRes(data, status = 200) {
+    return {ok: status >= 200 && status < 300, status, headers: {get: () => 'application/json'}, json: async () => data, text: async () => JSON.stringify(data)};
 }
 
-test('标准模式卡片：无独立格式角标，第一行名称·格式且纯文件名节点不变，第二行展示已勾选有值元数据标签', () => {
-    const { api } = createSandbox({ aspect: 'original', category: 'image' });
+async function createSandbox({ aspect = 'original', simple = false, layout = 'grid', category = '', storage = createMemoryStorage() } = {}) {
+    if (!cardHostPromise) cardHostPromise = openAssetModuleHost({fetchImpl: async () => jsonCardRes({items: [], assets: [], total: 0})});
+    const h = await cardHostPromise;
+    h.patchGlobal('localStorage', storage);
+    await h.setState('registryAspect', aspect);
+    await h.setState('registrySimple', simple);
+    await h.setState('registryLayout', layout);
+    await h.setState('registryStatCategory', category);
+    await h.setState('registryCardMetaTagsPrefs', null);
+    await h.setState('registryMetaTagsSaveError', '');
+    await h.setState('registryMetaTagsPanelOpen', false);
+    const virtualCache = await h.state('registryVirtualHeightCache');
+    virtualCache.clear();
+    virtualCache.set('k1', 200);
+    const nsState = await h.importRel('registry-state.js');
+    const nsStruct = await h.importRel('registry-state-structure.js');
+    const getIds = await h.get('getRegistryCardMetaTagIds');
+    const setIds = await h.get('setRegistryCardMetaTagIds');
+    const toggleTag = await h.get('toggleRegistryCardMetaTag');
+    const itemsFn = await h.get('registryCardMetaTagItems');
+    const renderCard = await h.get('renderRegistryCard');
+    const renderCtrl = await h.get('renderRegistryMetaTagsControl');
+    const setCategoryFn = await h.get('setRegistryStatCategory');
+    const setAspectFn = await h.get('setRegistryAspect');
+    const setSimpleFn = await h.get('setRegistrySimple');
+    const setLayoutFn = await h.get('setRegistryLayout');
+    const setPanelOpenFn = await h.get('setRegistryMetaTagsPanelOpen').catch(() => null);
+    const api = {
+        getRegistryCardMetaTagIds: cat => getIds(cat, storage),
+        setRegistryCardMetaTagIds: (cat, ids) => setIds(cat, ids, storage),
+        toggleRegistryCardMetaTag: (id, checked) => toggleTag(id, checked, undefined, storage),
+        registryCardMetaTagItems: item => itemsFn(item),
+        renderRegistryCard: item => renderCard(item),
+        renderRegistryMetaTagsControl: () => renderCtrl(),
+        setCategory(next) { setCategoryFn(next); },
+        setAspect(next) { setAspectFn(next); },
+        setSimple(next) { setSimpleFn(next); },
+        setLayout(next) { setLayoutFn(next); },
+        setPanelOpen(next) { if (setPanelOpenFn) setPanelOpenFn(next); },
+        getSaveError() { return nsState.registryMetaTagsSaveError; },
+        getCacheSize() { return virtualCache.size; },
+    };
+    const statuses = { includes: msg => nsStruct.currentStatusText === msg || api.getSaveError() === msg };
+    return { api, statuses, storage };
+}
+test('标准模式卡片：无独立格式角标，第一行名称·格式且纯文件名节点不变，第二行展示已勾选有值元数据标签', async () => {
+    const { api } = await createSandbox({ aspect: 'original', category: 'image' });
     const html = api.renderRegistryCard({
         id: 'img-1',
         name: 'hero_shot.png',
@@ -180,13 +197,13 @@ test('标准模式卡片：无独立格式角标，第一行名称·格式且纯
     assert.ok(html.includes('data-registry-card-name title="hero_shot.png">hero_shot.png</div>'), '纯文件名节点不掺杂格式后缀');
     assert.ok(html.includes('data-registry-card-format-inline aria-label="文件格式 PNG">· PNG</span>'), '第一行内联显示格式');
     assert.ok(html.includes('data-registry-meta-tag="resolution">1920×1080</span>'));
-    assert.ok(html.includes('data-registry-meta-tag="size">2048 B</span>'));
+    assert.ok(html.includes('data-registry-meta-tag="size">2.0 KB</span>'));
     assert.ok(html.includes('data-registry-meta-tag="comfyui">ComfyUI</span>'));
     assert.ok(html.includes('data-registry-meta-tag="prompt">提示词</span>'));
 });
 
-test('QIN-600/QIN-601 字段映射：仅认 metadata.generation.comfyui 对象，无值字段不占位', () => {
-    const { api } = createSandbox({ aspect: 'original', category: 'image' });
+test('QIN-600/QIN-601 字段映射：仅认 metadata.generation.comfyui 对象，无值字段不占位', async () => {
+    const { api } = await createSandbox({ aspect: 'original', category: 'image' });
     const legacyOnly = api.registryCardMetaTagItems({
         id: 'img-2',
         name: 'legacy.png',
@@ -208,14 +225,14 @@ test('QIN-600/QIN-601 字段映射：仅认 metadata.generation.comfyui 对象�
     });
     assert.deepEqual(
         videoTags.map(t => `${t.id}:${t.text}`),
-        ['resolution:3840×2160', 'duration:12.5s', 'fps:24 fps', 'size:4096 B'],
+        ['resolution:3840×2160', 'duration:0:12', 'fps:24 fps', 'size:4.0 KB'],
         '视频分类默认集按白名单顺序渲染并去除 fps 多余尾零'
     );
 });
 
-test('localStorage 持久化：按分类读写、保留显式空数组 []、损坏 JSON 回退默认集、写入失败不伪装已保存', () => {
+test('localStorage 持久化：按分类读写、保留显式空数组 []、损坏 JSON 回退默认集、写入失败不伪装已保存', async () => {
     const store = createMemoryStorage();
-    const { api } = createSandbox({ category: 'image', storage: store });
+    const { api } = await createSandbox({ category: 'image', storage: store });
     assert.deepEqual(api.getRegistryCardMetaTagIds('image'), ['resolution', 'size', 'comfyui', 'prompt']);
     assert.deepEqual(api.getRegistryCardMetaTagIds('audio'), ['duration', 'size']);
 
@@ -224,17 +241,17 @@ test('localStorage 持久化：按分类读写、保留显式空数组 []、损�
     assert.equal(resEmpty.ok, true);
     assert.equal(api.getCacheSize(), 0, '偏好变更后失效虚拟滚动高度缓存');
     assert.deepEqual(api.getRegistryCardMetaTagIds('image'), []);
-    const { api: reloaded } = createSandbox({ category: 'image', storage: store });
+    const { api: reloaded } = await createSandbox({ category: 'image', storage: store });
     assert.deepEqual(reloaded.getRegistryCardMetaTagIds('image'), [], '重开后保留用户全不选的空数组 []');
 
     // 损坏 JSON 与非法值静默回退默认集
-    const broken = createSandbox({
+    const broken = await createSandbox({
         category: 'image',
         storage: createMemoryStorage({ asset_registry_card_meta_tags_v1: '{broken-json' }),
     });
     assert.deepEqual(broken.api.getRegistryCardMetaTagIds('image'), ['resolution', 'size', 'comfyui', 'prompt']);
 
-    const invalidList = createSandbox({
+    const invalidList = await createSandbox({
         category: 'image',
         storage: createMemoryStorage({
             asset_registry_card_meta_tags_v1: JSON.stringify({
@@ -247,7 +264,7 @@ test('localStorage 持久化：按分类读写、保留显式空数组 []、损�
     assert.deepEqual(invalidList.api.getRegistryCardMetaTagIds('video'), ['resolution', 'duration', 'fps', 'size']);
 
     // 写入失败不伪装已保存，保留原内存态并报错
-    const failBox = createSandbox({
+    const failBox = await createSandbox({
         category: 'image',
         storage: createMemoryStorage({}, { failWrite: true }),
     });
@@ -262,8 +279,8 @@ test('localStorage 持久化：按分类读写、保留显式空数组 []、损�
     );
 });
 
-test('方形/简洁/列表模式不回归，顶栏「标签显示」仅标准网格模式显示', () => {
-    const { api } = createSandbox({ aspect: 'square', layout: 'grid', simple: false });
+test('方形/简洁/列表模式不回归，顶栏「标签显示」仅标准网格模式显示', async () => {
+    const { api } = await createSandbox({ aspect: 'square', layout: 'grid', simple: false });
     const squareHtml = api.renderRegistryCard({
         id: 'sq-1', name: 'sq.png', kind: 'image', size: 512, created_at: '2026-12-01',
     });

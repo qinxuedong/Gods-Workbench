@@ -13,23 +13,148 @@ import {
 } from '../../web/js/modules/asset-manager/lut-preview.js';
 
 const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
+
+async function waitFor(predicate, timeout = 5000) {
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
+        if (predicate()) return true;
+        await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    return predicate();
+}
+
 const cube = name => read(`web/vendor/luts/${name}`);
-const manager = ['../../web/js/modules/asset-manager.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js', '../../web/js/modules/asset-manager/preview.js', '../../web/js/modules/asset-manager/preview-audio.js', '../../web/js/modules/asset-manager/preview-batch-jobs.js', '../../web/js/modules/asset-manager/preview-comfy.js', '../../web/js/modules/asset-manager/preview-document-render.js', '../../web/js/modules/asset-manager/preview-document.js', '../../web/js/modules/asset-manager/preview-events-actions.js', '../../web/js/modules/asset-manager/preview-events-render.js', '../../web/js/modules/asset-manager/preview-events.js', '../../web/js/modules/asset-manager/preview-image-editor-render.js', '../../web/js/modules/asset-manager/preview-image-editor.js', '../../web/js/modules/asset-manager/preview-image.js', '../../web/js/modules/asset-manager/preview-inspector-actions.js', '../../web/js/modules/asset-manager/preview-inspector-controls.js', '../../web/js/modules/asset-manager/preview-inspector-render.js', '../../web/js/modules/asset-manager/preview-inspector.js', '../../web/js/modules/asset-manager/preview-lightbox.js', '../../web/js/modules/asset-manager/preview-state.js', '../../web/js/modules/asset-manager/preview-video-actions.js', '../../web/js/modules/asset-manager/preview-video-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard-render.js', '../../web/js/modules/asset-manager/preview-video-storyboard.js', '../../web/js/modules/asset-manager/preview-video.js', '../../web/js/modules/asset-manager/media-canvas.js', '../../web/js/modules/asset-manager/media-canvas-annotations.js', '../../web/js/modules/asset-manager/media-canvas-events.js', '../../web/js/modules/asset-manager/media-canvas-export.js', '../../web/js/modules/asset-manager/media-canvas-library.js', '../../web/js/modules/asset-manager/media-canvas-selection-render.js', '../../web/js/modules/asset-manager/media-canvas-selection.js', '../../web/js/modules/asset-manager/media-canvas-state.js', '../../web/js/modules/asset-manager/media-canvas-timeline.js', '../../web/js/modules/asset-manager/media-canvas-viewport-actions.js', '../../web/js/modules/asset-manager/media-canvas-viewport-render.js', '../../web/js/modules/asset-manager/media-canvas-viewport.js', '../../web/js/modules/asset-manager/lut.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
+const manager = [
+    '../../web/js/modules/asset-manager.js',
+    '../../web/js/modules/asset-manager/organize.js',
+    '../../web/js/modules/asset-manager/organize-batch-ops.js',
+    '../../web/js/modules/asset-manager/organize-boards-render.js',
+    '../../web/js/modules/asset-manager/organize-boards.js',
+    '../../web/js/modules/asset-manager/organize-dialogs.js',
+    '../../web/js/modules/asset-manager/organize-folders-actions.js',
+    '../../web/js/modules/asset-manager/organize-folders-render.js',
+    '../../web/js/modules/asset-manager/organize-folders.js',
+    '../../web/js/modules/asset-manager/organize-libraries-render.js',
+    '../../web/js/modules/asset-manager/organize-libraries.js',
+    '../../web/js/modules/asset-manager/organize-projects.js',
+    '../../web/js/modules/asset-manager/organize-prompts.js',
+    '../../web/js/modules/asset-manager/organize-state.js',
+    '../../web/js/modules/asset-manager/preview.js',
+    '../../web/js/modules/asset-manager/preview-audio.js',
+    '../../web/js/modules/asset-manager/preview-batch-jobs.js',
+    '../../web/js/modules/asset-manager/preview-comfy.js',
+    '../../web/js/modules/asset-manager/preview-document-render.js',
+    '../../web/js/modules/asset-manager/preview-document.js',
+    '../../web/js/modules/asset-manager/preview-events-actions.js',
+    '../../web/js/modules/asset-manager/preview-events-render.js',
+    '../../web/js/modules/asset-manager/preview-events.js',
+    '../../web/js/modules/asset-manager/preview-image-editor-render.js',
+    '../../web/js/modules/asset-manager/preview-image-editor.js',
+    '../../web/js/modules/asset-manager/preview-image.js',
+    '../../web/js/modules/asset-manager/preview-inspector-actions.js',
+    '../../web/js/modules/asset-manager/preview-inspector-controls.js',
+    '../../web/js/modules/asset-manager/preview-inspector-render.js',
+    '../../web/js/modules/asset-manager/preview-inspector.js',
+    '../../web/js/modules/asset-manager/preview-lightbox.js',
+    '../../web/js/modules/asset-manager/preview-state.js',
+    '../../web/js/modules/asset-manager/preview-video-actions.js',
+    '../../web/js/modules/asset-manager/preview-video-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard-render.js',
+    '../../web/js/modules/asset-manager/preview-video-storyboard.js',
+    '../../web/js/modules/asset-manager/preview-video.js',
+    '../../web/js/modules/asset-manager/media-canvas.js',
+    '../../web/js/modules/asset-manager/media-canvas-annotations.js',
+    '../../web/js/modules/asset-manager/media-canvas-events.js',
+    '../../web/js/modules/asset-manager/media-canvas-export.js',
+    '../../web/js/modules/asset-manager/media-canvas-library.js',
+    '../../web/js/modules/asset-manager/media-canvas-selection-render.js',
+    '../../web/js/modules/asset-manager/media-canvas-selection.js',
+    '../../web/js/modules/asset-manager/media-canvas-state.js',
+    '../../web/js/modules/asset-manager/media-canvas-timeline.js',
+    '../../web/js/modules/asset-manager/media-canvas-viewport-actions.js',
+    '../../web/js/modules/asset-manager/media-canvas-viewport-render.js',
+    '../../web/js/modules/asset-manager/media-canvas-viewport.js',
+    '../../web/js/modules/asset-manager/lut.js',
+    '../../web/js/modules/asset-manager/detail-drawer.js',
+    '../../web/js/modules/asset-manager/domain-gate.js',
+    '../../web/js/modules/asset-manager/image-codec-fallback.js',
+    '../../web/js/modules/asset-manager/registry-constants.js',
+    '../../web/js/modules/asset-manager/registry-directory-settings.js',
+    '../../web/js/modules/asset-manager/registry-events-board.js',
+    '../../web/js/modules/asset-manager/registry-events-click.js',
+    '../../web/js/modules/asset-manager/registry-events-folder.js',
+    '../../web/js/modules/asset-manager/registry-events-group.js',
+    '../../web/js/modules/asset-manager/registry-events-preview.js',
+    '../../web/js/modules/asset-manager/registry-events-query.js',
+    '../../web/js/modules/asset-manager/registry-events-selection.js',
+    '../../web/js/modules/asset-manager/registry-events-source.js',
+    '../../web/js/modules/asset-manager/registry-events-structure.js',
+    '../../web/js/modules/asset-manager/registry-events-tag.js',
+    '../../web/js/modules/asset-manager/registry-events-tree.js',
+    '../../web/js/modules/asset-manager/registry-events.js',
+    '../../web/js/modules/asset-manager/registry-filters-board.js',
+    '../../web/js/modules/asset-manager/registry-filters-detail.js',
+    '../../web/js/modules/asset-manager/registry-filters-facet.js',
+    '../../web/js/modules/asset-manager/registry-filters-filter.js',
+    '../../web/js/modules/asset-manager/registry-filters-folder.js',
+    '../../web/js/modules/asset-manager/registry-filters-font.js',
+    '../../web/js/modules/asset-manager/registry-filters-group.js',
+    '../../web/js/modules/asset-manager/registry-filters-list.js',
+    '../../web/js/modules/asset-manager/registry-filters-preview.js',
+    '../../web/js/modules/asset-manager/registry-filters-query.js',
+    '../../web/js/modules/asset-manager/registry-filters-rack.js',
+    '../../web/js/modules/asset-manager/registry-filters-source.js',
+    '../../web/js/modules/asset-manager/registry-filters-structure.js',
+    '../../web/js/modules/asset-manager/registry-filters-tree.js',
+    '../../web/js/modules/asset-manager/registry-filters-version.js',
+    '../../web/js/modules/asset-manager/registry-filters-virtual.js',
+    '../../web/js/modules/asset-manager/registry-filters.js',
+    '../../web/js/modules/asset-manager/registry-grid-board.js',
+    '../../web/js/modules/asset-manager/registry-grid-folder.js',
+    '../../web/js/modules/asset-manager/registry-grid-group.js',
+    '../../web/js/modules/asset-manager/registry-grid-query.js',
+    '../../web/js/modules/asset-manager/registry-grid-source.js',
+    '../../web/js/modules/asset-manager/registry-grid-structure.js',
+    '../../web/js/modules/asset-manager/registry-grid-tree.js',
+    '../../web/js/modules/asset-manager/registry-grid.js',
+    '../../web/js/modules/asset-manager/registry-helpers.js',
+    '../../web/js/modules/asset-manager/registry-index-jobs.js',
+    '../../web/js/modules/asset-manager/registry-remote-actions.js',
+    '../../web/js/modules/asset-manager/registry-render.js',
+    '../../web/js/modules/asset-manager/registry-selection-board.js',
+    '../../web/js/modules/asset-manager/registry-selection-group.js',
+    '../../web/js/modules/asset-manager/registry-selection.js',
+    '../../web/js/modules/asset-manager/registry-session.js',
+    '../../web/js/modules/asset-manager/registry-state-group.js',
+    '../../web/js/modules/asset-manager/registry-state-structure.js',
+    '../../web/js/modules/asset-manager/registry-state.js',
+    '../../web/js/modules/asset-manager/registry-structure-menu.js',
+    '../../web/js/modules/asset-manager/registry-tree-board.js',
+    '../../web/js/modules/asset-manager/registry-tree-folder.js',
+    '../../web/js/modules/asset-manager/registry-tree-group.js',
+    '../../web/js/modules/asset-manager/registry-tree-query.js',
+    '../../web/js/modules/asset-manager/registry-tree-rack.js',
+    '../../web/js/modules/asset-manager/registry-tree-structure.js',
+    '../../web/js/modules/asset-manager/registry-tree-tree.js',
+    '../../web/js/modules/asset-manager/registry-tree.js',
+].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const styles = read('web/css/pages/asset-manager.css');
 const previewModule = read('web/js/modules/asset-manager/lut-preview.js');
 
 /** QIN-580 新增代码段：用于「只读」与接线断言，避免扫到无关历史代码。
  *  QIN-591 拆分后：状态常量留主文件、函数体迁至 lut.js；段 = 主文件常量块 + lut.js 函数块保序拼接。 */
 const mediaLutSection = (() => {
-    const mainStart = manager.indexOf('const DETAIL_MEDIA_LUT_VIDEO_WIDTH = 720;');
+    const constantsSource = read('web/js/modules/asset-manager/registry-constants.js');
+    const mainStart = constantsSource.indexOf('const DETAIL_MEDIA_LUT_VIDEO_WIDTH = 720;');
     assert.ok(mainStart > 0, '找不到 QIN-580 新增代码段');
-    const mainEnd = manager.indexOf('function detailMediaCanvasItems(){', mainStart);
+    const mainEnd = constantsSource.length;
     assert.ok(mainEnd > mainStart, '找不到 QIN-580 主文件常量段结束位置');
-    const lutStart = manager.indexOf('function detailMediaLutFallbackItems(){');
+    const lutSource = read('web/js/modules/asset-manager/lut.js');
+    const lutStart = lutSource.indexOf('function detailMediaLutFallbackItems(){');
     assert.ok(lutStart > 0, '找不到 QIN-580 lut.js 函数段');
-    const end = manager.indexOf('function renderDetailLutWorkspace(source, item){', lutStart);
+    const end = lutSource.indexOf('function renderDetailLutWorkspace(source, item){', lutStart);
     assert.ok(end > lutStart, '找不到 QIN-580 代码段结束位置');
-    return `${manager.slice(mainStart, mainEnd)}\n${manager.slice(lutStart, end)}`;
+    return `${constantsSource.slice(mainStart, mainEnd)}\n${lutSource.slice(lutStart, end)}`;
 })();
 
 const pixelAt = (frame, x, y) => {
@@ -345,12 +470,16 @@ test('QIN-580：LUT 不计入资产总量，但保留顶栏导航卡（排在提
     // 主渲染分发统一收口到 renderActiveAssetView() 后，按 qin-547 / qin-578 同口径改为
     // 等价行为断言：真实执行汇聚点，断言 LUT 看板确实调用 renderLutManager；不删除、不 skip、不削弱。
     const lutHost = await createAssetViewHost({tab: 'lut'});
-    // LUT 页独有的空态文案只由 renderLutManager 输出：出现即证明该看板走的是 LUT 渲染器。
-    assert.ok(
-        lutHost.root.innerHTML.includes('暂无 LUT'),
-        'LUT 看板应由主渲染分发执行 renderLutManager',
-    );
-    lutHost.dispose();
+    try {
+        // LUT 页独有的空态文案只由 renderLutManager 输出：出现即证明该看板走的是 LUT 渲染器。
+        await waitFor(() => lutHost.root.innerHTML.includes('暂无 LUT'));
+        assert.ok(
+            lutHost.root.innerHTML.includes('暂无 LUT'),
+            'LUT 看板应由主渲染分发执行 renderLutManager',
+        );
+    } finally {
+        lutHost.dispose();
+    }
     assert.match(manager, /function renderLutManager\(\)\{/);
     assert.match(manager, /function lutLibraryAssets\(\)\{/);
     assert.match(manager, /registryAssetCategory\(item\) === 'lut'/);
