@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import { readCssAggregate } from './css-aggregate.mjs';
 
-const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
+const vaultCss = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
 const cleanVaultCss = vaultCss.replace(/\/\*[\s\S]*?\*\//g, '');
 const managerJs = [
                 '../../web/js/modules/asset-manager/registry-session.js', '../../web/js/modules/asset-manager/registry-events-folder.js', '../../web/js/modules/asset-manager/registry-events.js',

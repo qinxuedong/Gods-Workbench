@@ -14,9 +14,10 @@ import {
   readEpisodePipelineBundle,
   readProductionControllerBundle,
 } from './production-bundle-harness.mjs';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const ROOT = process.cwd();
-const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const read = rel => readCssAggregate(ROOT, rel);
 
 function extractFunctionSource(source, fnName) {
   const sigRe = new RegExp(`(?:async\\s+)?function\\s+${fnName}\\s*\\(`);

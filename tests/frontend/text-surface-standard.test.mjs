@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -616,13 +617,11 @@ describe('QIN-779 GWTextSurface Shift+滚轮缩放、持久化与作用域仲裁
   });
 
   test('旧底座与分集流水线 CSS 彻底移除冷蓝灰强制覆盖与 textarea 字号锁死', () => {
-    const hds = fs.readFileSync(
+    const hds = readCssAggregate(
       path.join(REPO_ROOT, 'web/css/base/hardware-design-system.css'),
-      'utf8',
     );
-    const ep = fs.readFileSync(
+    const ep = readCssAggregate(
       path.join(REPO_ROOT, 'web/css/pages/episode-pipeline.css'),
-      'utf8',
     );
     // hardware-design-system.css 表单文本控件不得再绑定 --sf-raised !important
     assert.doesNotMatch(

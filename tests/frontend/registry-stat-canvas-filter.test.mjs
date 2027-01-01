@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extractCssBlocks, readCssAggregate } from './css-aggregate.mjs';
 
 // QIN-563（GitHub #636）：统计条「其他」与「画布」同排等宽、单击「画布」直接筛选全部画布资产。
 // 静态契约：断言渲染模板与生效样式表的结构事实。
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(root, relativePath);
 
 const js = [
     '../../web/js/modules/asset-manager.js',
@@ -102,15 +103,16 @@ const vaultCss = read('web/css/pages/asset-vault.css');
 // ---- AC1：统计条同排等宽 ----
 
 // 13 卡同排：「其他」仍紧随「画布」且不再换行。QIN-694 后以固有最小宽为下限，空间充裕时主卡更宽、其余同宽。
-const statsBlock = vaultCss.match(/body\.gw-signal\.gw-page--asset-manager \.registry-overview-stats \{([\s\S]*?)\n\}/);
-assert.ok(statsBlock, 'asset-vault.css 必须定义概览统计网格');
-assert.match(statsBlock[1], /grid-template-columns:\s*minmax\(max-content, 2fr\) repeat\(12, minmax\(max-content, \.95fr\)\);/, '统计条应为 13 卡单排，并以固有最小宽为下限');
-assert.match(statsBlock[1], /--registry-stat-gap-count: 12;/, '13 列应对应 12 个间距');
+const statsBlocks = extractCssBlocks(vaultCss, /body\.gw-signal\.gw-page--asset-manager \.registry-overview-stats\s*\{/g);
+assert.ok(statsBlocks.length > 0, 'asset-vault.css 必须定义概览统计网格');
+const statsBody = statsBlocks.map((b) => b.body).join('\n');
+assert.match(statsBody, /grid-template-columns:\s*minmax\(max-content, 2fr\) repeat\(12, minmax\(max-content, \.95fr\)\);/, '统计条应为 13 卡单排，并以固有最小宽为下限');
+assert.match(statsBody, /--registry-stat-gap-count: 12;/, '13 列应对应 12 个间距');
 // 8px 间距保持；2/3 公式仍作为空间充裕时的收束，而不再永远钉死行宽。
-assert.match(statsBlock[1], /--registry-stat-gap: 8px;/, '卡间距令牌应固定为 8px');
-assert.match(statsBlock[1], /gap: var\(--registry-stat-gap\);/, '卡间距必须沿用 8px 令牌');
+assert.match(statsBody, /--registry-stat-gap: 8px;/, '卡间距令牌应固定为 8px');
+assert.match(statsBody, /gap: var\(--registry-stat-gap\);/, '卡间距必须沿用 8px 令牌');
 assert.match(
-  statsBlock[1],
+  statsBody,
   /calc\(\(100% - var\(--registry-stat-gap\) \* var\(--registry-stat-gap-count\)\) \* 2 \/ 3 \+ var\(--registry-stat-gap\) \* var\(--registry-stat-gap-count\)\)/,
   '空间充裕时仍使用 QIN-531 的 2/3 收束公式'
 );

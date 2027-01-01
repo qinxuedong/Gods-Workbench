@@ -4,9 +4,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, spawn } from 'node:child_process';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+const readRepo = (rel) => readCssAggregate(ROOT, rel);
 const TEST_FILE_REL = 'tests/frontend/asset-vault-narrow-grid-and-light-contrast.test.mjs';
 
 test('QIN-810 静态门禁: 窄屏单列规则覆盖三子页且优先级与源码顺序胜出，亮色元数据使用语义 Token', () => {

@@ -82,6 +82,7 @@ tests/frontend/collect-provenance.test.mjs
 tests/frontend/comfy-detail.test.mjs
 tests/frontend/content-labels.test.mjs
 tests/frontend/coverflow-visual.test.mjs
+tests/frontend/css-aggregate.mjs
 tests/frontend/css-layer-and-tokens.test.mjs
 tests/frontend/custom-library-rack.test.mjs
 tests/frontend/dedup-full-sha.test.mjs

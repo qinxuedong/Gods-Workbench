@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const html = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 const controller = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
@@ -24,7 +25,7 @@ const manager = [        '../../web/js/modules/asset-manager/registry-events.js'
         '../../web/js/modules/asset-manager/detail-drawer.js', '../../web/js/modules/asset-manager/registry-events-structure.js', '../../web/js/modules/asset-manager/registry-tree-query.js',
         '../../web/js/modules/asset-manager/registry-grid-structure.js', '../../web/js/modules/asset-manager/organize.js', '../../web/js/modules/asset-manager/organize-batch-ops.js', '../../web/js/modules/asset-manager/organize-boards-render.js', '../../web/js/modules/asset-manager/organize-boards.js', '../../web/js/modules/asset-manager/organize-dialogs.js', '../../web/js/modules/asset-manager/organize-folders-actions.js', '../../web/js/modules/asset-manager/organize-folders-render.js', '../../web/js/modules/asset-manager/organize-folders.js', '../../web/js/modules/asset-manager/organize-libraries-render.js', '../../web/js/modules/asset-manager/organize-libraries.js', '../../web/js/modules/asset-manager/organize-projects.js', '../../web/js/modules/asset-manager/organize-prompts.js', '../../web/js/modules/asset-manager/organize-state.js'].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
 const tokens = readFileSync(new URL('../../web/css/base/hardware-tokens.css', import.meta.url), 'utf8');
-const designSystem = readFileSync(new URL('../../web/css/base/hardware-design-system.css', import.meta.url), 'utf8');
+const designSystem = readCssAggregate(new URL('../../web/css/base/hardware-design-system.css', import.meta.url));
 
 test('AC1: 结构统一为一棵资源库树，去掉「资源入口」与「挂载文件夹」分段', () => {
   // 1. 顶部总览卡与新建资源库按钮

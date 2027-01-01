@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const repoRoot = process.cwd();
 const read = (relativePath) =>
-  readFileSync(path.join(repoRoot, relativePath), "utf8");
+  readCssAggregate(repoRoot, relativePath);
 
 const assetManager = [        '../../web/js/modules/asset-manager/registry-filters-folder.js', '../../web/js/modules/asset-manager/registry-filters-rack.js', '../../web/js/modules/asset-manager/registry-filters.js',
         '../../web/js/modules/asset-manager/registry-events-structure.js', '../../web/js/modules/asset-manager/detail-drawer.js', '../../web/js/modules/asset-manager/registry-filters-board.js',

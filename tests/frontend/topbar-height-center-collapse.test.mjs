@@ -32,10 +32,11 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
-const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
+const read = rel => readCssAggregate(ROOT, rel);
 
 const PRODUCTION_MEASURED_HEIGHT_PX = 42;
 const PAGES = ['assets', 'index', 'projects', 'production',

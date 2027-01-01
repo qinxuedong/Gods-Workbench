@@ -25,6 +25,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 
 const MANAGER = [
@@ -46,7 +47,7 @@ const MANAGER = [
                 '../../web/js/modules/asset-manager/registry-events-preview.js', '../../web/js/modules/asset-manager/registry-selection-group.js', '../../web/js/modules/asset-manager/registry-state-group.js',
                 '../../web/js/modules/asset-manager/registry-grid-structure.js', '../../web/js/modules/asset-manager/registry-events-tag.js', '../../web/js/modules/asset-manager/registry-session.js'
             ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
-const CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 function functionSource(name) {
     const start = MANAGER.indexOf(`function ${name}(`);

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import { readCssAggregate } from './css-aggregate.mjs';
 
-const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
+const read = relative => readCssAggregate(new URL(`../../${relative}`, import.meta.url));
 const manager = [        '../../web/js/modules/asset-manager/registry-filters-facet.js', '../../web/js/modules/asset-manager/registry-session.js', '../../web/js/modules/asset-manager/registry-filters-font.js',
         '../../web/js/modules/asset-manager/registry-filters-source.js', '../../web/js/modules/asset-manager/registry-filters-tree.js', '../../web/js/modules/asset-manager/registry-grid-query.js',
         '../../web/js/modules/asset-manager/registry-events-structure.js', '../../web/js/modules/asset-manager/registry-filters-board.js', '../../web/js/modules/asset-manager/registry-directory-settings.js',

@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
+import { extractMediaBlocks, readCssAggregate } from './css-aggregate.mjs';
 // UI 治理门禁：按钮契约、虹彩微球真源、左侧总线结构、表面 token。
 // 与排版门禁 (typography-governance.test.mjs) 并存，互不覆盖。
 const root=path.resolve(import.meta.dirname,'../..');
-const read=p=>readFileSync(path.join(root,p),'utf8');
+const read=p=>readCssAggregate(root, p);
 const walk=p=>readdirSync(p,{withFileTypes:true}).flatMap(x=>x.isDirectory()?(x.name==='vendor'?[]:walk(path.join(p,x.name))):[path.join(p,x.name)]);
 const pages=['index.html','projects.html','production.html','agents.html','storyboard.html','assets.html','collab.html','workflow.html','settings.html'].map(n=>'web/pages/'+n);
 const relativeLuminance=hex=>{
@@ -162,7 +163,7 @@ test('金色主键hover与active显式保留金色材质，按压只产生内凹
 
 test('减少动效覆盖每个公开别名及其按压位移',()=>{
   const css=read('web/css/base/hardware-buttons.css');
-  const reducedMotion=css.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/)?.[1]||'';
+  const reducedMotion=extractMediaBlocks(css,/\(\s*prefers-reduced-motion:\s*reduce\s*\)/).map(b=>b.body).join('\n');
   const transitionRule=reducedMotion.match(/:is\(([^)]*)\) \{ transition:none !important/ )?.[1]||'';
   const transformRule=reducedMotion.match(/:is\(([^)]*)\):is\(:hover,:active,.is-firing\) \{ transform:none !important/)?.[1]||'';
   for(const alias of ['primary-ignite','btn-tactile-compound','hw-btn-compound','btn-pill-disabled','btn-abort-carmine','btn-override-carmine']){

@@ -4,6 +4,7 @@ import test from 'node:test';
 import {runInNewContext} from 'node:vm';
 import {setTimeout as nodeSetTimeout} from 'node:timers';
 import {openAssetModuleHost, findJsFunctionEnd} from './asset-view-harness.mjs';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const html = readFileSync(new URL('../../web/pages/assets.html', import.meta.url), 'utf8');
 const shell = readFileSync(new URL('../../web/js/controllers/assets-controller.js', import.meta.url), 'utf8');
@@ -85,8 +86,8 @@ const manager = [
     '../../web/js/modules/asset-manager/registry-tree-tree.js',
     '../../web/js/modules/asset-manager/registry-tree.js',
 ].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
-const managerCss = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const vaultCss = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
+const managerCss = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 function functionSource(name){
     const start = manager.indexOf(`function ${name}(`);

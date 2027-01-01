@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAssetViewHost } from './asset-view-harness.mjs';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ASSETS_HTML = fs.readFileSync(path.join(ROOT, 'web/pages/assets.html'), 'utf8');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'web/pages/index.html'), 'utf8');
-const ASSET_MANAGER_CSS = fs.readFileSync(path.join(ROOT, 'web/css/pages/asset-manager.css'), 'utf8');
+const ASSET_MANAGER_CSS = readCssAggregate(path.join(ROOT, 'web/css/pages/asset-manager.css'));
 
 const wait = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
 

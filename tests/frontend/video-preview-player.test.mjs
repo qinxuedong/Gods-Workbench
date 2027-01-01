@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createAssetViewHost, wait } from './asset-view-harness.mjs';
+import { readCssAggregate } from './css-aggregate.mjs';
 
-const ASSET_MANAGER_CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const ASSET_MANAGER_CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 function dispatchBubbling(document,target,event){
     event.target=target;

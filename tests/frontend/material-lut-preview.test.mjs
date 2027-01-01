@@ -11,8 +11,9 @@ import {
     mediaToLutSample,
     parseCubeLut,
 } from '../../web/js/modules/asset-manager/lut-preview.js';
+import { readCssAggregate } from './css-aggregate.mjs';
 
-const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
+const read = relative => readCssAggregate(new URL(`../../${relative}`, import.meta.url));
 
 async function waitFor(predicate, timeout = 5000) {
     const deadline = Date.now() + timeout;

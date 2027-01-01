@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import path from 'node:path';
+import { readCssAggregate } from './css-aggregate.mjs';
 const root=path.resolve(import.meta.dirname,'../..');
-const read=p=>readFileSync(path.join(root,p),'utf8');
+const read=p=>readCssAggregate(root, p);
 const walk=p=>readdirSync(p,{withFileTypes:true}).flatMap(x=>x.isDirectory()?(x.name==='vendor'?[]:walk(path.join(p,x.name))):[path.join(p,x.name)]);
 const files=walk(path.join(root,'web')).filter(p=>/\.(css|html|js)$/.test(p));
 // 例外只允许具体声明形态，不以整个业务文件豁免；生成快照另行检查未被页面使用。
