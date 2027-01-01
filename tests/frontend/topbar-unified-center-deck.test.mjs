@@ -169,8 +169,8 @@ test('AC2 CSS 锁定 42px 高度、垂直居中、状态节点禁省略号且无
   const css = read('web/css/base/hardware-design-system.css');
   assert.match(css, /--gw-topbar-msg-height:\s*42px/);
   assert.match(css, /\.topbar-master-deck \[data-gw-topbar-status\]\s*\{[\s\S]{0,280}?display:\s*inline-flex[\s\S]{0,120}?align-items:\s*center/);
-  assert.match(css, /\.topbar-master-deck \[data-gw-topbar-status\]\s*\{[\s\S]{0,360}?text-overflow:\s*clip\s*!important/);
-  assert.match(css, /\.topbar-master-deck \[data-gw-topbar-status\] \[data-gw-topbar-runner\]\s*\{[\s\S]{0,260}?display:\s*inline-block[\s\S]{0,180}?overflow:\s*visible\s*!important/);
+  assert.match(css, /\.topbar-master-deck \[data-gw-topbar-status\]\s*\{[\s\S]{0,360}?text-overflow:\s*clip/);
+  assert.match(css, /\.topbar-master-deck \[data-gw-topbar-status\] \[data-gw-topbar-runner\]\s*\{[\s\S]{0,260}?display:\s*inline-block[\s\S]{0,180}?overflow:\s*visible/);
   assert.match(css, /\.topbar-master-deck \[data-gw-topbar-status\]\[data-gw-topbar-tone="info"\]/);
   assert.match(css, /\.topbar-master-deck \[data-gw-topbar-status\]\[data-gw-topbar-tone="success"\]/);
   assert.match(css, /\.topbar-master-deck \[data-gw-topbar-status\]\[data-gw-topbar-tone="warning"\]/);

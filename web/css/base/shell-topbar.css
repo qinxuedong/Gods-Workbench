@@ -1,0 +1,610 @@
+/* 主工作台顶栏、导航胶囊与壳层排版 */
+@layer gw-components {
+  /*
+    GW-UI-SHELL-01: Workbench shell geometry. Keep nav controls stable while
+     route content changes; page-specific markup may only change active state.
+    */
+  /*
+    全站顶栏操作/提示信息栏（GW-UI-TOPBAR-01） =====
+     黑金固定居中主屏 + 脉冲点 + 纯中文模块标题 + 分隔线 + 状态文案 + 可选内联动作按钮；
+     超长文字仅走从右向左跑马灯滚动，不用省略号；常驻零位移、无 15s 收起与跳动。
+    */
+  .topbar-master-deck {
+      --gw-topbar-msg-height: 42px;
+      --gw-topbar-text-fade-ms: 150ms;
+    }
+  .topbar-master-deck .gw-topbar-msg-slot {
+      min-width: 0;
+      flex: 0 1 auto;
+      max-width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+  .topbar-master-deck .gw-topbar-msg-slot.is-centered {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 5;
+      margin-left: 0;
+      margin-right: 0;
+    }
+  .topbar-master-deck .gw-topbar-msg-bar {
+      height: var(--gw-topbar-msg-height, 42px);
+      min-height: var(--gw-topbar-msg-height, 42px);
+      min-width: var(--gw-topbar-min-width, 258px); /* 实测改前 assets 中条含箭头 257.578125px，向上取整不得改窄 */
+      max-width: 100%;
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+  .topbar-master-deck .gw-topbar-msg-bar > div {
+      height: 100%;
+      width: 100%;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      transition: opacity var(--gw-topbar-text-fade-ms, 150ms) cubic-bezier(0.4, 0, 0.2, 1);
+    }
+  .topbar-master-deck .gw-topbar-msg-bar:focus-visible {
+      outline: 2px solid var(--gw-focus-color, var(--gold-primary));
+      outline-offset: 2px;
+    }
+  /* 项目页（剧集制片 / 工作流）：项目标题收进中心主屏，左右外侧仅保留对称圆形切项目键帽。 */
+  .topbar-master-deck [data-gw-topbar-project-slot] {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+  .topbar-master-deck [data-gw-topbar-project-slot] > * {
+      margin-left: 0;
+    }
+  .topbar-master-deck [data-gw-topbar-project-slot] > .btn-hw-round {
+      flex: 0 0 auto;
+    }
+  .topbar-master-deck [data-gw-topbar-project-slot].is-narrow > .gw-topbar-msg-bar {
+      flex: 1 1 auto;
+    }
+  /*
+    页名允许收缩：原 markup 的 shrink-0 会在空间不足时把状态节点挤到 0 宽，
+     长文案既看不见也滚不动（审核复核 18 个样例）。状态节点自身不用省略号。
+    */
+  .topbar-master-deck [data-gw-topbar-title] {
+      min-width: 0;
+      flex: 0 1 auto;
+      flex-shrink: 10;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: 1.4;
+    }
+  .topbar-master-deck [data-gw-topbar-status] {
+      position: relative;
+      color: var(--gold-light);
+      display: inline-flex;
+      align-items: center;
+      height: 100%;
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: clip; /* 超长状态文案使用跑马灯滚动，不用省略号截断 */
+      white-space: nowrap;
+      line-height: 1.4;
+    }
+  .topbar-master-deck [data-gw-topbar-status] [data-gw-topbar-runner] {
+      display: inline-block;
+      overflow: visible;
+      text-overflow: clip;
+      white-space: nowrap;
+      vertical-align: middle;
+      will-change: transform;
+    }
+  .topbar-master-deck [data-gw-topbar-status][data-gw-topbar-tone="info"] { color: var(--gold-light); }
+  .topbar-master-deck [data-gw-topbar-status][data-gw-topbar-tone="success"] { color: var(--gw-success); }
+  .topbar-master-deck [data-gw-topbar-status][data-gw-topbar-tone="warning"] { color: var(--gw-warning); }
+  .topbar-master-deck [data-gw-topbar-status][data-gw-topbar-tone="danger"],
+    .topbar-master-deck [data-gw-topbar-status].is-danger { color: var(--gw-error); }
+  .topbar-master-deck .gw-topbar-action-btn {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 24px;
+      padding: 0 10px;
+      margin-left: 8px;
+      border-radius: 4px;
+      border: 1px solid var(--accent-line, var(--gold-bronze));
+      background: var(--gold-dim);
+      color: var(--gold-ink, var(--gold-light));
+      font-size: var(--gw-type-button-sm, 11px);
+      font-weight: var(--gw-weight-bold, 700);
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease;
+    }
+  .topbar-master-deck .gw-topbar-action-btn:hover {
+      background: var(--gold-glow);
+      border-color: var(--gold-primary);
+    }
+  .topbar-master-deck .gw-topbar-action-btn:focus-visible {
+      outline: 2px solid var(--gw-focus-color, var(--gold-primary));
+      outline-offset: 2px;
+    }
+  .topbar-master-deck [data-gw-topbar-status][data-gw-topbar-scrolling="1"] [data-gw-topbar-runner] {
+      animation: gw-topbar-marquee var(--gw-topbar-scroll-duration, 8s) linear infinite;
+    }
+  /* 极窄屏且左簇吃满空隙时，让非仪表的状态徽章退位给中条（不遮挡 CPU/RAM 仪表）。 */
+  .topbar-master-deck.is-topbar-starved [data-gw-topbar-yield="narrow"] {
+      display: none;
+    }
+  /* 空间不足以容纳最小可视状态时收起页名与分隔线，保留脉冲点 + 可滚动文案。 */
+  .topbar-master-deck .gw-topbar-msg-bar.is-compact [data-gw-topbar-title],
+    .topbar-master-deck .gw-topbar-msg-bar.is-compact [data-gw-topbar-divider] {
+      display: none;
+    }
+  .topbar-master-deck .gw-topbar-msg-bar.is-compact [data-gw-topbar-status] {
+      margin-left: 0;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+  .topbar-master-deck { min-height:116px; height:116px; }
+  .topbar-master-deck .recessed-deck-slot { min-height:44px; height:44px; }
+  .topbar-master-deck #navPillsGroup { gap:8px; align-items:center; }
+  .topbar-master-deck .nav-pill-btn {
+      box-sizing:border-box; height:40px; min-height:40px;
+      padding:0 20px; display:inline-flex; align-items:center;
+      justify-content:center; line-height:1; white-space:nowrap;
+      font-size:var(--gw-type-button-md); font-weight:700; flex:0 0 auto;
+      gap:6px;
+    }
+  /* GW-BTN-01 / GW-BTN-02 / GW-ORB-01：实现与兼容类统一在hardware-buttons.css。 */
+  /* GW-TYPE-01：默认字号继承与显式角色在hardware-tokens中，禁止星号覆盖。 */
+  .gw-shell :where(h1, .page-title, .hero-title, [data-type="title"]) { font-family:var(--gw-font-display); font-size:var(--gw-type-headline-md); line-height:var(--gw-leading-headline-md); font-weight:var(--gw-weight-bold); letter-spacing:var(--gw-tracking-headline-md); }
+  .gw-shell :where(small, [data-type="meta"], [data-type="caption"]) { font-size:var(--gw-type-body-sm); line-height:var(--gw-leading-body-sm); font-weight:var(--gw-weight-regular); }
+  /* GW-GRID-01: shared outer rhythm, rows, and level-2 zebra surface. */
+  .gw-workbench { padding-inline: var(--gw-space-outer); }
+  .gw-workbench :where(.page-shell, .workspace-shell, .page-content, .main-content, .content-shell) {
+      margin-block: var(--gw-space-section);
+    }
+  .gw-workbench :where(table tbody tr, [role="row"], .list-row, .table-row) {
+      height: var(--gw-row-height);
+      min-height: var(--gw-row-height);
+    }
+  .gw-workbench :where(table tbody tr:nth-child(even), [role="row"]:nth-child(even), .list-row:nth-child(even), .table-row:nth-child(even)) {
+      background-color: var(--gw-zebra-2);
+    }
+  .topbar-master-deck #navPillsGroup .nav-pill-btn {
+      width: auto;
+      min-width: 64px;
+      padding: 0 20px;
+    }
+  .topbar-master-deck #storyboardNavCanvas { width: auto; min-width: 100px; }
+  .topbar-master-deck .nav-pill-btn svg,
+    .topbar-master-deck .nav-pill-btn [data-lucide] { width: 16px; height: 16px; flex: 0 0 16px; }
+  .topbar-master-deck .hw-fader-track-horizontal { height: 6px; flex: 0 0 auto; }
+  .topbar-master-deck .hw-mini-knob-box { width: 36px; height: 42px; flex: 0 0 36px; }
+  .topbar-master-deck .master-deck-upper { min-width: 0; }
+  .topbar-master-deck .master-deck-upper-right { gap: 8px; }
+  .topbar-master-deck #masterDeckDate { display: inline-flex; visibility: visible; position: relative; z-index: 60; }
+  /* 顶栏控件字号与清晰度对齐图1 (禁止不可读微型字) */
+  .topbar-master-deck #masterDeckClock,
+    .topbar-master-deck #masterDeckDate {
+      font-family: var(--gw-font-mono);
+      font-size:var(--gw-type-body-md);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+  .topbar-master-deck #gwOnlineStatus {
+      font-size:var(--gw-type-body-sm);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+  .topbar-master-deck [data-gw-header-prefix] {
+      font-size:var(--gw-type-body-sm);
+      font-weight: 700;
+    }
+  .topbar-master-deck :is(#gpuUtilReadout, #gpuVramReadout, #cpuValText, #ramValText) {
+      font-family: var(--gw-font-mono);
+      font-size:var(--gw-type-body-sm);
+      font-weight: 700;
+    }
+  .topbar-master-deck .recessed-deck-slot span:not(.nav-pill-btn *) {
+      font-size:var(--gw-type-body-sm);
+      font-weight: 700;
+    }
+  .gw-calendar-unscheduled { margin-top:18px; padding-top:14px; border-top:1px solid rgba(255,255,255,.10); }
+  .gw-calendar-unscheduled h3 { margin:0 0 9px; color:var(--gold-primary); font:700 var(--gw-type-body-sm)/1.2 var(--gw-font-mono); letter-spacing:0; text-transform:none; }
+  .gw-calendar-unscheduled > div { display:flex; flex-wrap:wrap; gap:8px; }
+  .gw-calendar-unscheduled button { min-width:220px; max-width:100%; display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding:9px 11px; border:1px solid rgba(255,255,255,.12); border-radius:8px; background:#0c1017; color:var(--gw-text); cursor:pointer; text-align:left; }
+  .gw-calendar-unscheduled button:hover, .gw-calendar-unscheduled button:focus-visible { border-color:rgba(223,195,132,.65); color:var(--gold-light); outline:2px solid rgba(223,195,132,.2); outline-offset:1px; }
+  .gw-calendar-unscheduled button span { overflow:hidden; width:100%; font:600 var(--gw-type-body-sm)/1.25 var(--gw-font-body); text-overflow:ellipsis; white-space:nowrap; }
+  .gw-calendar-unscheduled button small { color:var(--gw-text-faint); font:500 var(--gw-type-body-sm)/1 var(--gw-font-mono); }
+  .gw-shell-trash { position:relative; width:36px; height:42px; display:flex; flex-direction:column; align-items:center; justify-content:center; color:var(--gw-keycap-gold); flex:0 0 36px; }
+  .gw-shell-trash .hw-mini-knob { width:30px; height:30px; }
+  .gw-shell-trash .hw-mini-knob-inner { width:20px; height:20px; }
+  .gw-shell-trash .gw-shell-trash-badge { position:absolute; top:0; right:-2px; min-width:20px; min-height:20px; padding:0 3px; border-radius:99px; background:#ef4444; color:#fff; border:1px solid var(--gw-surface-bg); font:700 var(--gw-type-body-sm)/var(--gw-leading-body-sm) var(--gw-font-mono); text-align:center; }
+  .gw-shell-trash:focus-visible { outline:2px solid var(--gw-keycap-gold); outline-offset:2px; }
+  .gw-shell-theme-toggle { position:relative; width:36px; height:36px; display:flex; align-items:center; justify-content:center; color:var(--gold-primary); flex:0 0 36px; }
+  .gw-shell-theme-toggle:focus-visible { outline:2px solid var(--gold-primary); outline-offset:2px; }
+  html[data-theme="light"] body .gw-shell-theme-toggle { color:var(--gold-ink); }
+  html[data-theme="light"] body .gw-shell-theme-toggle:focus-visible { outline-color:var(--gold-ink); }
+  .gw-shell-right { display:flex; align-items:center; gap:12px; flex:0 0 auto; height:44px; }
+  .gw-shell-right .gw-shell-fader { display:flex; align-items:center; gap:8px; font:700 var(--gw-type-body-sm)/1 var(--gw-font-mono); color:var(--gw-text-muted); }
+  .gw-shell-right .gw-shell-fader-track { width:96px; height:6px; }
+  /* GW-CARD-SELECT-01: shared selected state for side-nav controls and cards. */
+  .topbar-master-deck ~ * .tree-node-card,
+    .topbar-master-deck ~ * [data-section],
+    .topbar-master-deck ~ * .project-card-item,
+    .topbar-master-deck ~ * .project-hardware-card,
+    .topbar-master-deck ~ * [data-card-selectable] {
+      position:relative;
+      color:var(--gw-text);
+      background:linear-gradient(180deg,#11151d 0%,#080a0f 100%);
+      border-color:rgba(255,255,255,.10);
+      transition:color .16s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease;
+    }
+  .topbar-master-deck ~ * .tree-node-card:hover,
+    .topbar-master-deck ~ * [data-section]:hover,
+    .topbar-master-deck ~ * .project-card-item:hover,
+    .topbar-master-deck ~ * .project-hardware-card:hover,
+    .topbar-master-deck ~ * [data-card-selectable]:hover { color:var(--gw-keycap-gold); border-color:rgba(223,195,132,.42); }
+  .topbar-master-deck ~ * .tree-node-card.active,
+    .topbar-master-deck ~ * [data-section].active,
+    .topbar-master-deck ~ * .project-card-item.active,
+    .topbar-master-deck ~ * .project-card-item.selected,
+    .topbar-master-deck ~ * .project-hardware-card.active,
+    .topbar-master-deck ~ * .project-hardware-card.selected,
+    .topbar-master-deck ~ * [data-card-selectable].is-selected,
+    .topbar-master-deck ~ * [data-card-selectable][aria-selected="true"] {
+      color:var(--gw-keycap-gold);
+      background:linear-gradient(180deg,#1b202b 0%,#0b0e15 100%);
+      border-color:rgba(223,195,132,.78);
+      box-shadow:0 0 14px rgba(223,195,132,.24), inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(223,195,132,.18);
+    }
+  .topbar-master-deck ~ * .champagne-card.is-selected,
+    .topbar-master-deck ~ * .champagne-card.selected,
+    .topbar-master-deck ~ * [data-selected="true"] {
+      position:relative;
+      color:var(--gw-keycap-gold);
+      border-color:rgba(223,195,132,.78);
+      box-shadow:0 0 14px rgba(223,195,132,.24), inset 0 0 0 1px rgba(223,195,132,.18);
+    }
+  .topbar-master-deck ~ * .champagne-card.is-selected::before,
+    .topbar-master-deck ~ * .champagne-card.selected::before,
+    .topbar-master-deck ~ * [data-selected="true"]::before {
+      content:""; position:absolute; left:0; top:8px; bottom:8px; width:3px;
+      border-radius:0 3px 3px 0; background:var(--gw-keycap-gold); box-shadow:0 0 9px rgba(223,195,132,.95); pointer-events:none;
+    }
+  .topbar-master-deck ~ * .tree-node-card.active::before,
+    .topbar-master-deck ~ * [data-section].active::before,
+    .topbar-master-deck ~ * .project-card-item.active::before,
+    .topbar-master-deck ~ * .project-card-item.selected::before,
+    .topbar-master-deck ~ * .project-hardware-card.active::before,
+    .topbar-master-deck ~ * .project-hardware-card.selected::before,
+    .topbar-master-deck ~ * [data-card-selectable].is-selected::before,
+    .topbar-master-deck ~ * [data-card-selectable][aria-selected="true"]::before {
+      content:"";
+      position:absolute;
+      left:0;
+      top:8px;
+      bottom:8px;
+      width:3px;
+      border-radius:0 3px 3px 0;
+      background:linear-gradient(180deg,var(--gw-keycap-flare) 0%,var(--gw-keycap-gold) 100%);
+      box-shadow:0 0 9px rgba(223,195,132,.95);
+      pointer-events:none;
+    }
+  .topbar-master-deck ~ * .tree-node-card.active > *,
+    .topbar-master-deck ~ * [data-section].active > *,
+    .topbar-master-deck ~ * .project-card-item.active > *,
+    .topbar-master-deck ~ * .project-card-item.selected > *,
+    .topbar-master-deck ~ * .project-hardware-card.active > *,
+    .topbar-master-deck ~ * .project-hardware-card.selected > * { color:var(--gw-keycap-gold); }
+  .topbar-master-deck ~ * .tree-node-card.active *,
+    .topbar-master-deck ~ * [data-section].active *,
+    .topbar-master-deck ~ * [data-asset-category][aria-pressed="true"] *,
+    .topbar-master-deck ~ * [data-card-selectable].is-selected *,
+    .topbar-master-deck ~ * [data-card-selectable][aria-selected="true"] * { color:var(--gw-keycap-gold); }
+  .topbar-master-deck ~ * .tree-node-card { box-sizing:border-box; max-width:100%; overflow:hidden; }
+  .topbar-master-deck ~ * .tree-node-card[href],
+    .topbar-master-deck ~ * a.tree-node-card { display:flex; width:100%; }
+  .topbar-master-deck ~ * .tree-node-card > span,
+    .topbar-master-deck ~ * .tree-node-card > div:not(.card-connector-pin) { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+  /* Sidebar selection uses a complete outline; content cards retain their left rail. */
+  .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) {
+      box-sizing:border-box;
+      position:relative;
+      width:100%;
+      min-width:0;
+      max-width:100%;
+      border:1px solid rgba(255,255,255,.1);
+      border-radius:8px;
+      background:#101319;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
+      color:var(--gw-text);
+      cursor:pointer;
+      transform:none;
+      transition:border-color .16s ease,box-shadow .16s ease,color .16s ease;
+    }
+  .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) * {
+      color:inherit;
+    }
+  .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]):hover {
+      border-color:rgba(223,195,132,.4);
+    }
+  .topbar-master-deck ~ * > aside :is(.tree-node-card.active, [data-section].active, [data-asset-category][aria-pressed="true"]) {
+      background:var(--gw-surface-panel);
+      border-color:var(--gold-primary);
+      color:var(--gold-primary);
+      box-shadow:0 0 8px rgba(223,195,132,.12),inset 0 0 0 1px rgba(223,195,132,.08);
+    }
+  .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category])::before {
+      content:none;
+    }
+  .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]):focus-visible {
+      outline:2px solid var(--gold-light);
+      outline-offset:2px;
+    }
+  /* 侧边栏与树节点卡片字阶全面升阶 (对齐图1侧边栏标准：标题 14px，元数据 11.5~12px) */
+  .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) {
+      padding: 8px 12px;
+      font-size: var(--gw-type-body);
+      line-height: var(--gw-leading-body-md);
+    }
+  .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) span:not([class*="font-mono"]) {
+      font-size: var(--gw-type-body);
+    }
+  .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) span[class*="font-mono"] {
+      font-size:var(--gw-type-body-sm);
+      letter-spacing: 0.04em;
+    }
+  /* 全局数据表格与列表升阶 (表头 12px 加粗大写，表体 14px) */
+  .gw-workbench table thead th,
+    table thead th {
+      font-size:var(--gw-type-body-sm);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+  .gw-workbench table tbody td,
+    table tbody td {
+      font-size: var(--gw-type-body);
+      line-height: var(--gw-leading-body-md);
+    }
+  /* 1. 顶栏专有点阵与微距光感 (严格参考 preview-skeuomorphic-b.html) */
+  .topbar-master-deck {
+          background: #040507;
+          box-shadow:
+            0 6px 30px rgba(0,0,0,0.98),
+            0 1px 18px rgba(34,211,238,0.1),
+            0 1px 26px rgba(223,195,132,0.2);
+        }
+  /* OLED 亚像素 4px 微点阵纹理 */
+  .oled-ambient-pixel {
+          background-image: radial-gradient(#ffffff 1px, transparent 1px);
+          background-size: 4px 4px;
+          opacity: 0.22;
+        }
+  /* 顶栏底边微距环境光 */
+  .topbar-ambient-edge {
+          background: linear-gradient(90deg, transparent 0%, rgba(34,211,238,0.3) 20%, rgba(223,195,132,0.5) 50%, rgba(244,216,168,0.3) 80%, transparent 100%);
+        }
+  /* 需求1：顶栏第二栏下沉微凹跑道 (背景透明度严格设为 50%，灰色) */
+  .recessed-deck-slot {
+          background: rgba(45, 49, 58, 0.50);
+          backdrop-filter: blur(8px);
+          border: 1px solid rgba(255, 255, 255, 0.10);
+          --gw-bwt: 1px; --gw-bwr: 1px; --gw-bwb: 1px; --gw-bwl: 1px;
+          --gw-bst: solid; --gw-bsr: solid; --gw-bsb: solid; --gw-bsl: solid;
+          --gw-bct: rgba(255, 255, 255, 0.10); --gw-bcr: rgba(255, 255, 255, 0.10); --gw-bcb: rgba(255, 255, 255, 0.10); --gw-bcl: rgba(255, 255, 255, 0.10);
+          box-shadow:
+            inset 0 2px 6px rgba(0, 0, 0, 0.45),
+            inset 0 0 0 1px rgba(255, 255, 255, 0.04),
+            0 1px 0 rgba(255, 255, 255, 0.06);
+        }
+  /*
+    状态灯默认中性：data-gw-identity 缺省 / "unverified" 一律不显示绿色，
+     只有硬件遥测按真实 /api/asset-auth/status 判定为已认证时才点亮绿色。
+    */
+  .hw-avatar-keycap-status {
+          position: absolute;
+          bottom: -1px;
+          right: -1px;
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: #f59e0b;
+          border: 1.5px solid var(--gw-surface-bg);
+          --gw-bw: 1.5px; --gw-bc: var(--gw-surface-bg);
+          box-shadow: 0 0 6px #f59e0b;
+          animation: hw-avatar-status-pulse 1.6s ease-in-out infinite;
+        }
+  [data-gw-identity="authenticated"] > .hw-avatar-keycap-status {
+          background: #10b981;
+          box-shadow: 0 0 6px #10b981;
+          animation: none;
+        }
+  [data-gw-identity="unavailable"] > .hw-avatar-keycap-status {
+          background: #f43f5e;
+          box-shadow: 0 0 6px #f43f5e;
+          animation: none;
+        }
+  /*
+    GW-TOPBAR-T94 / : 响应式顶栏布局；必达控件保持在自身行内，不以固定宽度制造横向溢出。
+     三处约束配套才成立：
+     1) `.topbar-master-deck > .flex { min-width:max-content }` 会让上层机架无法收缩，右侧内容
+     被顶出顶栏（header 裁切，且不产生横向滚动条）；须以更高特异度放开。
+     2) 右端组若绝对定位贴右，中央状态位会滑到「播控 / 时钟 / 排期」下方形成同位置叠层；
+     故改为行内右对齐，既不压住中央状态位，也不再脱离文档流。
+     3) 中央状态位默认 `shrink-0` 且文案不换行，宽度不足时会把右端组挤出顶栏；
+     须允许收缩并省略，让「播控 / 时钟 / 排期」优先完整可见。
+    */
+  .topbar-master-deck > .master-deck-upper.flex {
+      min-width: 0;
+    }
+  .topbar-master-deck .master-deck-upper {
+      position: relative;
+      min-width: 0;
+    }
+  .topbar-master-deck .master-deck-upper-right {
+      position: static;
+      top: auto;
+      right: auto;
+      transform: none;
+      z-index: auto;
+      flex: 0 0 auto;
+      min-width: 0;
+    }
+  .topbar-master-deck .master-deck-upper-right #masterDeckDate {
+      position: static;
+      top: auto;
+      right: auto;
+      transform: none;
+      z-index: auto;
+    }
+  /* 中央状态位让位：可收缩、可省略；内层按键（翻页箭头）不被压缩。 */
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) {
+      min-width: 0;
+      flex: 0 1 auto;
+      overflow: hidden;
+    }
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) > div,
+    .topbar-master-deck .master-deck-upper > div:nth-child(2) > div > div {
+      min-width: 0;
+    }
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) > div {
+      overflow: hidden;
+    }
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) span {
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+  /* 精准隔离状态视口与跑马灯 runner，避免上方 span ellipsis 规则抬升 inline-block 基线或截断跑马灯。 */
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) span[data-gw-topbar-status] {
+      display: inline-flex;
+      align-items: center;
+      height: 100%;
+      overflow: hidden;
+      text-overflow: clip;
+    }
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) span[data-gw-topbar-runner] {
+      display: inline-block;
+      overflow: visible;
+      text-overflow: clip;
+      vertical-align: middle;
+    }
+  .topbar-master-deck .master-deck-upper > div:nth-child(2) button {
+      flex: 0 0 auto;
+    }
+  .topbar-master-deck .recessed-deck-slot {
+      position: relative;
+      min-width: 0;
+      overflow: hidden;
+    }
+  .topbar-master-deck .recessed-deck-slot > #navPillsGroup,
+    .topbar-master-deck .recessed-deck-slot > div:first-child {
+      min-width: 0;
+      max-width: calc(100% - 430px);
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+    }
+  .topbar-master-deck .recessed-deck-slot > #navPillsGroup::-webkit-scrollbar,
+    .topbar-master-deck .recessed-deck-slot > div:first-child::-webkit-scrollbar {
+      display: none;
+    }
+  .topbar-master-deck .recessed-deck-slot > .gw-shell-right,
+    .topbar-master-deck .recessed-deck-slot > div:last-child {
+      position: absolute;
+      top: 50%;
+      right: 10px;
+      transform: translateY(-50%);
+      z-index: 61;
+      display: flex;
+      align-items: center;
+      width: auto;
+      min-width: 0;
+      max-width: calc(100% - 920px);
+      height: 44px;
+      overflow: visible;
+      visibility: visible;
+      opacity: 1;
+    }
+  .topbar-master-deck .recessed-deck-slot > .gw-shell-right #topbarUnifiedTrashBtn,
+    .topbar-master-deck .recessed-deck-slot > div:last-child > #topbarUnifiedTrashBtn,
+    .topbar-master-deck .recessed-deck-slot > .gw-shell-right #topbarThemeToggleBtn,
+    .topbar-master-deck .recessed-deck-slot > div:last-child > #topbarThemeToggleBtn {
+      position: static;
+      display: flex;
+      width: auto;
+      height: auto;
+      min-width: 36px;
+      min-height: 36px;
+      transform: none;
+      z-index: auto;
+    }
+  /* 固定顶栏中央系统提示胶囊 */
+  /* 顶栏工作流执行器硬件状态胶囊 */
+  .telemetry-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--gw-surface-bg);
+      color: var(--gw-keycap-gold);
+      padding: 3px 9px;
+      border-radius: 4px;
+      border: 1px solid var(--gw-surface-raised);
+      font-family: var(--font-mono, monospace);
+      font-size:var(--gw-type-body-sm);
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      transition: all 0.2s ease;
+      user-select: none;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+  .telemetry-pill:hover {
+      border-color: rgba(223, 195, 132, 0.6);
+      background: #10121a;
+    }
+  .telemetry-pill b {
+      font-weight: 700;
+    }
+  .led-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+  .led-dot.led-emerald {
+      background: var(--gw-success);
+      box-shadow: 0 0 6px var(--gw-success);
+    }
+  .led-dot.led-amber {
+      background: #f59e0b;
+      box-shadow: 0 0 6px #f59e0b;
+    }
+  .led-dot.led-cyan {
+      background: #06b6d4;
+      box-shadow: 0 0 6px #06b6d4;
+    }
+  .led-dot.led-gray {
+      background: var(--gw-text-faint);
+      box-shadow: none;
+    }
+  /* 字号上调后的可达性：顶栏横向滚动，不把右端控件裁掉。 */
+  .topbar-master-deck { overflow-x:auto; overflow-y:hidden; }
+  .topbar-master-deck > .flex { min-width:max-content; }
+  .topbar-master-deck .recessed-deck-slot { min-width:max-content; }
+  :is(.gw-shell,.gw-signal) :is([role="alert"], .directory-error, .error-message) { min-width:0; overflow-wrap:anywhere; white-space:normal; }
+}

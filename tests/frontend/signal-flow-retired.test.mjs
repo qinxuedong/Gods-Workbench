@@ -62,12 +62,17 @@ function bodyClasses(html) {
   return match ? match[1].split(/\s+/).filter(Boolean) : [];
 }
 
-/** 取公共层文本：从首条 :root:where(:has(> body.gw-signal:where(.gw-legacy-signal))) 规则起算。 */
+const LAYER_END_MARKER = '/* === GW_LEGACY_SIGNAL_LAYER_END === */';
+
+/** 取公共层文本：从首条 :root:where(:has(> body.gw-signal:where(.gw-legacy-signal))) 规则起算至公共层结束标记。 */
 function layerSource() {
   const css = read('web/css/base/hardware-design-system.css');
   const at = css.indexOf(LAYER_ENTRY_RULE);
   assert.ok(at >= 0, `公共层首条规则缺失：${LAYER_ENTRY_RULE}`);
-  return css.slice(at);
+  const end = css.indexOf(LAYER_END_MARKER, at);
+  assert.ok(end > at, `公共层结束标记缺失：${LAYER_END_MARKER}`);
+  // 去掉外层 @layer gw-components 的收尾花括号，只保留公共层内部规则
+  return css.slice(at, end).replace(/\n\}\s*$/, '\n');
 }
 
 /**
@@ -338,7 +343,7 @@ test('QIN-645：旧名别名不得在 body 级以普通声明出现', () => {
     /:root:where\(:has\(> body\.gw-signal:where\(\.gw-legacy-signal\)\)\)\s*\{/,
     '语义变量与旧名别名必须落在 :root 级，否则会盖掉页面在 <html> 上的 .theme-dark',
   );
-  // 逐块扫描：body.gw-signal 规则块内的旧名别名必须带 !important（只在明色块出现）。
+  // 逐块扫描：body.gw-signal 规则块内不得以无主题限定的普通声明覆盖旧名别名（只允许 :root 或明色主题限定块）。
   const legacyNames = [
     '--strong', '--strong-text', '--accent', '--accent-soft', '--accent-line',
     '--page', '--panel', '--panel-solid', '--card', '--card-solid',
@@ -355,11 +360,10 @@ test('QIN-645：旧名别名不得在 body 级以普通声明出现', () => {
       const decl = new RegExp(`(^|;|\\s)${name}\\s*:([^;]*)`, 'g');
       let declMatch;
       while ((declMatch = decl.exec(body)) !== null) {
-        const value = declMatch[2];
         assert.match(
-          value,
-          /!important/,
-          `${selector} 在 body 级用普通声明覆盖了页面变量 ${name}，会破坏页面主题`,
+          selector,
+          /data-theme="light"|\.theme-light/,
+          `${selector} 在 body 级用无主题限定的普通声明覆盖了页面变量 ${name}，会破坏页面主题`,
         );
       }
     }
@@ -400,7 +404,7 @@ test('QIN-645：组件圆角层的 html 前缀不得被去掉或叠加', () => {
     /^html body\.gw-signal:where\(\.gw-legacy-signal\):not\(\.gw-page--home\):not\(:where\(\.gw-shell\)\) /,
     '6px 圆角层的前缀形态被改动：它会重新输给后加载的 8px 面板圆角',
   );
-  assert.match(rule, /border-radius: var\(--gw-radius-control\) !important/, '6px 取值丢失');
+  assert.match(rule, /border-radius: var\(--gw-radius-control\)/, '6px 取值丢失');
 });
 
 test('QIN-645：公共层承接暗色与明色两套语义变量', () => {
@@ -408,14 +412,15 @@ test('QIN-645：公共层承接暗色与明色两套语义变量', () => {
   // 暗色块：非首页路由继承唯一 --gw-* 暗色语义真源。
   assert.match(
     block,
-    /body\.gw-signal[^{]*:not\(\.gw-page--home\):not\(\[data-theme="light"\]\):not\(\.theme-light\)[^{]*\{[^}]*background:\s*var\(--gw-surface-bg\)\s*!important/s,
-    '缺少暗色语义变量实值块',
+    /body\.gw-signal:where\(\.gw-legacy-signal\):not\(:where\(\.gw-shell\)\)\s*\{[^}]*background:\s*var\(--gw-surface-bg\)[^}]*color:\s*var\(--gw-text\)/s,
+    '缺少暗色语义变量实值与前景取值',
   );
-  assert.match(block, /color:\s*var\(--gw-text\)\s*!important/, '缺少暗色前景取值');
   // 明色块：整套变量切浅色，且带 color-scheme。
-  assert.match(block, /html body\.gw-signal[^{]*\[data-theme="light"\]/, '缺少明色变量块');
-  assert.match(block, /--page:\s*var\(--gw-surface-bg\)\s*!important/, '缺少明色背景映射');
-  assert.match(block, /color-scheme:\s*light\s*!important/, '明色缺少 color-scheme');
+  assert.match(
+    block,
+    /html body\.gw-signal[^{]*\[data-theme="light"\][^{]*\{[^}]*color-scheme:\s*light;[^}]*--page:\s*var\(--gw-surface-bg\)/s,
+    '缺少明色变量块与背景映射/color-scheme',
+  );
 });
 
 test('QIN-645：公共层承接控件基础层', () => {
