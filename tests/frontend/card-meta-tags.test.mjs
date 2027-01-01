@@ -16,6 +16,7 @@ import {openAssetModuleHost} from './asset-view-harness.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const MANAGER = [
     '../../web/js/modules/asset-manager.js',
@@ -82,8 +83,8 @@ const MANAGER = [
     '../../web/js/modules/asset-manager/registry-tree-tree.js',
     '../../web/js/modules/asset-manager/registry-tree.js',
 ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
-const CARD_CSS = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
-const VAULT_CSS = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
+const CARD_CSS = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
+const VAULT_CSS = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
 const NODE_FILES = readFileSync(new URL('./node-files.txt', import.meta.url), 'utf8');
 const SHARD = new URL('../hygiene/fixtures/admissions/issue-626.json', import.meta.url);
 

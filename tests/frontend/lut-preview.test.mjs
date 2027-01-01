@@ -9,8 +9,9 @@ import {
     lutSampleImageData,
     parseCubeLut,
 } from '../../web/js/modules/asset-manager/lut-preview.js';
+import { readCssAggregate } from './css-aggregate.mjs';
 
-const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
+const read = relative => readCssAggregate(new URL(`../../${relative}`, import.meta.url));
 const cube = name => read(`web/vendor/luts/${name}`);
 const manager = [
     '../../web/js/modules/asset-manager.js',

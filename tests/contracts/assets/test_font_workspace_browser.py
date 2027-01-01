@@ -1855,19 +1855,23 @@ _LAYOUT_REPORT = """
     }
     const treeNode = q('[data-asset-tree-node="system:fonts"]');
     let rackRuleColumns = '';
-    for (const sheet of document.styleSheets) {
-        let rules;
-        try {
-            rules = sheet.cssRules;
-        } catch (_) {
-            continue;
-        }
-        for (const rule of rules) {
+    const visitRules = (ruleList) => {
+        if (!ruleList) return;
+        for (const rule of ruleList) {
             if (rule.selectorText && rule.selectorText.includes('.asset-manager-root-rack')
                 && String(rule.style.gridTemplateColumns || '').includes('240px')) {
                 rackRuleColumns = rule.style.gridTemplateColumns;
             }
+            if (rule.styleSheet) {
+                try { visitRules(rule.styleSheet.cssRules); } catch (_) {}
+            }
+            if (rule.cssRules) {
+                try { visitRules(rule.cssRules); } catch (_) {}
+            }
         }
+    };
+    for (const sheet of document.styleSheets) {
+        try { visitRules(sheet.cssRules); } catch (_) { continue; }
     }
     return {
         innerWidth: window.innerWidth,

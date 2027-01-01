@@ -26,9 +26,12 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createAssetViewHost, dropTree, installHost, loadProduct, makeProductTree, wait } from './asset-view-harness.mjs';
+import { readCssAggregate } from './css-aggregate.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const REAL_SET_INTERVAL = globalThis.setInterval;
 const REAL_SET_TIMEOUT = globalThis.setTimeout;
@@ -743,6 +746,13 @@ function parseCssRules(css, viewportWidth = 1440) {
                 }
                 continue;
             }
+            if (prelude.startsWith('@layer')) {
+                const prev = i;
+                i = braceOpen + 1;
+                parseBlock(j - 1);
+                i = prev;
+                continue;
+            }
             if (prelude.startsWith('@')) continue;
             const declarations = {};
             for (const rawDecl of body.split(';')) {
@@ -983,7 +993,7 @@ function loadAllAssetManagerPageCss() {
     const html = readFileSync(new URL('../../web/embeds/asset-manager.html', import.meta.url), 'utf8');
     const hrefs = [...html.matchAll(/<link\s+rel="stylesheet"\s+href="\/static\/([^"?]+)(?:\?[^"]*)?"/g)].map(m => m[1]);
     assert.ok(hrefs.length >= 12, `asset-manager.html 应至少加载 12 张样式表，实际为 ${hrefs.length}`);
-    return hrefs.map(rel => readFileSync(new URL(`../../web/${rel}`, import.meta.url), 'utf8')).join('\n');
+    return hrefs.map(rel => readCssAggregate(REPO_ROOT, `web/${rel}`)).join('\n');
 }
 
 function applyThemeToHostDom(doc, theme) {

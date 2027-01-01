@@ -26,6 +26,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {createAssetViewHost} from './asset-view-harness.mjs';
+import {readCssAggregate} from './css-aggregate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -151,7 +152,7 @@ test('QIN-653 AC2：视频详情保留存储位置，侧栏顶部只有两个分
 });
 
 test('QIN-653 AC1/AC2：样式契约把面板顶边绑定到画布工具栏高度，激活态使用黑金而非白底', () => {
-    const css = readFileSync(CSS_PATH, 'utf8');
+    const css = readCssAggregate(CSS_PATH);
     assert.match(css, /\.asset-detail-viewer-body\.asset-detail-media-library-layout > \.asset-detail-media-sidebar \{ margin-top:var\(--detail-canvas-toolbar-height,82px\); height:calc\(100% - var\(--detail-canvas-toolbar-height,82px\)\); \}/);
     const previewSource = ['preview.js', 'preview-lightbox.js', 'preview-inspector.js', 'preview-inspector-render.js']
         .map(name => readFileSync(path.join(ROOT, 'web/js/modules/asset-manager', name), 'utf8')).join('\n');

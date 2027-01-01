@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {createContext, runInContext} from 'node:vm';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const js = [
     '../../web/js/modules/asset-manager/detail-drawer.js',
@@ -70,7 +71,7 @@ const js = [
     '../../web/js/modules/asset-manager/registry-tree-tree.js',
     '../../web/js/modules/asset-manager/registry-tree.js',
 ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
-const css = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const css = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 const extractFn = (name) => {
     let needle = 'async function ' + name;

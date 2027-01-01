@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { openAssetModuleHost } from './asset-view-harness.mjs';
+import { readCssAggregate } from './css-aggregate.mjs';
 
-const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
+const vaultCss = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
 const managerJs = [
     '../../web/js/modules/asset-manager.js',
     '../../web/js/modules/asset-manager/settings.js',

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const source = [
     '../../web/js/modules/asset-manager.js',
@@ -83,7 +84,7 @@ const source = [
     '../../web/js/modules/asset-manager/registry-tree-tree.js',
     '../../web/js/modules/asset-manager/registry-tree.js',
 ].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const styles = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const styles = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 function functionSource(name){
     const marker = `function ${name}(`;

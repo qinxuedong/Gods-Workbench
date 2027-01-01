@@ -7,10 +7,11 @@ import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+const readRepo = (rel) => readCssAggregate(ROOT, rel);
 const SELF_PATH = 'tests/frontend/storyboard-card-borders.test.mjs';
 
 import { readEpisodePipelineBundle } from './production-bundle-harness.mjs';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 test('QIN-801 静态门禁: episode-pipeline.js 零 border-outline 残留且双主题边框收敛至设计系统 token', () => {
   const js = readEpisodePipelineBundle(ROOT);

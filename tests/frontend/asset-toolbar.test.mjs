@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 // QIN-481（GitHub #456）：资产库筛选列与工具栏按钮按硬件按钮规范重做、搜索框去黑色遮挡。
 // 静态契约：工具栏复用 .hw-btn 族与 segmented deck，禁用/选中态来自 hardware-buttons.css
 // 既有规则；asset-manager.css 覆盖块压回 vault 旧主题的 40px/内凹黑影外观。
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(root, relativePath);
 
 const js = [
                 '../../web/js/modules/asset-manager/registry-session.js', '../../web/js/modules/asset-manager/registry-state-structure.js', '../../web/js/modules/asset-manager/registry-filters-board.js',

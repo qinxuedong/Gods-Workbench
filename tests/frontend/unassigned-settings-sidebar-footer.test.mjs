@@ -7,6 +7,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createAssetViewHost, wait} from './asset-view-harness.mjs';
 import test, {after, before} from 'node:test';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 // 产品模块会注册周期定时器（任务轮询/看门狗）；测试进程退出前统一回收，避免挂起。
 const REAL_SET_INTERVAL = globalThis.setInterval;
@@ -86,7 +87,7 @@ test('AC1 样式补订：按钮只留图标 + 数字，文字由悬停 title/ari
     // 文字从视觉隐藏（无障碍 clip 模式），不占按钮尺寸。
     assert.match(html, /\.asset-shell-vault-footer-entry \.asset-shell-vault-footer-label \{[^}]*clip-path: inset\(50%\)/);
 
-    const css = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+    const css = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
     const overlay = css.match(/\.governance-drawer-overlay \{([^}]*)\}/);
     assert.ok(overlay, '缺少治理弹窗浮层样式');
     assert.match(overlay[1], /align-items:\s*center/);

@@ -22,9 +22,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAssetViewHost, wait } from './asset-view-harness.mjs';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+const read = (rel) => readCssAggregate(ROOT, rel);
 
 async function withCleanIntervals(fn) {
     const origSetInterval = globalThis.setInterval;

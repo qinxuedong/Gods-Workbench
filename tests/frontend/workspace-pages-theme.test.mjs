@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(root, relativePath);
 
 const workspacePagesCss = read('web/css/base/workspace-pages.css');
 const hardwareDesignSystemCss = read('web/css/base/hardware-design-system.css');

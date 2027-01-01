@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extractCssBlocks, readCssAggregate } from './css-aggregate.mjs';
 
 // QIN-531（GitHub #577）：统一资产库顶栏概览卡片双行紧凑化、画布全量整合、
 // 排序/分组一体化下拉胶囊。静态契约：断言渲染模板与生效样式表的结构事实。
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(root, relativePath);
 
 const js = [
     '../../web/js/modules/asset-manager/detail-drawer.js',
@@ -75,7 +76,8 @@ const js = [
 const managerCss = read('web/css/pages/asset-manager.css');
 const vaultCss = read('web/css/pages/asset-vault.css');
 
-const statBlock = vaultCss.match(/\.registry-stat-card \{([\s\S]*?)\n\}/);
+const statBlocks = extractCssBlocks(vaultCss, /\.registry-stat-card\s*\{/g);
+const statBlock = statBlocks.length > 0 ? [statBlocks[0].full, statBlocks[0].body] : null;
 assert.ok(statBlock, 'asset-vault.css 必须定义概览卡片布局块');
 
 // AC1：卡片收窄为 2 行紧凑网格，min-height 落在 42px~46px 区间。
@@ -204,7 +206,8 @@ assert.doesNotMatch(
   /background: linear-gradient\(180deg,var\(--vault-top\),var\(--vault-bottom\)\)/,
   '概览卡不得再使用扁平底板（已与工具栏按钮对调）'
 );
-const toolbarButtonBlock = vaultCss.match(/\.registry-toolbar \.hw-btn:not\(\.btn-segmented-item\) \{([\s\S]*?)\n\}/);
+const toolbarButtonBlocks = extractCssBlocks(vaultCss, /\.registry-toolbar \.hw-btn:not\(\.btn-segmented-item\)\s*\{/g);
+const toolbarButtonBlock = toolbarButtonBlocks.length > 0 ? [toolbarButtonBlocks[0].full, toolbarButtonBlocks[0].body] : null;
 assert.ok(toolbarButtonBlock, 'asset-vault.css 必须定义工具栏按钮的扁平底板');
 assert.match(toolbarButtonBlock[1], /border: 1px solid var\(--vault-line\) !important;/, '工具栏按钮应用细边框');
 assert.match(
@@ -236,7 +239,8 @@ assert.doesNotMatch(dblClickOpen, /data-registry-stat/, '双击监听不得再�
 
 // AC8 / QIN-694：卡间距 8px 与左对齐保持不变。2/3 公式只作为 I ≤ T 时的视觉收束，
 // 并与固有宽、100% 组成三种行宽模式；13 卡保持单排，不再在 1200/480 断点折成 4/2 列。
-const statsBlock = vaultCss.match(/body\.gw-signal\.gw-page--asset-manager \.registry-overview-stats \{([\s\S]*?)\n\}/);
+const statsBlocks = extractCssBlocks(vaultCss, /body\.gw-signal\.gw-page--asset-manager \.registry-overview-stats\s*\{/g);
+const statsBlock = statsBlocks.length > 0 ? [statsBlocks.map((b) => b.full).join('\n'), statsBlocks.map((b) => b.body).join('\n')] : null;
 assert.ok(statsBlock, 'asset-vault.css 必须定义概览统计网格');
 assert.match(statsBlock[1], /--registry-stat-gap: 8px;/, '卡间距令牌应固定为 8px');
 assert.match(statsBlock[1], /--registry-stat-gap-count: 12;/, '13 卡同排应对应 12 个间距');
@@ -271,16 +275,20 @@ for (const kind of kinds) {
 
 // AC10：材质对调不得吃掉工具栏按钮的常驻激活态（「方格」用 aria-pressed、「简洁」用 .is-active）。
 // 只高亮描边与文字/图标，按钮底色保持普通按键的扁平底板——整块变金底属于过度高亮。
-const toolbarActive = vaultCss.match(
-  /body\.gw-signal\.gw-page--asset-manager \.registry-toolbar \.hw-btn:not\(\.btn-segmented-item\):is\(\.is-active,\.engaged,\[aria-pressed="true"\]\) \{([\s\S]*?)\n\}/
+const toolbarActiveBlocks = extractCssBlocks(
+  vaultCss,
+  /body\.gw-signal\.gw-page--asset-manager \.registry-toolbar \.hw-btn:not\(\.btn-segmented-item\):is\(\.is-active,\.engaged,\[aria-pressed="true"\]\)\s*\{/g,
 );
+const toolbarActive = toolbarActiveBlocks.length > 0 ? [toolbarActiveBlocks[0].full, toolbarActiveBlocks[0].body] : null;
 assert.ok(toolbarActive, 'asset-vault.css 必须定义工具栏按钮的常驻激活态');
 assert.match(toolbarActive[1], /border-color: var\(--vault-accent\) !important;/, '激活态应把描边转金');
 assert.match(toolbarActive[1], /color: var\(--vault-gold\) !important;/, '激活态应把文字与图标转金');
 assert.doesNotMatch(toolbarActive[1], /background/, '激活态只高亮描边与文字图标，不得整块改底色');
-const lightToolbarActive = vaultCss.match(
-  /html\[data-theme="light"\][^{]*\.registry-toolbar \.hw-btn:not\(\.btn-segmented-item\):is\(\.is-active,\.engaged,\[aria-pressed="true"\]\) \{([\s\S]*?)\n\}/
+const lightToolbarActiveBlocks = extractCssBlocks(
+  vaultCss,
+  /html\[data-theme="light"\][^{]*\.registry-toolbar \.hw-btn:not\(\.btn-segmented-item\):is\(\.is-active,\.engaged,\[aria-pressed="true"\]\)\s*\{/g,
 );
+const lightToolbarActive = lightToolbarActiveBlocks.length > 0 ? [lightToolbarActiveBlocks[0].full, lightToolbarActiveBlocks[0].body] : null;
 assert.ok(lightToolbarActive, '浅色主题下工具栏按钮也必须有常驻激活态');
 assert.match(lightToolbarActive[1], /border-color: var\(--vault-gold\) !important;/, '浅色主题激活态应把描边转金');
 assert.match(lightToolbarActive[1], /color: var\(--vault-gold\) !important;/, '浅色主题激活态应把文字与图标转金');

@@ -12,6 +12,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const src = [
     '../../web/js/modules/asset-manager/detail-drawer.js',
@@ -77,9 +78,8 @@ const src = [
     '../../web/js/modules/asset-manager/registry-tree-tree.js',
     '../../web/js/modules/asset-manager/registry-tree.js',
 ].map((p) => readFileSync(new URL(p, import.meta.url), 'utf8')).join('\n');
-const css = readFileSync(
+const css = readCssAggregate(
     path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/css/pages/asset-manager.css'),
-    'utf8',
 );
 
 function sliceBetween(startMarker, endMarker) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test, {after} from 'node:test';
 import {findJsBlockEnd, openAssetModuleHost} from './asset-view-harness.mjs';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const manager = [
     '../../web/js/modules/asset-manager/organize.js',
@@ -239,7 +240,7 @@ const settings = [
     '../../web/js/modules/asset-manager/registry-tree-tree.js',
     '../../web/js/modules/asset-manager/registry-tree.js',
 ].map((rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')).join('\n');
-const css = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const css = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 const acceptedIndexStart = organize.indexOf('function acceptedAssetIndexJobId(');
 const acceptedIndexEnd = organize.indexOf('\nasync function attachPathToAssetBoard', acceptedIndexStart);
 const confirmStart = organize.indexOf('async function confirmBoardSource(');

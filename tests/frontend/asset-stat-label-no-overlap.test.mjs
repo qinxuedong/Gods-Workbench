@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 // QIN-606（GitHub #720）：资产总览主卡「资产总量」与「统一资产索引」几何重叠修复。
 // 静态契约：主卡徽标 em 必须携带截断三件套，使徽标在过窄时就地截断，而不是 justify-self:end 左溢压字。
 // QIN-694 后：2/3 不再永远钉死，13 卡单排以固有宽扩展或横滚；徽标省略策略保留，且不得压到「资产总量」。
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(root, relativePath);
 
 const vaultCss = read('web/css/pages/asset-vault.css');
 const js = [

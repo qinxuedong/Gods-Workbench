@@ -26,9 +26,10 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
+import { extractCssBlocks, readCssAggregate } from './css-aggregate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(ROOT, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(ROOT, relativePath);
 
 const vaultCss = read('web/css/pages/asset-vault.css');
 const managerCss = read('web/css/pages/asset-manager.css');
@@ -256,13 +257,14 @@ test('外壳几何：页面左右 20px，侧栏展开 16rem、收起为 0', () =
 });
 
 test('统计条 CSS：13 卡单排、三种行宽模式、不换行、不做更多菜单', () => {
-    const statsBlock = vaultCss.match(/body\.gw-signal\.gw-page--asset-manager \.registry-overview-stats \{([\s\S]*?)\n\}/);
-    assert.ok(statsBlock, '必须定义 .registry-overview-stats');
-    assert.match(statsBlock[1], /minmax\(max-content,\s*2fr\)\s+repeat\(12,\s*minmax\(max-content,\s*\.95fr\)\)/);
-    assert.match(statsBlock[1], /overflow-x:\s*auto/);
-    assert.match(statsBlock[1], /overscroll-behavior:\s*contain/);
-    assert.match(statsBlock[1], /2 \/ 3/);
-    assert.match(statsBlock[1], /max-content/);
+    const statsBlocks = extractCssBlocks(vaultCss, /body\.gw-signal\.gw-page--asset-manager \.registry-overview-stats\s*\{/g);
+    assert.ok(statsBlocks.length > 0, '必须定义 .registry-overview-stats');
+    const statsBody = statsBlocks.map((b) => b.body).join('\n');
+    assert.match(statsBody, /minmax\(max-content,\s*2fr\)\s+repeat\(12,\s*minmax\(max-content,\s*\.95fr\)\)/);
+    assert.match(statsBody, /overflow-x:\s*auto/);
+    assert.match(statsBody, /overscroll-behavior:\s*contain/);
+    assert.match(statsBody, /2 \/ 3/);
+    assert.match(statsBody, /max-content/);
     const statsRenderer = managerJs.slice(
         managerJs.indexOf('function renderRegistryOverviewStats'),
         managerJs.indexOf('function renderRegistryOverview()')

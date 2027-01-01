@@ -14,9 +14,10 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { extractMediaBlocks, readCssAggregate } from './css-aggregate.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = relativePath => readFileSync(path.join(root, relativePath), 'utf8');
+const read = relativePath => readCssAggregate(root, relativePath);
 const exists = relativePath => existsSync(path.join(root, relativePath));
 
 /** 递归列出 web/ 下的全部文件（相对仓库根，统一正斜杠）。 */
@@ -367,12 +368,9 @@ test('QIN-645：旧名别名不得在 body 级以普通声明出现', () => {
 
 test('QIN-645：窄屏控件高度白名单只含目标页页类', () => {
   const source = layerSource();
-  // 注释里也提到了该断点，按行首锚定真正的 at-rule。
-  const at = source.search(/^@media \(max-width: 900px\)/m);
-  assert.ok(at > 0, '缺少 900px 断点');
-  const mediaBlock = source.slice(at);
-  const block = mediaBlock.slice(0, mediaBlock.indexOf('\n}') + 2);
-  const pageClasses = [...block.matchAll(/\.gw-page--[\w-]+/g)].map(match => match[0]);
+  const mediaBlocks = extractMediaBlocks(source, /\(\s*max-width:\s*900px\s*\)/);
+  assert.ok(mediaBlocks.length > 0, '缺少 900px 断点');
+  const pageClasses = mediaBlocks.flatMap(block => [...block.body.matchAll(/\.gw-page--[\w-]+/g)].map(match => match[0]));
   assert.ok(pageClasses.length > 0, '900px 断点缺少页类白名单');
   const allowed = new Set(Object.values(TARGETS).map(name => `.${name}`));
   for (const pageClass of pageClasses) {

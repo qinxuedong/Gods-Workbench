@@ -4,8 +4,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import { extractMediaBlocks, readCssAggregate } from './css-aggregate.mjs';
 
-const css = readFileSync(new URL('../../web/css/base/hardware-design-system.css', import.meta.url), 'utf8');
+const css = readCssAggregate(new URL('../../web/css/base/hardware-design-system.css', import.meta.url));
 const readPage = (name) => readFileSync(new URL(`../../web/pages/${name}`, import.meta.url), 'utf8');
 
 /** 取出选择器命中的全部规则块文本（同一选择器可能有多段，逐段校验）。 */
@@ -78,18 +79,21 @@ test('中央状态位可收缩并省略文案，优先保全右端播控/时钟/
 });
 
 test('1451–1600px 先收起 RAM 装饰表，播控按键仍可见', () => {
-  assert.match(
-    css,
-    /@media\s*\(max-width:\s*1600px\)[\s\S]*?\.master-deck-upper-right\s*>\s*div:nth-of-type\(1\)[\s\S]*?display:\s*none/,
+  const narrowBlocks = extractMediaBlocks(css, /\(\s*max-width:\s*1600px\s*\)/);
+  assert.ok(narrowBlocks.length > 0, '须存在 1600px 断点规则');
+  assert.ok(
+    narrowBlocks.some((block) =>
+      /\.master-deck-upper-right\s*>\s*div:nth-of-type\(1\)[\s\S]*?display:\s*none/.test(block.body),
+    ),
     '1451–1600px 须收起体积最大的 RAM 表，而不是收起播控组',
   );
-  const narrow = css.match(/@media\s*\(max-width:\s*1600px\)[\s\S]*?\n\}/);
-  assert.ok(narrow, '须存在 1600px 断点规则');
-  assert.doesNotMatch(
-    narrow[0],
-    /nth-of-type\(2\)[\s\S]*?display:\s*none/,
-    '1600px 断点不得收起播控组（nth-of-type(2)）',
-  );
+  for (const block of narrowBlocks) {
+    assert.doesNotMatch(
+      block.full,
+      /nth-of-type\(2\)[\s\S]*?display:\s*none/,
+      '1600px 断点不得收起播控组（nth-of-type(2)）',
+    );
+  }
 });
 
 const ALL_TOPBAR_PAGES = [

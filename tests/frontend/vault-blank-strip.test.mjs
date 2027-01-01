@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import { readCssAggregate } from './css-aggregate.mjs';
 
-const vaultCss = readFileSync(new URL('../../web/css/pages/asset-vault.css', import.meta.url), 'utf8');
+const vaultCss = readCssAggregate(new URL('../../web/css/pages/asset-vault.css', import.meta.url));
 const cleanVaultCss = vaultCss.replace(/\/\*[\s\S]*?\*\//g, '');
-const managerCss = readFileSync(new URL('../../web/css/pages/asset-manager.css', import.meta.url), 'utf8');
+const managerCss = readCssAggregate(new URL('../../web/css/pages/asset-manager.css', import.meta.url));
 
 test('AC1: vault 嵌入态隐藏页头孤立面包屑条，独立打开不受影响', () => {
   // vault 作用域隐藏规则存在且带 !important（压过 signal-flow 的 50px 页头条）。

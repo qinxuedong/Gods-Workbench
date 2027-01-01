@@ -4,9 +4,10 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync, spawn} from 'node:child_process';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const readRepo = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+const readRepo = (rel) => readCssAggregate(ROOT, rel);
 const TOKEN_VAR = 'tests/frontend/asset-detail-light-theme.test.mjs';
 
 function extractDetailLightThemeBlock(css) {

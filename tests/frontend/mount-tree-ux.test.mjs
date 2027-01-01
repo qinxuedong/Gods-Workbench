@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { readCssAggregate } from './css-aggregate.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const readText = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const readText = rel => readCssAggregate(ROOT, rel);
 
 const workspaceCss = readText('web/css/base/workspace-pages.css');
 const managerCss = readText('web/css/pages/asset-manager.css');
