@@ -412,7 +412,7 @@ test('QIN-645：公共层承接暗色与明色两套语义变量', () => {
   // 暗色块：非首页路由继承唯一 --gw-* 暗色语义真源。
   assert.match(
     block,
-    /body\.gw-signal:where\(\.gw-legacy-signal\):not\(:where\(\.gw-shell\)\)\s*\{[^}]*background:\s*var\(--gw-surface-bg\)[^}]*color:\s*var\(--gw-text\)/s,
+    /body\.gw-signal[^{]*:not\(\.gw-page--home\):not\(\[data-theme="light"\]\):not\(\.theme-light\)[^{]*\{[^}]*background:\s*var\(--gw-surface-bg\)[^}]*color:\s*var\(--gw-text\)/s,
     '缺少暗色语义变量实值与前景取值',
   );
   // 明色块：整套变量切浅色，且带 color-scheme。
