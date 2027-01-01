@@ -5,7 +5,7 @@
 @import url("./light-theme-surfaces.css");
 @import url("./light-theme-overrides.css");
 
-/* 最小受控非入层保护（本壳合计 10 处 !important：顶部 4 处 + 底部浅色 .bay-inset 3 处 + 亮色内联白边输入框 1 处 + 分集流水线亮色背景与表单底色 2 处）：对抗未入层 Tailwind 工具类与白名单外内联/页面样式覆盖，待后续迁出清理 */
+/* 最小受控非入层保护（本壳合计 7 处 !important：顶部 3 处 + 亮色受控变量桥接 3 处 + 亮色内联白边输入框 1 处）：对抗未入层 Tailwind 工具类与白名单外内联/页面样式覆盖，待后续迁出清理 */
 @media (max-width: 900px) {
   html body.gw-shell {
     padding-inline: 8px;
@@ -15,7 +15,6 @@ html[data-theme="light"] body.canvas-overview-page {
   background-image: none !important; /* Why: 对抗白名单外 canvas-overview.css 的 body.canvas-overview-page 暗色径向背景渐变，待后续 Tailwind 迁出清理 */
 }
 html[data-theme="light"] body .project-card-item.active {
-  background: linear-gradient(135deg, rgba(176, 122, 20, 0.12) 0%, rgba(255, 254, 250, 0.98) 100%) !important; /* Why: 对抗白名单外项目页内联 <style> 中 .project-card-item.active 的暗色渐变 !important，待后续 Tailwind 迁出清理 */
   box-shadow: 0 8px 20px rgba(45, 42, 34, 0.12), 0 0 0 1px rgba(176, 122, 20, 0.25) !important; /* Why: 对抗白名单外项目页内联 <style> 中 .project-card-item.active 的暗色投影 !important，待后续 Tailwind 迁出清理 */
 }
 html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-mount-section .asset-shell-nav-button[data-asset-tree-entry] .asset-shell-twisty[data-asset-tree-toggle][role="button"],
@@ -41,6 +40,8 @@ html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-m
 @property --gw-bcr { syntax: "*"; inherits: false; }
 @property --gw-bcb { syntax: "*"; inherits: false; }
 @property --gw-bcl { syntax: "*"; inherits: false; }
+@property --gw-light-bg { syntax: "*"; inherits: false; }
+@property --gw-light-bc { syntax: "*"; inherits: false; }
 
 /* 零 !important 零特异度 (0,0,0) 非继承自定义属性边框桥接：双主题压过未入层 Tailwind Preflight (border-width:0;border-color:#e5e7eb)，同时让位于 light-theme-*.css 与 Tailwind 工具类，保留四边原生层次，待后续 Tailwind 迁出清理 */
 :where(.champagne-card, .bay-inset, .recessed-deck-slot, .card-connector-pin, .uv-bottom-hub, .hw-avatar-keycap-status, .hw-fader-track-horizontal, .hw-fader-thumb-3d) {
@@ -88,17 +89,27 @@ body .gw-shell-theme-toggle {
   box-shadow: 0 0 8px rgba(223, 195, 132, .12), inset 0 0 0 1px rgba(223, 195, 132, .08);
 }
 
-/* 浅色 .bay-inset 受控保护（3 处 !important）：对抗白名单外 hardware-tokens.css:358-361 的 .bay-inset !important 覆写，待后续 Tailwind 迁出清理 */
+/* 零 !important 未入层暗色 .bay-inset 保护（特异度 0,1,1 压过未入层 Tailwind border 与 bg 工具类 0,1,0，同时让位于亮色规则），待后续 Tailwind 迁出清理 */
+body .bay-inset {
+  background: var(--gw-bay-inset-bg);
+  border: var(--gw-bwt, 1px) var(--gw-bst, solid) var(--gw-bct, rgba(223, 195, 132, 0.12));
+}
+
 /* 零 !important 未入层 legacy-signal 表单控件边框保护（仅非 gw-shell 嵌入页），对抗其后加载的 tailwind-utilities.css Preflight，待后续 Tailwind 迁出清理 */
 body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(select, textarea, input:not(.asset-search):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"])) {
   border: 1px solid var(--gw-border);
   background: var(--gw-surface-bg);
 }
 
+/* 亮色受控非继承变量桥接（3 处 !important）：对抗白名单外 hardware-tokens / side-bus-unified / workflow-workbench / episode-pipeline / projects.html 存量 !important，具体颜色由零 !important 的 light-theme-*.css 注入，待后续拆票清理 */
+html[data-theme="light"] body :is(.project-card-item.active, .bay-inset, .topbar-master-deck ~ * .gw-side-bus-unified:is(.champagne-card, [class~="bg-[\23 08090d]"]), .topbar-master-deck ~ * .workflow-sub-deck.champagne-card),
+html[data-theme="light"] body.gw-signal.gw-page--episode-pipeline,
+html[data-theme="light"] body.gw-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) {
+  background: var(--gw-light-bg) !important; /* Why: 对抗白名单外页面与组件 CSS 存量 !important 背景覆写，通过非继承 --gw-light-bg 承接零 !important 亮色真源（含降级告警态与卡片渐变），待后续拆票清理 */
+}
 html[data-theme="light"] body .bay-inset {
-  background: var(--gw-inset-surface) !important; /* Why: 对抗白名单外 hardware-tokens.css:359 的 .bay-inset !important 背景覆写，恢复浅色微凹嵌槽底色，待后续 Tailwind 迁出清理 */
-  border-color: var(--gw-border) !important; /* Why: 对抗白名单外 hardware-tokens.css:360 的 .bay-inset !important 边框色覆写，恢复浅色边框色，待后续 Tailwind 迁出清理 */
-  box-shadow: inset 0 1px 3px rgb(45 42 34 / .1), 0 1px 0 rgb(255 255 255 / .8) !important; /* Why: 对抗白名单外 hardware-tokens.css:361 的 .bay-inset !important 阴影覆写，恢复浅色内凹阴影，待后续 Tailwind 迁出清理 */
+  border-color: var(--gw-light-bc, var(--gw-border)) !important; /* Why: 对抗白名单外 hardware-tokens.css:360 的 .bay-inset !important 边框色覆写，同时通过非继承 --gw-light-bc 放行降级告警态边框色，待后续拆票清理 */
+  box-shadow: inset 0 1px 3px rgb(45 42 34 / .1), 0 1px 0 rgb(255 255 255 / .8) !important; /* Why: 对抗白名单外 hardware-tokens.css:361 的 .bay-inset !important 阴影覆写，恢复浅色内凹阴影，待后续拆票清理 */
 }
 
 /* 零 !important 零特异度 (0,0,0) 无边框元素 border-color 归位，避免回落 Preflight #e5e7eb */
@@ -110,12 +121,4 @@ html[data-theme="light"] body .bay-inset {
 html[data-theme="light"] body input[style*="255,255,255,0.12"]:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 html[data-theme="light"] body input[style*="255, 255, 255, 0.12"]:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
   border-color: var(--gw-border) !important; /* Why: 对抗白名单外 agents.html:400 内联白色 0.12 透明边框，保障亮色输入框边框可辨认，待迁出内联样式后清理 */
-}
-
-/* 亮色分集流水线受控保护（2 处 !important）：对抗白名单外 episode-pipeline.css 存量暗底 !important，待后续分集流水线样式拆分后清理 */
-html[data-theme="light"] body.gw-signal.gw-page--episode-pipeline {
-  background: var(--chassis-bg) !important; /* Why: 对抗白名单外 episode-pipeline.css 存量暗色径向背景 !important，恢复亮色底盘背景，待后续分集流水线样式拆分后清理 */
-}
-html[data-theme="light"] body.gw-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) {
-  background: var(--gw-control-bg) !important; /* Why: 对抗白名单外 episode-pipeline.css 存量表单暗底 !important，恢复亮色输入框底色，待后续分集流水线样式拆分后清理 */
 }

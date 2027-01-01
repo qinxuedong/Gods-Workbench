@@ -281,10 +281,10 @@
     "tools/prores_proxy_spike.py::main": 105,
     "tools/sync_linear_relations.py::sync_relations": 81
   },
-  "css_important_total": 3840,
+  "css_important_total": 3837,
   "css_important_files": {
     "web/css/base/hardware-buttons.css": 146,
-    "web/css/base/hardware-design-system.css": 10,
+    "web/css/base/hardware-design-system.css": 7,
     "web/css/base/hardware-tokens.css": 67,
     "web/css/base/side-bus-unified.css": 52,
     "web/css/base/workspace-pages.css": 23,

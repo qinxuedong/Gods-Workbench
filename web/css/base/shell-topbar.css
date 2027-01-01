@@ -421,8 +421,8 @@
           height: 8px;
           border-radius: 50%;
           background: #f59e0b;
-          border: 1.5px solid var(--gw-surface-bg);
-          --gw-bw: 1.5px; --gw-bc: var(--gw-surface-bg);
+          border: 1.5px solid rgb(8, 9, 13);
+          --gw-bw: 1.5px; --gw-bc: rgb(8, 9, 13);
           box-shadow: 0 0 6px #f59e0b;
           animation: hw-avatar-status-pulse 1.6s ease-in-out infinite;
         }

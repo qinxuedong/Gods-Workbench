@@ -129,6 +129,8 @@ html[data-theme="light"] body .hw-bay-inset,
 html[data-theme="light"] body .card-inset,
 html[data-theme="light"] body .inset-well,
 html[data-theme="light"] body .gw-inset {
+  --gw-light-bg: var(--gw-inset-surface);
+  --gw-light-bc: var(--gw-border);
   background: var(--gw-inset-surface);
   background-image: none;
   border-color: var(--gw-border);
@@ -378,6 +380,9 @@ html[data-theme="light"] body [class~="bg-[\23 090b10]"],
 html[data-theme="light"] body [class~="bg-[\23 0a0b0f]"],
 html[data-theme="light"] body [class~="bg-[\23 0a0c10]"],
 html[data-theme="light"] body [class~="bg-[\23 0b0c10]"],
+html[data-theme="light"] body aside.gw-side-bus-unified[class~="bg-[\23 08090d]"] {
+  --gw-light-bg: var(--gw-inset-surface);
+}
 html[data-theme="light"] body [class~="bg-[\23 0c0e13]"]
 {
   background-color: var(--gw-control-bg);
@@ -766,8 +771,11 @@ html[data-theme="light"] body .project-card-item,
 html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item,
 html[data-theme="light"] body .champagne-card,
 html[data-theme="light"] body .topbar-master-deck ~ * .champagne-card {
+  --gw-light-bg: linear-gradient(180deg, rgb(252, 251, 248) 0%, rgb(246, 245, 241) 100%);
   background: linear-gradient(180deg, rgb(252, 251, 248) 0%, rgb(246, 245, 241) 100%);
   color: var(--gw-text);
   border-color: var(--gw-border);
   box-shadow: 0 2px 6px rgb(45 42 34 / .07);
 }
+html[data-theme="light"] body.gw-signal.gw-page--episode-pipeline { --gw-light-bg: var(--chassis-bg); }
+html[data-theme="light"] body.gw-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) { --gw-light-bg: var(--gw-control-bg); }
