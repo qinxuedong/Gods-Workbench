@@ -5,7 +5,7 @@
 @import url("./light-theme-surfaces.css");
 @import url("./light-theme-overrides.css");
 
-/* 最小受控非入层保护（本壳合计 7 处 !important：顶部 3 处 + 亮色受控变量桥接 3 处 + 亮色内联白边输入框 1 处）：对抗未入层 Tailwind 工具类与白名单外内联/页面样式覆盖，待后续迁出清理 */
+/* 最小受控非入层保护（本壳合计 7 处 !important：顶部 3 处 + 跨页受控变量桥接 4 处）：对抗未入层 Tailwind 工具类与白名单外内联/页面样式覆盖，待后续迁出清理 */
 @media (max-width: 900px) {
   html body.gw-shell {
     padding-inline: 8px;
@@ -42,6 +42,7 @@ html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-m
 @property --gw-bcl { syntax: "*"; inherits: false; }
 @property --gw-light-bg { syntax: "*"; inherits: false; }
 @property --gw-light-bc { syntax: "*"; inherits: false; }
+@property --gw-bridge-fg { syntax: "*"; inherits: false; }
 
 /* 零 !important 零特异度 (0,0,0) 非继承自定义属性边框桥接：双主题压过未入层 Tailwind Preflight (border-width:0;border-color:#e5e7eb)，同时让位于 light-theme-*.css 与 Tailwind 工具类，保留四边原生层次，待后续 Tailwind 迁出清理 */
 :where(.champagne-card, .bay-inset, .recessed-deck-slot, .card-connector-pin, .uv-bottom-hub, .hw-avatar-keycap-status, .hw-fader-track-horizontal, .hw-fader-thumb-3d) {
@@ -51,8 +52,71 @@ html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-m
   border-left: var(--gw-bwl, var(--gw-bw, 1px)) var(--gw-bsl, var(--gw-bs, solid)) var(--gw-bcl, var(--gw-bc, transparent));
 }
 
-/* 零 !important 未入层窄屏顶栏折行与主题切换按钮保护：对抗未入层 Tailwind .h-[116px]/.w-8 与 hardware-buttons.css .hw-btn，待后续 Tailwind 迁出清理 */
+/* 零 !important 未入层顶栏窄屏几何与控件尺寸保护：对抗未入层 Tailwind 工具类（.flex/.min-w-0/.w-8/.h-[116px]）与 hardware-buttons.css .hw-btn，待后续 Tailwind 迁出清理 */
+.topbar-master-deck .gw-topbar-msg-bar {
+  min-width: var(--gw-topbar-min-width, 258px);
+}
+.topbar-master-deck.is-topbar-starved [data-gw-topbar-yield="narrow"] {
+  display: none;
+}
+@media (max-width: 1450px) {
+  .topbar-master-deck .master-deck-upper-right { flex: 0 0 auto; }
+  .topbar-master-deck .master-deck-upper-right > div:nth-of-type(1),
+  .topbar-master-deck .master-deck-upper-right > div:nth-of-type(2) {
+    display: none;
+  }
+}
+@media (max-width: 1320px) {
+  .topbar-master-deck.is-topbar-starved > div:nth-child(4) > div:last-child > div:nth-of-type(2),
+  .topbar-master-deck.is-topbar-starved .master-deck-upper > div:last-child > div:nth-of-type(2) {
+    display: none;
+  }
+  .topbar-master-deck > .master-deck-upper.flex { gap: 4px; }
+  .topbar-master-deck > .master-deck-upper.flex > .gw-topbar-msg-slot.is-narrow {
+    flex: 0 0 auto;
+    overflow: hidden;
+  }
+  .topbar-master-deck .gw-topbar-msg-bar.is-narrow {
+    min-width: 0;
+    max-width: 100%;
+    padding-left: 2px;
+    padding-right: 2px;
+    overflow: hidden;
+  }
+  .topbar-master-deck .gw-topbar-msg-bar.is-narrow [data-gw-topbar-title],
+  .topbar-master-deck .gw-topbar-msg-bar.is-narrow [data-gw-topbar-divider] {
+    display: none;
+  }
+}
+@media (max-width: 1200px) {
+  .topbar-master-deck .recessed-deck-slot {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .topbar-master-deck .recessed-deck-slot > #navPillsGroup,
+  .topbar-master-deck .recessed-deck-slot > div:first-child,
+  html body.gw-settings-page .topbar-master-deck .recessed-deck-slot > #navPillsGroup {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: calc(100% - 140px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .topbar-master-deck .recessed-deck-slot > .gw-shell-right,
+  .topbar-master-deck .recessed-deck-slot > div:last-child,
+  html body.gw-settings-page .topbar-master-deck .recessed-deck-slot > .gw-shell-right {
+    flex: 0 0 auto;
+    max-width: 132px;
+    margin-left: auto;
+    gap: 6px;
+  }
+}
 @media (max-width: 900px) {
+  .topbar-master-deck { flex-shrink: 0; }
+  .topbar-master-deck > .flex { gap: 16px; }
+  .topbar-master-deck .gw-topbar-msg-slot.is-centered { display: none; }
   .topbar-master-deck:has(> .gw-topbar-wrap-project) { height: auto; }
   .topbar-master-deck > .gw-topbar-wrap-project.flex { min-width: 0; flex-wrap: wrap; }
   .topbar-master-deck .gw-topbar-wrap-project > .gw-topbar-msg-slot {
@@ -64,29 +128,47 @@ html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-m
     gap: 8px;
   }
 }
+body .gw-shell-trash {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+}
 body .gw-shell-theme-toggle {
   width: 36px;
   height: 36px;
   color: var(--gold-primary);
 }
 
-/* 零 !important 未入层侧栏导航卡保护（特异度 0,2,1 压过 Preflight/Tailwind 工具类/hardware-buttons.css .hw-btn，同时让位于 light-theme-surfaces.css 0,3,3），待后续 Tailwind 迁出清理 */
-.topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) {
+/* 零 !important 未入层暗色侧栏导航卡与主区选中态保护（仅暗色生效，避免串扰亮色；压过 Preflight/Tailwind 与 workspace-pages.css:278-279），待后续 Tailwind 迁出清理 */
+html:not([data-theme="light"]) .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) {
   border: 1px solid rgba(255, 255, 255, .1);
   border-radius: 8px;
-  background: #101319;
-  color: #f8fafc;
+  background: rgb(16, 19, 25);
+  color: rgb(248, 250, 252);
   padding: 8px 12px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03);
 }
-.topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]):hover {
+html:not([data-theme="light"]) .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]):hover {
   border-color: rgba(223, 195, 132, .4);
 }
-.topbar-master-deck ~ * > aside :is(.tree-node-card.active, [data-section].active, [data-asset-category][aria-pressed="true"]) {
-  background: #14171f;
+html:not([data-theme="light"]) .topbar-master-deck ~ * > aside :is(.tree-node-card.active, [data-section].active, [data-asset-category][aria-pressed="true"]) {
+  background: rgb(20, 23, 31);
   border-color: var(--gold-primary);
   color: var(--gold-primary);
   box-shadow: 0 0 8px rgba(223, 195, 132, .12), inset 0 0 0 1px rgba(223, 195, 132, .08);
+}
+html:not([data-theme="light"]) .topbar-master-deck ~ * [data-section].active {
+  color: var(--gw-keycap-gold);
+  background: linear-gradient(180deg, rgb(27, 32, 43) 0%, rgb(11, 14, 21) 100%);
+  border-color: rgba(223, 195, 132, .78);
+  box-shadow: 0 0 14px rgba(223, 195, 132, .24), inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(223, 195, 132, .18);
+}
+html:not([data-theme="light"]) .topbar-master-deck ~ * [data-section].active > * {
+  color: var(--gw-keycap-gold);
+}
+/* 零 !important 未入层亮色侧栏轨道按钮边框保护：压过 side-bus-unified.css:194 暗色 #dfc384，恢复基线 rgb(184, 182, 174) (#b8b6ae) */
+html[data-theme="light"] body .gw-side-bus-unified .gw-side-bus-item.hw-btn:is(.active, .engaged) {
+  border-color: rgb(184, 182, 174);
 }
 
 /* 零 !important 未入层暗色 .bay-inset 保护（特异度 0,1,1 压过未入层 Tailwind border 与 bg 工具类 0,1,0，同时让位于亮色规则），待后续 Tailwind 迁出清理 */
@@ -101,24 +183,31 @@ body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(select, texta
   background: var(--gw-surface-bg);
 }
 
-/* 亮色受控非继承变量桥接（3 处 !important）：对抗白名单外 hardware-tokens / side-bus-unified / workflow-workbench / episode-pipeline / projects.html 存量 !important，具体颜色由零 !important 的 light-theme-*.css 注入，待后续拆票清理 */
-html[data-theme="light"] body :is(.project-card-item.active, .bay-inset, .topbar-master-deck ~ * .gw-side-bus-unified:is(.champagne-card, [class~="bg-[\23 08090d]"]), .topbar-master-deck ~ * .workflow-sub-deck.champagne-card),
-html[data-theme="light"] body.gw-signal.gw-page--episode-pipeline,
-html[data-theme="light"] body.gw-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) {
-  background: var(--gw-light-bg) !important; /* Why: 对抗白名单外页面与组件 CSS 存量 !important 背景覆写，通过非继承 --gw-light-bg 承接零 !important 亮色真源（含降级告警态与卡片渐变），待后续拆票清理 */
+/* 跨页受控非继承变量桥接（4 处 !important）：对抗白名单外 hardware-tokens / side-bus-unified / workflow-workbench / episode-pipeline / assets.html / projects.html / agents.html 存量 !important 或内联样式，具体色值由零 !important 的分拆 CSS 注入，待后续拆票清理 */
+html[data-theme="light"] body :is(.project-card-item.active, .bay-inset, .card-connector-pin, .topbar-master-deck ~ * .gw-side-bus-unified, .topbar-master-deck ~ * .workflow-sub-deck.champagne-card),
+html body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline,
+html body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) {
+  background: var(--gw-light-bg) !important; /* Why: 对抗白名单外页面与组件 CSS 存量 !important 背景覆写，通过非继承 --gw-light-bg 承接零 !important 真源（含降级告警态、卡片渐变、连接针与 embed_ep 双主题底色），待后续拆票清理 */
+}
+html[data-theme="light"] body .bay-inset,
+html[data-theme="light"] body .card-connector-pin,
+html[data-theme="light"] body input[style*="255,255,255,0.12"]:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-theme="light"] body input[style*="255, 255, 255, 0.12"]:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) {
+  border-color: var(--gw-light-bc, var(--gw-border)) !important; /* Why: 对抗白名单外 hardware-tokens.css:360 / assets.html:227 / agents.html:400 / episode-pipeline.css:892 边框色覆写，通过非继承 --gw-light-bc 放行零 !important 真源，待后续拆票清理 */
 }
 html[data-theme="light"] body .bay-inset {
-  border-color: var(--gw-light-bc, var(--gw-border)) !important; /* Why: 对抗白名单外 hardware-tokens.css:360 的 .bay-inset !important 边框色覆写，同时通过非继承 --gw-light-bc 放行降级告警态边框色，待后续拆票清理 */
   box-shadow: inset 0 1px 3px rgb(45 42 34 / .1), 0 1px 0 rgb(255 255 255 / .8) !important; /* Why: 对抗白名单外 hardware-tokens.css:361 的 .bay-inset !important 阴影覆写，恢复浅色内凹阴影，待后续拆票清理 */
+}
+html[data-theme="light"] body [data-gw-degradation="not_integrated"],
+html[data-theme="light"] body .bay-inset[data-gw-degradation="not_integrated"] :is(p, span, .text-slate-400, strong),
+html body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline,
+html body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea),
+html[data-theme="light"] body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(.panel, .episode-form, .episode-form label, label) {
+  color: var(--gw-bridge-fg) !important; /* Why: 对抗白名单外 hardware-tokens.css:366 亮色降级态文字覆写与 episode-pipeline.css:810/846/894 !important 文字覆写，通过非继承 --gw-bridge-fg 承接零 !important 语义色真源，待后续拆票清理 */
 }
 
 /* 零 !important 零特异度 (0,0,0) 无边框元素 border-color 归位，避免回落 Preflight #e5e7eb */
 :where(.trapezoid-uv-housing, .asset-tree-dot, .episode-page, .asset-manager-root strong) {
   border-color: currentColor;
-}
-
-/* 亮色内联白边输入框受控保护（1 处 !important）：对抗白名单外 agents.html:400 内联 style="border: 1px solid rgba(255,255,255,0.12)"，待迁出内联样式后清理 */
-html[data-theme="light"] body input[style*="255,255,255,0.12"]:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-html[data-theme="light"] body input[style*="255, 255, 255, 0.12"]:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
-  border-color: var(--gw-border) !important; /* Why: 对抗白名单外 agents.html:400 内联白色 0.12 透明边框，保障亮色输入框边框可辨认，待迁出内联样式后清理 */
 }

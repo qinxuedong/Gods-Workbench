@@ -738,4 +738,14 @@
   .hw-modal-backdrop:not(.open), .hw-drawer-backdrop:not(.open), .hw-drawer-panel:not(.open) { visibility:hidden; }
   .hw-modal-dialog { max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto; }
   .hw-drawer-panel { overflow:auto; }
+  /* episode-pipeline 嵌入页双主题语义真源注入（由壳层非继承变量桥接对抗 episode-pipeline.css 存量 !important） */
+  body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline {
+    --gw-light-bg: var(--gw-surface-bg);
+    --gw-bridge-fg: var(--gw-text);
+  }
+  body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) {
+    --gw-light-bg: var(--gw-surface-bg);
+    --gw-light-bc: var(--gw-border);
+    --gw-bridge-fg: var(--gw-text);
+  }
 }

@@ -237,7 +237,7 @@
   html[data-theme="light"] body .gw-shell-theme-toggle { color:var(--gold-ink); }
   html[data-theme="light"] body .gw-shell-theme-toggle:focus-visible { outline-color:var(--gold-ink); }
   .gw-shell-right { display:flex; align-items:center; gap:12px; flex:0 0 auto; height:44px; }
-  .gw-shell-right .gw-shell-fader { display:flex; align-items:center; gap:8px; font:700 var(--gw-type-body-sm)/1 var(--gw-font-mono); color:var(--gw-text-muted); }
+  .gw-shell-right .gw-shell-fader { display:flex; align-items:center; gap:8px; font:700 var(--gw-type-body-sm)/1 var(--gw-font-mono); color:rgb(148, 163, 184); }
   .gw-shell-right .gw-shell-fader-track { width:96px; height:6px; }
   /* GW-CARD-SELECT-01: shared selected state for side-nav controls and cards. */
   .topbar-master-deck ~ * .tree-node-card,

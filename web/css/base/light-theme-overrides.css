@@ -404,9 +404,14 @@ html[data-theme="light"] body .topbar-master-deck ~ * .project-card-item [data-g
 html[data-theme="light"] body [data-gw-degradation="not_integrated"] {
   --gw-light-bg: var(--gw-warning-bg);
   --gw-light-bc: var(--gw-warning-border);
+  --gw-bridge-fg: var(--gw-warning);
   background: var(--gw-warning-bg);
   color: var(--gw-warning);
   border-color: var(--gw-warning-border);
+}
+html[data-theme="light"] body .bay-inset[data-gw-degradation="not_integrated"] :is(p, span, .text-slate-400, strong) {
+  --gw-bridge-fg: var(--gw-warning);
+  color: var(--gw-warning);
 }
 html[data-theme="light"] body [class~="text-emerald-200"],
 html[data-theme="light"] body .topbar-master-deck ~ * [class~="text-emerald-200"],
@@ -670,8 +675,14 @@ html[data-theme="light"] body.gw-signal.gw-legacy-signal:not(.gw-page--home):not
   --muted: var(--gw-text-muted);
   --faint: var(--gw-text-faint);
   --border: var(--gw-border);
+  --gw-light-bg: var(--gw-surface-bg);
+  --gw-bridge-fg: var(--gw-text);
   background: var(--gw-surface-bg);
   background-image: none;
+  color: var(--gw-text);
+}
+html[data-theme="light"] body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(.panel, .episode-form, .episode-form label, label) {
+  --gw-bridge-fg: var(--gw-text);
   color: var(--gw-text);
 }
 html[data-theme="light"] body .workflow-workbench {
