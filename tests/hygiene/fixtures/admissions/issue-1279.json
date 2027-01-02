@@ -1,8 +1,9 @@
 {
   "schema": "gw.cleanroom-admission-shard/v1",
   "issue": 1279,
-  "authorization_basis": "GitHub Issue #1279 (QIN-868): 基础设计系统 CSS 拆分与层叠边界根治，新增 5 个基础设计系统子 CSS、窄范围治理 hardware-buttons.css L505-534、物理删除 0 引用 project-calendar-dialog.css 并同步受影响前端测试与卫生基线",
+  "authorization_basis": "GitHub Issue #1279 (QIN-868): 基础设计系统 CSS 拆分与层叠边界根治，含 R5 PM 裁决（issuecomment-8305857253）定向窄扩白名单（workspace-pages.css L24/L50、hardware-tokens.css L363-368、test_qin_868_css_cascade_guards.py）",
   "files": [
+    "tests/contracts/assets/test_qin_868_css_cascade_guards.py",
     "tests/frontend/full-light-theme-coverage.test.mjs",
     "tests/frontend/signal-flow-retired.test.mjs",
     "tests/frontend/topbar-message-bar.test.mjs",
@@ -14,8 +15,10 @@
     "web/css/base/hardware-buttons.css",
     "web/css/base/hardware-controls.css",
     "web/css/base/hardware-design-system.css",
+    "web/css/base/hardware-tokens.css",
     "web/css/base/light-theme-overrides.css",
     "web/css/base/light-theme-surfaces.css",
-    "web/css/base/shell-topbar.css"
+    "web/css/base/shell-topbar.css",
+    "web/css/base/workspace-pages.css"
   ]
 }

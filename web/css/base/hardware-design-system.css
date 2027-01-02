@@ -173,6 +173,7 @@ body .gw-shell-theme-toggle {
   border-style: solid;
   border-radius: 8px;
   padding: 8px 12px;
+  font-size: var(--gw-type-body-md);
 }
 html[data-theme="light"] .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) {
   border-color: var(--gw-border);
@@ -232,6 +233,23 @@ body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(select, texta
   border: 1px solid var(--gw-border);
   background: var(--gw-surface-bg);
 }
+
+/* 零 !important 未入层标题与表单控件字阶保护：压过 @tailwindcss/forms [type="text"](0,1,0) 与 Preflight(0,0,1)，恢复 --gw-type-title / --gw-type-body-md */
+html body :is(.gw-type-title, [data-type="title"]) {
+  font-size: var(--gw-type-title);
+  line-height: var(--gw-leading-headline-md);
+  font-weight: var(--gw-weight-bold);
+}
+html body :is(input, select, textarea).gw-type-body-md,
+html body :is(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], textarea, select):where(:not([class*="gw-type-"]):not([data-type]):not([class*="text-"])) {
+  font-size: var(--gw-type-body-md);
+  line-height: var(--gw-leading-body-md);
+}
+
+/* 零 !important 未入层亮色语义色保护：压过未入层 Tailwind 工具类 (0,1,0)，与 hardware-tokens.css:366 排除规则配合恢复青/绿/琥珀语义色 */
+html[data-theme="light"] body :is([class~="text-emerald-200"], [class~="text-emerald-300"], [class~="text-emerald-400"]) { color: var(--gw-success); }
+html[data-theme="light"] body :is([class~="text-cyan-200"], [class~="text-cyan-300"], [class~="text-cyan-400"], [class~="text-sky-300"]) { color: var(--gw-info); }
+html[data-theme="light"] body :is([class~="text-amber-200"], [class~="text-amber-300"], [class~="text-amber-400"]) { color: var(--gw-warning); }
 
 /* 跨页受控非继承变量桥接（4 处 !important）：对抗白名单外 hardware-tokens / side-bus-unified / workflow-workbench / episode-pipeline / assets.html / projects.html / agents.html 存量 !important 或内联样式，具体色值由零 !important 的分拆 CSS 注入，待后续拆票清理 */
 html[data-theme="light"] body :is(.project-card-item.active, .bay-inset, .card-connector-pin, [data-gw-degradation="not_integrated"], .project-card-item [data-gw-degradation], .topbar-master-deck ~ * .gw-side-bus-unified, .topbar-master-deck ~ * .workflow-sub-deck.champagne-card),
