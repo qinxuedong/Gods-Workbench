@@ -1,0 +1,24 @@
+{
+  "schema": "gw.cleanroom-admission-shard/v1",
+  "issue": 1279,
+  "authorization_basis": "GitHub Issue #1279 (QIN-868): 基础设计系统 CSS 拆分与层叠边界根治，含 R5 PM 裁决（issuecomment-8305857253）定向窄扩白名单（workspace-pages.css L24/L50、hardware-tokens.css L363-368、test_qin_868_css_cascade_guards.py）",
+  "files": [
+    "tests/contracts/assets/test_qin_868_css_cascade_guards.py",
+    "tests/frontend/full-light-theme-coverage.test.mjs",
+    "tests/frontend/signal-flow-retired.test.mjs",
+    "tests/frontend/topbar-message-bar.test.mjs",
+    "tests/frontend/topbar-unified-center-deck.test.mjs",
+    "tests/frontend/ui-governance.test.mjs",
+    "tests/hygiene/fixtures/code_health_baseline.json",
+    "tests/hygiene/fixtures/comment_debt_baseline.json",
+    "web/css/base/floating-surfaces.css",
+    "web/css/base/hardware-buttons.css",
+    "web/css/base/hardware-controls.css",
+    "web/css/base/hardware-design-system.css",
+    "web/css/base/hardware-tokens.css",
+    "web/css/base/light-theme-overrides.css",
+    "web/css/base/light-theme-surfaces.css",
+    "web/css/base/shell-topbar.css",
+    "web/css/base/workspace-pages.css"
+  ]
+}
