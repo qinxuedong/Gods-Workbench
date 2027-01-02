@@ -44,15 +44,15 @@ html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-m
 @property --gw-light-bc { syntax: "*"; inherits: false; }
 @property --gw-bridge-fg { syntax: "*"; inherits: false; }
 
-/* 零 !important 零特异度 (0,0,0) 非继承自定义属性边框桥接：双主题压过未入层 Tailwind Preflight (border-width:0;border-color:#e5e7eb)，同时让位于 light-theme-*.css 与 Tailwind 工具类，保留四边原生层次，待后续 Tailwind 迁出清理 */
-:where(.champagne-card, .bay-inset, .recessed-deck-slot, .card-connector-pin, .uv-bottom-hub, .hw-avatar-keycap-status, .hw-fader-track-horizontal, .hw-fader-thumb-3d) {
+/* 零 !important 极低特异度 (0,0,1) 非继承自定义属性边框桥接：双主题稳定压过任意加载顺序的未入层 Tailwind Preflight (0,0,0 border-width:0;border-color:#e5e7eb)，同时让位于所有 (0,1,0) Tailwind 工具类，保留四边原生层次，待后续 Tailwind 迁出清理 */
+html :where(.champagne-card, .bay-inset, .recessed-deck-slot, .card-connector-pin, .uv-bottom-hub, .hw-avatar-keycap-status, .hw-fader-track-horizontal, .hw-fader-thumb-3d, .hw-modal-dialog) {
   border-top: var(--gw-bwt, var(--gw-bw, 1px)) var(--gw-bst, var(--gw-bs, solid)) var(--gw-bct, var(--gw-bc, transparent));
   border-right: var(--gw-bwr, var(--gw-bw, 1px)) var(--gw-bsr, var(--gw-bs, solid)) var(--gw-bcr, var(--gw-bc, transparent));
   border-bottom: var(--gw-bwb, var(--gw-bw, 1px)) var(--gw-bsb, var(--gw-bs, solid)) var(--gw-bcb, var(--gw-bc, transparent));
   border-left: var(--gw-bwl, var(--gw-bw, 1px)) var(--gw-bsl, var(--gw-bs, solid)) var(--gw-bcl, var(--gw-bc, transparent));
 }
 
-/* 零 !important 未入层顶栏窄屏几何与控件尺寸保护：对抗未入层 Tailwind 工具类（.flex/.min-w-0/.w-8/.h-[116px]）与 hardware-buttons.css .hw-btn，待后续 Tailwind 迁出清理 */
+/* 零 !important 未入层顶栏窄屏几何与控件尺寸保护（单一真源）：对抗未入层 Tailwind 工具类（.flex/.min-w-0/.w-8/.h-[116px]）与 hardware-buttons.css .hw-btn，待后续 Tailwind 迁出清理 */
 .topbar-master-deck .gw-topbar-msg-bar {
   min-width: var(--gw-topbar-min-width, 258px);
 }
@@ -61,6 +61,7 @@ html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-m
 }
 @media (max-width: 1450px) {
   .topbar-master-deck .master-deck-upper-right { flex: 0 0 auto; }
+  .topbar-master-deck > div:nth-child(4) > div:last-child > div:first-child,
   .topbar-master-deck .master-deck-upper-right > div:nth-of-type(1),
   .topbar-master-deck .master-deck-upper-right > div:nth-of-type(2) {
     display: none;
@@ -83,9 +84,26 @@ html[data-theme="light"] body #assetVaultSidebar #assetCategories .asset-shell-m
     padding-right: 2px;
     overflow: hidden;
   }
+  .topbar-master-deck .gw-topbar-msg-bar.is-narrow > div {
+    padding-left: 0;
+    padding-right: 0;
+    gap: 2px;
+    min-width: 0;
+  }
   .topbar-master-deck .gw-topbar-msg-bar.is-narrow [data-gw-topbar-title],
   .topbar-master-deck .gw-topbar-msg-bar.is-narrow [data-gw-topbar-divider] {
     display: none;
+  }
+  .topbar-master-deck .gw-topbar-msg-bar.is-narrow [data-gw-topbar-status] {
+    margin-left: 0;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .topbar-master-deck .gw-topbar-msg-bar.is-narrow > div > span:first-child {
+    width: 4px;
+    height: 4px;
+    flex: 0 0 4px;
+    margin-left: 0;
   }
 }
 @media (max-width: 1200px) {
@@ -133,20 +151,52 @@ body .gw-shell-trash {
   height: 36px;
   flex: 0 0 36px;
 }
+html:not([data-theme="light"]) body .gw-shell-trash {
+  color: var(--gw-keycap-gold);
+}
 body .gw-shell-theme-toggle {
   width: 36px;
   height: 36px;
   color: var(--gold-primary);
 }
+.topbar-master-deck #masterDeckClock,
+.topbar-master-deck #masterDeckDate {
+  font-family: var(--gw-font-mono);
+  font-size: var(--gw-type-body-md);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
 
-/* 零 !important 未入层暗色侧栏导航卡与主区选中态保护（仅暗色生效，避免串扰亮色；压过 Preflight/Tailwind 与 workspace-pages.css:278-279），待后续 Tailwind 迁出清理 */
-html:not([data-theme="light"]) .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) {
-  border: 1px solid rgba(255, 255, 255, .1);
+/* 零 !important 未入层侧栏树卡与导航项保护：几何规则双主题生效，配色按主题隔离，压过 Preflight/Tailwind 与 workspace-pages.css:278-279，待后续 Tailwind 迁出清理 */
+.topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) {
+  border-width: 1px;
+  border-style: solid;
   border-radius: 8px;
+  padding: 8px 12px;
+}
+html[data-theme="light"] .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) {
+  border-color: var(--gw-border);
+}
+html[data-theme="light"] .topbar-master-deck ~ * > aside :is(.tree-node-card.active, [data-section].active, [data-asset-category][aria-pressed="true"]) {
+  border-color: var(--gold-primary);
+}
+html:not([data-theme="light"]) .topbar-master-deck ~ * [data-section] {
+  color: var(--gw-text);
+  background: linear-gradient(180deg, rgb(17, 21, 29) 0%, rgb(8, 10, 15) 100%);
+  border-color: rgba(255, 255, 255, .10);
+}
+html:not([data-theme="light"]) .topbar-master-deck ~ * [data-section]:hover {
+  color: var(--gw-keycap-gold);
+  border-color: rgba(223, 195, 132, .42);
+}
+html:not([data-theme="light"]) .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) {
+  border-color: rgba(255, 255, 255, .1);
   background: rgb(16, 19, 25);
   color: rgb(248, 250, 252);
-  padding: 8px 12px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03);
+}
+html:not([data-theme="light"]) .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]) * {
+  color: inherit;
 }
 html:not([data-theme="light"]) .topbar-master-deck ~ * > aside :is(.tree-node-card, [data-section], [data-asset-category]):hover {
   border-color: rgba(223, 195, 132, .4);
@@ -184,13 +234,15 @@ body.gw-signal:where(.gw-legacy-signal):not(:where(.gw-shell)) :is(select, texta
 }
 
 /* 跨页受控非继承变量桥接（4 处 !important）：对抗白名单外 hardware-tokens / side-bus-unified / workflow-workbench / episode-pipeline / assets.html / projects.html / agents.html 存量 !important 或内联样式，具体色值由零 !important 的分拆 CSS 注入，待后续拆票清理 */
-html[data-theme="light"] body :is(.project-card-item.active, .bay-inset, .card-connector-pin, .topbar-master-deck ~ * .gw-side-bus-unified, .topbar-master-deck ~ * .workflow-sub-deck.champagne-card),
+html[data-theme="light"] body :is(.project-card-item.active, .bay-inset, .card-connector-pin, [data-gw-degradation="not_integrated"], .project-card-item [data-gw-degradation], .topbar-master-deck ~ * .gw-side-bus-unified, .topbar-master-deck ~ * .workflow-sub-deck.champagne-card),
 html body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline,
 html body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) {
   background: var(--gw-light-bg) !important; /* Why: 对抗白名单外页面与组件 CSS 存量 !important 背景覆写，通过非继承 --gw-light-bg 承接零 !important 真源（含降级告警态、卡片渐变、连接针与 embed_ep 双主题底色），待后续拆票清理 */
 }
 html[data-theme="light"] body .bay-inset,
 html[data-theme="light"] body .card-connector-pin,
+html[data-theme="light"] body [data-gw-degradation="not_integrated"],
+html[data-theme="light"] body .project-card-item [data-gw-degradation],
 html[data-theme="light"] body input[style*="255,255,255,0.12"]:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 html[data-theme="light"] body input[style*="255, 255, 255, 0.12"]:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 html body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea) {
@@ -203,7 +255,7 @@ html[data-theme="light"] body [data-gw-degradation="not_integrated"],
 html[data-theme="light"] body .bay-inset[data-gw-degradation="not_integrated"] :is(p, span, .text-slate-400, strong),
 html body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline,
 html body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="submit"]):not([type="button"]):not([type="reset"]), select, textarea),
-html[data-theme="light"] body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(.panel, .episode-form, .episode-form label, label) {
+html[data-theme="light"] body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(.panel, .episode-form, .episode-form label, .episode-form label *, label, label *, .text-gold-dim, .text-gold-light) {
   color: var(--gw-bridge-fg) !important; /* Why: 对抗白名单外 hardware-tokens.css:366 亮色降级态文字覆写与 episode-pipeline.css:810/846/894 !important 文字覆写，通过非继承 --gw-bridge-fg 承接零 !important 语义色真源，待后续拆票清理 */
 }
 

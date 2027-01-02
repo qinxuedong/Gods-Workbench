@@ -681,7 +681,7 @@ html[data-theme="light"] body.gw-signal.gw-legacy-signal:not(.gw-page--home):not
   background-image: none;
   color: var(--gw-text);
 }
-html[data-theme="light"] body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(.panel, .episode-form, .episode-form label, label) {
+html[data-theme="light"] body.gw-signal.gw-legacy-signal.gw-page--episode-pipeline :is(.panel, .episode-form, .episode-form label, .episode-form label *, label, label *, .text-gold-dim, .text-gold-light) {
   --gw-bridge-fg: var(--gw-text);
   color: var(--gw-text);
 }

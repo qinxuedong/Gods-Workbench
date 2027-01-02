@@ -208,6 +208,7 @@ html[data-theme="light"] body [role="menu"] {
   background-image: none;
   color: var(--gw-text);
   border-color: var(--gw-border);
+  --gw-bc: var(--gw-border);
 }
 html[data-theme="light"] body .hw-modal-dialog :is(h1, h2, h3, h4, .modal-title, strong),
 html[data-theme="light"] body .hw-drawer-panel :is(h1, h2, h3, h4, strong) { color: var(--gw-text); }

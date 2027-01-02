@@ -141,10 +141,6 @@
   .topbar-master-deck [data-gw-topbar-status][data-gw-topbar-scrolling="1"] [data-gw-topbar-runner] {
       animation: gw-topbar-marquee var(--gw-topbar-scroll-duration, 8s) linear infinite;
     }
-  /* 极窄屏且左簇吃满空隙时，让非仪表的状态徽章退位给中条（不遮挡 CPU/RAM 仪表）。 */
-  .topbar-master-deck.is-topbar-starved [data-gw-topbar-yield="narrow"] {
-      display: none;
-    }
   /* 空间不足以容纳最小可视状态时收起页名与分隔线，保留脉冲点 + 可滚动文案。 */
   .topbar-master-deck .gw-topbar-msg-bar.is-compact [data-gw-topbar-title],
     .topbar-master-deck .gw-topbar-msg-bar.is-compact [data-gw-topbar-divider] {
@@ -194,14 +190,7 @@
   .topbar-master-deck .master-deck-upper { min-width: 0; }
   .topbar-master-deck .master-deck-upper-right { gap: 8px; }
   .topbar-master-deck #masterDeckDate { display: inline-flex; visibility: visible; position: relative; z-index: 60; }
-  /* 顶栏控件字号与清晰度对齐图1 (禁止不可读微型字) */
-  .topbar-master-deck #masterDeckClock,
-    .topbar-master-deck #masterDeckDate {
-      font-family: var(--gw-font-mono);
-      font-size:var(--gw-type-body-md);
-      font-weight: 700;
-      letter-spacing: 0.04em;
-    }
+  /* 顶栏控件字号与清晰度对齐图1 (禁止不可读微型字；#masterDeckClock/#masterDeckDate 已由入口壳单一真源承载) */
   .topbar-master-deck #gwOnlineStatus {
       font-size:var(--gw-type-body-sm);
       font-weight: 700;
