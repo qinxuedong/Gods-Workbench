@@ -240,8 +240,8 @@ html body :is(.gw-type-title, [data-type="title"]) {
   line-height: var(--gw-leading-headline-md);
   font-weight: var(--gw-weight-bold);
 }
-html body :is(input, select, textarea).gw-type-body-md,
-html body :is(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], textarea, select):where(:not([class*="gw-type-"]):not([data-type]):not([class*="text-"])) {
+html body.gw-shell :is(input, select, textarea).gw-type-body-md,
+html body.gw-shell :is(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], textarea, select):where(:not([class*="gw-type-"]):not([data-type]):not([class*="text-"])) {
   font-size: var(--gw-type-body-md);
   line-height: var(--gw-leading-body-md);
 }
